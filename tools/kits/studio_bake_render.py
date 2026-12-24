@@ -810,11 +810,9 @@ def compose_2000_vs_2026(
     im_crop = im_new.crop((cx0, cy0, cx0 + half_w, cy0 + H))
     canvas.paste(im_crop, (half_w, 0))
 
+    # Clean side-by-side comparison plate (per STYLE_BIBLE §10: ZERO burned-in text labels; captions live in post.md)
     draw = ImageDraw.Draw(canvas, "RGBA")
-    draw.line([(half_w, 0), (half_w, H)], fill=(235, 240, 248, 255), width=6)
-    _draw_label(draw, (48, 44), f"2000 ORIGINAL RA2 ({ra2_id.upper()})")
-    right_lbl = f"2026 4K REMAKE — {title}" if title else "2026 4K REMAKE"
-    _draw_label(draw, (half_w + 48, 44), right_lbl)
+    draw.line([(half_w, 0), (half_w, H)], fill=(235, 240, 248, 255), width=4)
 
     out_p = Path(out_png)
     out_p.parent.mkdir(parents=True, exist_ok=True)

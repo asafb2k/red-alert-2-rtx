@@ -83,12 +83,76 @@ def load_manifest_row(manifest_path: Optional[Path], element_id: Optional[str]) 
     return {}
 
 
-def inspect_glb_geometry(glb_path: Path, max_raw_box_ratio: float = 0.15) -> Dict[str, Any]:
+def _detect_raw_boxes_fast(mesh: trimesh.Trimesh) -> Tuple[int, int, int]:
+    """
+    Fast O(V+F) connected-component & raw axis-aligned 6-face box detector.
+    Avoids slow trimesh.split() on 200k-500k triangle hero assets!
+    Returns (total_components, raw_box_components, raw_box_faces).
+    """
+    faces = np.asarray(mesh.faces, dtype=np.int32)
+    verts = np.asarray(mesh.vertices, dtype=np.float64)
+    n_faces = len(faces)
+    n_verts = len(verts)
+    if n_faces == 0 or n_verts == 0:
+        return 0, 0, 0
+
+    # Fast Union-Find over vertex indices grouped by faces
+    parent = list(range(n_verts))
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for f0, f1, f2 in faces.tolist():
+        r0 = find(f0)
+        r1 = find(f1)
+        if r0 != r1:
+            parent[r1] = r0
+        r2 = find(f2)
+        if r0 != r2:
+            parent[r2] = r0
+
+    comp_faces: Dict[int, List[int]] = {}
+    for fi, f0 in enumerate(faces[:, 0].tolist()):
+        r = find(f0)
+        comp_faces.setdefault(r, []).append(fi)
+
+    raw_box_components = 0
+    raw_box_faces = 0
+    normals = mesh.face_normals
+
+    for flist in comp_faces.values():
+        if len(flist) != 12:
+            continue
+        f_idx = np.array(flist, dtype=np.int32)
+        v_ids = np.unique(faces[f_idx])
+        c_verts = verts[v_ids]
+        rounded_verts = np.unique(np.round(c_verts, decimals=4), axis=0)
+        if len(rounded_verts) != 8:
+            continue
+        c_nrm = normals[f_idx]
+        if np.all(np.max(np.abs(c_nrm), axis=1) > 0.995):
+            vmin = rounded_verts.min(axis=0)
+            vmax = rounded_verts.max(axis=0)
+            ext = vmax - vmin
+            if np.all(ext > 1e-6):
+                on_min = np.isclose(rounded_verts, vmin, atol=1e-3)
+                on_max = np.isclose(rounded_verts, vmax, atol=1e-3)
+                if np.all(on_min | on_max):
+                    raw_box_components += 1
+                    raw_box_faces += 12
+
+    return len(comp_faces), raw_box_components, raw_box_faces
+
+
+def inspect_glb_geometry(glb_path: Path, max_raw_box_ratio: float = 0.10) -> Dict[str, Any]:
     """Analyze GLB meshes for triangle count, non-manifold edges, raw 6-face boxes, and GLTF nodes."""
     gltf = GLTF2().load(str(glb_path))
     node_names = [n.name for n in (gltf.nodes or []) if n.name]
 
-    loaded = trimesh.load(str(glb_path), force="scene")
+    loaded = trimesh.load(str(glb_path), force="scene", process=False)
     if isinstance(loaded, trimesh.Trimesh):
         meshes = [loaded]
     elif isinstance(loaded, trimesh.Scene):
@@ -131,10 +195,11 @@ def inspect_glb_geometry(glb_path: Path, max_raw_box_ratio: float = 0.15) -> Dic
         bbox_min = np.minimum(bbox_min, b[0])
         bbox_max = np.maximum(bbox_max, b[1])
 
-        # Non-manifold edges: edges shared by > 2 faces
-        edges_sorted = np.sort(mesh.edges, axis=1)
+        # Non-manifold edges: edges shared by > 2 faces (1D uint64 key is 10x faster than 2D unique!)
+        edges_sorted = np.sort(mesh.edges, axis=1).astype(np.int64)
         if len(edges_sorted) > 0:
-            _, counts = np.unique(edges_sorted, axis=0, return_counts=True)
+            edge_keys = (edges_sorted[:, 0] << 32) | edges_sorted[:, 1]
+            _, counts = np.unique(edge_keys, return_counts=True)
             non_manifold_edges += int(np.sum(counts > 2))
             boundary_edges += int(np.sum(counts == 1))
 
@@ -142,42 +207,24 @@ def inspect_glb_geometry(glb_path: Path, max_raw_box_ratio: float = 0.15) -> Dic
         areas = mesh.area_faces
         degenerate_tris += int(np.sum(areas < 1e-10))
 
-        # Primitive detector: split into connected components and detect raw axis-aligned 6-face boxes
-        try:
-            comps = mesh.split(only_watertight=False)
-        except Exception:
-            comps = [mesh]
-
-        for comp in comps:
-            total_components += 1
-            n_faces = len(comp.faces)
-            if n_faces != 12:
-                continue
-            # Check unique vertex positions (accounting for split UV/hard-normal vertices)
-            rounded_verts = np.unique(np.round(comp.vertices, decimals=4), axis=0)
-            if len(rounded_verts) != 8:
-                continue
-            # Check if all face normals are axis-aligned (|dot(n, X/Y/Z)| > 0.995)
-            normals = comp.face_normals
-            max_axis_align = np.max(np.abs(normals), axis=1)
-            if np.all(max_axis_align > 0.995):
-                # Also verify vertices lie strictly on bounding box corners (raw un-beveled box)
-                cb = comp.bounds
-                ext = cb[1] - cb[0]
-                if np.all(ext > 1e-6):
-                    on_min = np.isclose(rounded_verts, cb[0], atol=1e-3)
-                    on_max = np.isclose(rounded_verts, cb[1], atol=1e-3)
-                    if np.all(on_min | on_max):
-                        raw_box_components += 1
-                        raw_box_faces += n_faces
+        # Fast connected-component primitive box detector
+        c_cnt, rb_cnt, rb_faces = _detect_raw_boxes_fast(mesh)
+        total_components += c_cnt
+        raw_box_components += rb_cnt
+        raw_box_faces += rb_faces
 
     raw_box_ratio = (raw_box_faces / total_tris) if total_tris > 0 else 0.0
     dims = (bbox_max - bbox_min).tolist() if np.all(np.isfinite(bbox_min)) else [0.0, 0.0, 0.0]
 
+    mesh_node_names = [n.name for n in (gltf.nodes or []) if n.name and n.mesh is not None]
+    distinct_parts = max(len(mesh_node_names), total_components)
+
     return {
         "node_names": node_names,
+        "mesh_node_names": mesh_node_names,
         "mesh_count": len(meshes),
         "component_count": total_components,
+        "distinct_parts": distinct_parts,
         "triangle_count": total_tris,
         "vertex_count": total_verts,
         "non_manifold_edges": non_manifold_edges,
@@ -302,11 +349,21 @@ def inspect_textures(
         elif slot == "hcm":
             mask = np.max(arr, axis=2)
             cov = float(np.mean(mask > 0.25))
+            active_px = mask[mask > 0.05]
+            hcm_median = float(np.median(active_px)) if active_px.size > 0 else 0.0
+            pct_ge_085 = float(np.mean(active_px >= 0.85) * 100.0) if active_px.size > 0 else 0.0
             entry["coverage"] = round(cov, 4)
+            entry["coverage_pct"] = round(cov * 100.0, 2)
+            entry["median"] = round(hcm_median, 4)
+            entry["pct_ge_085"] = round(pct_ge_085, 2)
             entry["coverage_ok"] = (not is_faction_asset) or (cov >= min_hcm_cov)
             if is_faction_asset and cov < min_hcm_cov:
                 errors.append(
                     f"Team-color mask (_hcm) coverage {cov * 100:.2f}% < required {min_hcm_cov * 100:.1f}% for faction asset"
+                )
+            elif is_faction_asset and active_px.size > 0 and pct_ge_085 < 50.0:
+                warnings.append(
+                    f"Team-color mask (_hcm) has only {pct_ge_085:.1f}% of active team pixels >= 0.85 (median={hcm_median:.3f})"
                 )
             elif cov > 0.85:
                 warnings.append(f"Team-color mask (_hcm) covers {cov * 100:.1f}% of UV space (check for unintended spill)")
@@ -322,21 +379,99 @@ def inspect_textures(
     return report, errors, warnings
 
 
+def _count_glb_tris(glb_path: Path) -> Optional[int]:
+    """Read exact triangle count directly from GLB JSON chunk in <2ms without decoding buffers."""
+    import struct
+    try:
+        with glb_path.open("rb") as f:
+            hdr = f.read(20)
+            if len(hdr) < 20 or hdr[:4] != b"glTF":
+                return None
+            chunk_len, chunk_type = struct.unpack_from("<II", hdr, 12)
+            if chunk_type != 0x4E4F534A:  # JSON
+                return None
+            g = json.loads(f.read(chunk_len).decode("utf-8"))
+        accessors = g.get("accessors", [])
+        total = 0
+        for m in g.get("meshes", []):
+            for prim in m.get("primitives", []):
+                if "indices" in prim:
+                    total += int(accessors[prim["indices"]]["count"]) // 3
+                elif "POSITION" in prim.get("attributes", {}):
+                    total += int(accessors[prim["attributes"]["POSITION"]]["count"]) // 3
+        return total
+    except Exception:
+        return None
+
+
+def inspect_sibling_lods(glb_path: Path, lod0_tris: int) -> Tuple[Dict[str, Any], List[str]]:
+    """Discover & verify sibling LOD1..LOD3 GLBs next to LOD0 without breaking standalone runs."""
+    parent = glb_path.parent
+    stem = glb_path.stem
+    base = stem
+    for suffix in ("_lod0", "_LOD0"):
+        if stem.endswith(suffix):
+            base = stem[: -len(suffix)]
+            break
+
+    lods_report: Dict[str, Any] = {}
+    warnings: List[str] = []
+    for lvl in (1, 2, 3):
+        found_p: Optional[Path] = None
+        for cand_name in (f"{base}_lod{lvl}.glb", f"{base}_LOD{lvl}.glb", f"lod{lvl}.glb", f"LOD{lvl}.glb"):
+            cand = parent / cand_name
+            if cand.is_file():
+                found_p = cand
+                break
+        if found_p is None:
+            lods_report[f"LOD{lvl}"] = {"present": False}
+            continue
+        tris = _count_glb_tris(found_p)
+        ratio = round((tris / lod0_tris), 4) if (tris is not None and lod0_tris > 0) else None
+        lods_report[f"LOD{lvl}"] = {
+            "present": True,
+            "path": str(found_p),
+            "triangles": tris,
+            "ratio_to_lod0": ratio,
+        }
+        if tris is not None and lod0_tris > 0 and tris >= lod0_tris:
+            warnings.append(f"LOD{lvl} ({found_p.name}) has {tris:,} tris >= LOD0 ({lod0_tris:,})")
+
+    return lods_report, warnings
+
+
+CANONICAL_REVIEW_STILLS = (
+    "02_wireframe_4k.png",
+    "03_clay_4k.png",
+    "04_beauty_studio_4k.png",
+    "05_compare_2000_vs_2026_4k.png",
+    "06_texture_breakdown_4k.png",
+)
+
+
 def inspect_renders(renders_dir: Optional[Path]) -> Tuple[Dict[str, Any], List[str], List[str]]:
     if not renders_dir or not renders_dir.is_dir():
         return {}, [], []
-    report: Dict[str, Any] = {}
+    report: Dict[str, Any] = {"dir": str(renders_dir), "files": {}, "missing_canonical": []}
     errors: List[str] = []
     warnings: List[str] = []
     pngs = sorted(renders_dir.glob("*.png"))
+    present_names = {p.name for p in pngs}
     for p in pngs:
-        img = Image.open(p).convert("RGB")
-        w, h = img.size
-        arr = np.asarray(img, dtype=np.float32)
+        with Image.open(p) as raw_im:
+            w, h = raw_im.size
+            thumb = raw_im.convert("RGB")
+            if w > 512 or h > 512:
+                thumb.thumbnail((512, 512))
+            arr = np.asarray(thumb, dtype=np.float32)
         std = float(arr.std())
-        report[p.name] = {"resolution": [w, h], "std": round(std, 2), "non_blank": std > 5.0}
+        report["files"][p.name] = {"resolution": [w, h], "std": round(std, 2), "non_blank": std > 5.0}
         if std <= 5.0:
             errors.append(f"Render {p.name} appears blank/solid (stddev={std:.2f})")
+    missing = [name for name in CANONICAL_REVIEW_STILLS if name not in present_names]
+    report["missing_canonical"] = missing
+    if pngs and missing:
+        warnings.append(f"Review dir missing canonical stills: {', '.join(missing)}")
     return report, errors, warnings
 
 
@@ -350,7 +485,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--min-tris", type=int, default=None)
     parser.add_argument("--max-tris", type=int, default=None)
     parser.add_argument("--max-non-manifold", type=int, default=0)
-    parser.add_argument("--max-raw-box-ratio", type=float, default=0.15)
+    parser.add_argument("--max-raw-box-ratio", type=float, default=0.10)
     parser.add_argument("--textures-dir", default="", help="Directory containing _alb/_nrm/_orm/_ems/_hcm maps")
     parser.add_argument("--alb", default="")
     parser.add_argument("--nrm", default="")
@@ -461,15 +596,33 @@ def main(argv: Optional[List[str]] = None) -> int:
     errors.extend(tex_errs)
     warnings.extend(tex_warns)
 
-    # 4. Renders inspection (if provided)
-    renders_dir = Path(args.renders_dir) if args.renders_dir else None
+    # 4. Sibling LOD1..LOD3 verification
+    lods_report, lod_warns = inspect_sibling_lods(glb_path, geom.get("triangle_count", 0))
+    warnings.extend(lod_warns)
+
+    # 5. Renders inspection (auto-detect sibling ../review or review/ if --renders-dir omitted)
+    renders_dir: Optional[Path] = None
+    if args.renders_dir:
+        renders_dir = Path(args.renders_dir)
+    else:
+        for cand_r in (glb_path.parent.parent / "review", glb_path.parent / "review"):
+            if cand_r.is_dir() and any(cand_r.glob("*.png")):
+                renders_dir = cand_r
+                break
     renders_report, ren_errs, ren_warns = inspect_renders(renders_dir)
     errors.extend(ren_errs)
     warnings.extend(ren_warns)
 
+    hcm_info = tex_report.get("hcm", {})
+    team_mask_summary = {
+        "coverage_pct": hcm_info.get("coverage_pct", 0.0),
+        "median": hcm_info.get("median", 0.0),
+        "pct_ge_085": hcm_info.get("pct_ge_085", 0.0),
+    }
+
     passed = len(errors) == 0
     report = {
-        "schema_version": 1,
+        "schema_version": 2,
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "element": args.element or glb_path.stem,
         "asset_class": asset_class,
@@ -483,6 +636,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             "max_raw_box_ratio": args.max_raw_box_ratio,
         },
         "geometry": geom,
+        "lods": lods_report,
+        "team_mask": team_mask_summary,
         "sockets": {
             "required": required_nodes,
             "missing": missing_nodes,
