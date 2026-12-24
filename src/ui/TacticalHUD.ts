@@ -316,7 +316,8 @@ export class TacticalHUD implements IHUD {
             <span><span class="ra2-kbd">WASD</span> Pan Camera</span>
             <span><span class="ra2-kbd">Wheel</span> Zoom</span>
             <span><span class="ra2-kbd">Q / E</span> Rotate</span>
-            <span><span class="ra2-kbd">Space</span> Toggle RTX</span>
+            <span><span class="ra2-kbd">R</span> Toggle RTX</span>
+            <span><span class="ra2-kbd">V</span> Split RTX</span>
           </div>
         </div>
       </section>
@@ -763,12 +764,19 @@ export class TacticalHUD implements IHUD {
     // 1. Mode & Faction transitions
     if (snapshot.mode !== this.lastMode) {
       this.lastMode = snapshot.mode;
+      this.displayedCredits = snapshot.players[snapshot.playerFaction].credits;
+      this.prevLowPower = false;
+      this.prevReadyPlacementKey = '';
       this.syncModeVisibility(snapshot.mode);
       if (snapshot.mode === 'skirmish') {
         this.showEvaTicker('BATTLE CONTROL ONLINE', false);
       } else if (snapshot.mode === 'showcase') {
         this.showEvaTicker('4K REAL-TIME RAY TRACING SHOWCASE ACTIVE', false);
       }
+    }
+
+    if (snapshot.tick <= 2) {
+      this.displayedCredits = snapshot.players[snapshot.playerFaction].credits;
     }
 
     if (snapshot.playerFaction !== this.lastFaction) {

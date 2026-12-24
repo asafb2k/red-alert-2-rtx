@@ -1,8 +1,32 @@
 # RED ALERT 2: RTX
 
+![Red Alert 2: RTX — 4K Real-Time WebGPU Ray-Traced Battle](social-media/images/01-hero-4k-rtx-battle.png)
+
 **A 4K, Real-Time Ray-Traced Red Alert 2 Remake — 100% Designed From Scratch.**
 
 Zero external 3D engines. Zero external textures, models, icons, or audio files. Every shader, BVH primitive, PBR material, articulated Allied & Soviet unit, building, battlefield map, tactical cameo icon, RTS simulation system, industrial march soundtrack, and tactical HUD is authored 100% from scratch in pure **TypeScript + WebGPU WGSL + WebGL2 GLSL + Web Audio API**.
+
+---
+
+## Video Showcases (1080p H.264 MP4 + Live Auto-Playing Previews)
+
+Click any preview below to open the full **1080p H.264 MP4** clip in [`social-media/videos/`](social-media/videos/):
+
+| Showcase | Auto-Playing Preview *(click for full 1080p H.264 MP4)* |
+|---|---|
+| **4K RTX Battle Showcase**<br>Prism Towers, Tesla Coils, Kirov Airship, Apocalypse & Grizzly clash with mirrored river reflections<br>[▶ Open 1080p MP4 (6.36 MB)](social-media/videos/01-rtx-battle-showcase.mp4) | [![4K RTX Battle Showcase](social-media/videos/preview-01-rtx-battle-showcase.webp)](social-media/videos/01-rtx-battle-showcase.mp4) |
+| **Live `RTX OFF ◀ \| ▶ RTX ON` Wipe**<br>Classic flat-lit 2000 diffuse vs. real-time WebGPU ray-traced water mirror, RTAO, metallic reflections & RTGI<br>[▶ Open 1080p MP4 (3.63 MB)](social-media/videos/02-rtx-slider-reveal.mp4) | [![RTX OFF vs ON Wipe](social-media/videos/preview-02-rtx-slider-reveal.webp)](social-media/videos/02-rtx-slider-reveal.mp4) |
+| **Skirmish Gameplay**<br>Unit selection, movement orders, base construction, tactical radar minimap & combat<br>[▶ Open 1080p MP4 (2.39 MB)](social-media/videos/03-skirmish-gameplay.mp4) | [![Skirmish Gameplay](social-media/videos/preview-03-skirmish-gameplay.webp)](social-media/videos/03-skirmish-gameplay.mp4) |
+
+---
+
+## 4K UHD Stills Gallery
+
+| Scene | 4K UHD Capture (`3840×2160`) |
+|---|---|
+| **RTX OFF vs. RTX ON Split-Screen**<br>Same frame, live draggable wipe comparing classic 2000 look (left) vs. 4K WebGPU Ray Tracing (right) | ![RTX OFF vs RTX ON Split-Screen](social-media/images/02-rtx-off-vs-on-comparison.png) |
+| **Classic RA2 Tactical Sidebar & Skirmish**<br>Rolling credits, interactive radar minimap, vertical power column, cameos & active combat | ![Allied & Soviet Skirmish HUD](social-media/images/03-allied-soviet-skirmish-hud.png) |
+| **100% Scratch-Built Arsenal (24 Entities)**<br>Allied & Soviet procedural 3D PBR blueprints (347 primitives) & bespoke SVG cameos | ![Scratch-Built Procedural Roster](social-media/images/04-scratch-built-roster-cameos.png) |
 
 ---
 
@@ -102,10 +126,10 @@ src/
 ├── app/
 │   └── GameController.ts        # Top-level game loop, RTS input handling & subsystem orchestration
 └── main.ts                      # Application bootstrap
+social-media/
+├── images/                      # 4× 4K UHD (3840×2160) showcase stills
+├── videos/                      # 3× 1080p H.264 MP4 clips + animated WebP README previews
+└── SOCIAL_POSTS.md              # Ready-to-share captions & specs for X, LinkedIn, Reddit, Shorts
+scripts/
+└── capture-media.mjs            # Automated Playwright + FFmpeg 4K capture & verification pipeline
 ```
-
----
-
-## Social Media & Visual Showcases
-
-Captured 4K stills, split-screen comparisons, and H.264 MP4 gameplay clips live in [`social-media/`](social-media/SOCIAL_POSTS.md).
