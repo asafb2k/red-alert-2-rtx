@@ -139,8 +139,8 @@ void Simulation::InitShowcaseBattle() {
     beams_.push_back({{-15.0f, BattlefieldMap::HeightAt(-15.0f, -8.5f) + 8.0f, -8.5f},
                       {10.5f, BattlefieldMap::HeightAt(10.5f, 1.8f) + 2.0f, 1.8f},
                       {1.0f, 0.88f, 0.45f}, 0.24f, 7.5f, 0.0f, 0.85f, false});
-    explosions_.push_back({{1.5f, BattlefieldMap::HeightAt(1.5f, 0.8f) + 1.2f, 0.8f},
-                           {1.0f, 0.48f, 0.12f}, 3.6f, 0.1f, 1.6f, false});
+    explosions_.push_back({{1.5f, BattlefieldMap::HeightAt(1.5f, 0.8f) + 1.0f, 0.8f},
+                           {1.0f, 0.48f, 0.14f}, 2.2f, 0.1f, 1.25f, false});
 
     // Give showcase tanks initial attack-move orders toward the bridge center
     for (auto& e : entities_) {

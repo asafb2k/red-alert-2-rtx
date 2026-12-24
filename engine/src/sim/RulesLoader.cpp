@@ -16,9 +16,9 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
     defs_ = {
         // ---- ALLIED BUILDINGS ----
         {"all_conyard", "GACNST", "Allied Construction Yard", Faction::Allies, UnitCategory::Building,
-         3000, 10.0f, 1500.0f, 0.0f, 6.2f, 8.0f, 0, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
+         3000, 10.0f, 1500.0f, 0.0f, 6.2f, 8.0f, +100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
         {"all_power_plant", "GAPOWR", "Power Plant", Faction::Allies, UnitCategory::Building,
-         800, 4.0f, 750.0f, 0.0f, 4.3f, 8.8f, +200, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_conyard"},
+         800, 4.0f, 750.0f, 0.0f, 4.3f, 8.8f, +300, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_conyard"},
         {"all_refinery", "GAREFN", "Ore Refinery", Faction::Allies, UnitCategory::Building,
          2000, 6.5f, 1000.0f, 0.0f, 7.2f, 8.4f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_power_plant"},
         {"all_barracks", "GAPILE", "Allied Barracks", Faction::Allies, UnitCategory::Building,
@@ -52,9 +52,9 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
 
         // ---- SOVIET BUILDINGS ----
         {"sov_conyard", "NACNST", "Soviet Construction Yard", Faction::Soviet, UnitCategory::Building,
-         3000, 10.0f, 1600.0f, 0.0f, 6.8f, 9.5f, 0, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
+         3000, 10.0f, 1600.0f, 0.0f, 6.8f, 9.5f, +100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
         {"sov_tesla_reactor", "NAPOWR", "Tesla Reactor", Faction::Soviet, UnitCategory::Building,
-         600, 4.0f, 800.0f, 0.0f, 5.4f, 6.4f, +200, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_conyard"},
+         600, 4.0f, 800.0f, 0.0f, 5.4f, 6.4f, +300, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_conyard"},
         {"sov_refinery", "NAREFN", "Soviet Ore Refinery", Faction::Soviet, UnitCategory::Building,
          2000, 6.5f, 1050.0f, 0.0f, 7.2f, 8.8f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_tesla_reactor"},
         {"sov_barracks", "NAHAND", "Soviet Barracks", Faction::Soviet, UnitCategory::Building,

@@ -560,6 +560,7 @@ void Scene::SyncFromSimulation(const Simulation& sim,
 
         int modelIdx = ae->intactModelIdx;
         if (e.isHulk && ae->hulkModelIdx >= 0) modelIdx = ae->hulkModelIdx;
+        else if (e.defId == "all_gi" && e.deployed && ae->damagedModelIdx >= 0) modelIdx = ae->damagedModelIdx;
         else if (e.hp < e.maxHp * 0.5f && ae->damagedModelIdx >= 0) modelIdx = ae->damagedModelIdx;
 
         const LoadedModel* model = registry_.GetModel(modelIdx);
@@ -618,6 +619,10 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {0, 0, 1});
             } else if (u.find("CRANE") != std::string::npos && !e.isHulk && !e.lowPower) {
                 loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * 0.45f + float(e.id)) * 0.35f, {0, 1, 0});
+            } else if (u.find("SCOOP") != std::string::npos && !e.isHulk) {
+                loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * 2.2f + float(e.id)) * 0.12f, {0, 0, 1});
+            } else if (u.find("CRYSTAL") != std::string::npos && !e.isHulk && !e.lowPower && e.category == UnitCategory::Vehicle) {
+                loc = loc * glm::rotate(glm::mat4(1), timeSec * 1.1f, {0, 1, 0});
             }
 
             glm::mat4 pM = (n.parentIndex >= 0 && n.parentIndex < static_cast<int>(model->nodes.size()))
@@ -685,21 +690,52 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         AppendBeamShaft(vfxVertices_, tail, p.pos, col, p.isNuke ? 14.0f : 6.0f, p.isNuke ? 0.55f : 0.16f, camPos);
     }
 
-    // 5. Active Explosions & Mushroom Fireballs + RT Flash Lights!
-    for (const auto& ex : sim.Explosions()) {
+    // 5. Active Explosions: Tight Crisp Fireball Core + Contrasting Volumetric Smoke + Sharp Sparks!
+    for (size_t ei = 0; ei < sim.Explosions().size(); ++ei) {
+        const auto& ex = sim.Explosions()[ei];
         float t = std::clamp(ex.age / std::max(ex.duration, 0.1f), 0.0f, 1.0f);
-        float expand = ex.radius * (0.4f + 1.15f * std::sqrt(t));
-        float alpha = (1.0f - t) * 0.85f;
-        glm::vec3 fireCol = glm::mix(ex.color * (ex.isNuke ? 12.0f : 5.5f), glm::vec3(0.10f, 0.08f, 0.08f), std::pow(t, 0.6f));
-        AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0, t * ex.radius * 0.8f, 0), expand, fireCol, alpha, camPos);
+        float invT = 1.0f - t;
+
+        // Compact bright core (~45% tighter so bridge tanks stay razor-sharp!)
+        float coreRad = ex.radius * (ex.isNuke ? 0.90f : 0.42f) * (0.35f + 0.65f * std::sqrt(t));
+        float coreAlpha = invT * invT * (ex.isNuke ? 0.85f : 0.72f);
+        glm::vec3 fireCol = glm::mix(ex.color * (ex.isNuke ? 8.0f : 2.8f), glm::vec3(0.45f, 0.16f, 0.05f), std::pow(t, 0.55f));
+        AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0.0f, 0.35f + t * coreRad * 0.6f, 0.0f), coreRad, fireCol, coreAlpha, camPos);
+
+        // Contrasting dark charcoal volumetric smoke puffs billowing above/around the core
+        int smokeCount = ex.isNuke ? 5 : 3;
+        for (int k = 0; k < smokeCount; ++k) {
+            float ang = float(k) * 2.094f + float(ei) * 1.37f;
+            float spread = coreRad * (0.45f + 0.75f * t);
+            glm::vec3 off(std::cos(ang) * spread, coreRad * (0.55f + 1.35f * t) + float(k) * 0.25f, std::sin(ang) * spread);
+            float smokeRad = coreRad * (0.65f + 0.85f * t);
+            float smokeAlpha = std::sin(std::clamp(t * 1.15f, 0.0f, 1.0f) * 3.14159f) * 0.58f;
+            glm::vec3 smokeCol = glm::mix(glm::vec3(0.22f, 0.11f, 0.05f), glm::vec3(0.06f, 0.058f, 0.055f), std::clamp(t * 1.8f, 0.0f, 1.0f));
+            AppendRadialPuff(vfxVertices_, ex.pos + off, smokeRad, smokeCol, smokeAlpha, camPos);
+        }
+
+        // Sharp ballistic sparks radiating outward from the blast core
+        if (t < 0.65f) {
+            float sparkFade = 1.0f - (t / 0.65f);
+            for (int s = 0; s < 5; ++s) {
+                float a = float(s) * 1.2566f + float(ei) * 2.11f;
+                float elev = 0.45f + 0.45f * std::sin(float(s) * 2.3f + float(ei));
+                glm::vec3 dir = glm::normalize(glm::vec3(std::cos(a), elev, std::sin(a)));
+                float dist = coreRad * (0.6f + 2.4f * t);
+                glm::vec3 p0 = ex.pos + dir * dist;
+                glm::vec3 p1 = p0 + dir * (0.55f * sparkFade + 0.18f) - glm::vec3(0.0f, 1.4f * t * t, 0.0f);
+                AppendBeamShaft(vfxVertices_, p0, p1, glm::vec3(1.0f, 0.80f, 0.35f), 4.2f * sparkFade, 0.045f, camPos);
+            }
+        }
+
         if (ex.isNuke) {
             // Iconic rising mushroom cap & stem!
-            AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0, 6.0f + t * 14.0f, 0), expand * 1.4f, fireCol, alpha, camPos);
+            AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0, 6.0f + t * 14.0f, 0), coreRad * 1.4f, fireCol, coreAlpha, camPos);
         }
-        if (gpuLights_.size() < 32 && t < 0.7f) {
-            gpuLights_.push_back({{ex.pos.x, ex.pos.y + 2.0f, ex.pos.z, ex.isNuke ? 75.0f : 28.0f},
-                                  {ex.color.r, ex.color.g, ex.color.b, (ex.isNuke ? 140.0f : 42.0f) * (1.0f - t)},
-                                  {1.0f, 1.0f, 0.0f, 0.0f}});
+        if (gpuLights_.size() < 32 && t < 0.65f) {
+            gpuLights_.push_back({{ex.pos.x, ex.pos.y + 1.6f, ex.pos.z, ex.isNuke ? 70.0f : 14.0f},
+                                  {ex.color.r, ex.color.g, ex.color.b, (ex.isNuke ? 110.0f : 16.0f) * invT * invT},
+                                  {0.6f, 1.0f, 0.0f, 0.0f}});
         }
     }
 
