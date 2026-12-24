@@ -200,12 +200,17 @@ int main(int argc, char** argv) {
         if (startMode == ra2r::GameMode::Skirmish) {
             sim.InitSkirmish(startFaction);
             ai.Reset(startFaction == ra2r::Faction::Allies ? ra2r::Faction::Soviet : ra2r::Faction::Allies);
-            glm::vec2 hb = sim.HomeBasePos(startFaction);
-            scene.Camera().target = {hb.x, 1.5f, hb.y};
-            scene.Camera().distance = 40.0f;
-            scene.Camera().pitchDeg = 46.0f;
+            float baseCenterX = (startFaction == ra2r::Faction::Allies) ? -34.5f : 34.5f;
+            scene.Camera().target = {baseCenterX, 1.5f, 0.0f};
+            scene.Camera().distance = 56.0f;
+            scene.Camera().pitchDeg = 44.0f;
+            scene.Camera().yawDeg   = (startFaction == ra2r::Faction::Allies) ? -14.0f : 14.0f;
         } else {
             sim.InitShowcaseBattle();
+            scene.Camera().target   = {0.0f, 1.8f, 0.0f};
+            scene.Camera().distance = 56.0f;
+            scene.Camera().pitchDeg = 38.0f;
+            scene.Camera().yawDeg   = 0.0f;
         }
     }
     renderer.UploadMaterialsAndTextures(scene, texMgr);
@@ -288,7 +293,7 @@ int main(int argc, char** argv) {
             }
 
             std::function<void(VkCommandBuffer)> overlayFn = nullptr;
-            if (useHud && !cfg.captureClean && hud.IsInitialized()) {
+            if (useHud && (cfg.forceHud || !cfg.captureClean) && hud.IsInitialized()) {
                 overlayFn = [&](VkCommandBuffer cmd) {
                     hud.Render(cmd, cfg.width, cfg.height, hudState, sim, scene, audio, lastT, accelMgr.LastTlasTriangles());
                 };

@@ -16,15 +16,15 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
     defs_ = {
         // ---- ALLIED BUILDINGS ----
         {"all_conyard", "GACNST", "Allied Construction Yard", Faction::Allies, UnitCategory::Building,
-         3000, 10.0f, 1500.0f, 0.0f, 5.2f, 6.2f, 0, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
+         3000, 10.0f, 1500.0f, 0.0f, 6.2f, 8.0f, 0, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
         {"all_power_plant", "GAPOWR", "Power Plant", Faction::Allies, UnitCategory::Building,
-         800, 4.0f, 750.0f, 0.0f, 3.6f, 5.6f, +200, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_conyard"},
+         800, 4.0f, 750.0f, 0.0f, 4.3f, 8.8f, +200, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_conyard"},
         {"all_refinery", "GAREFN", "Ore Refinery", Faction::Allies, UnitCategory::Building,
-         2000, 6.5f, 1000.0f, 0.0f, 4.8f, 5.5f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_power_plant"},
+         2000, 6.5f, 1000.0f, 0.0f, 7.2f, 8.4f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_power_plant"},
         {"all_barracks", "GAPILE", "Allied Barracks", Faction::Allies, UnitCategory::Building,
-         500, 4.0f, 650.0f, 0.0f, 3.8f, 4.8f, -20, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_power_plant"},
+         500, 4.0f, 650.0f, 0.0f, 4.2f, 5.2f, -20, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_power_plant"},
         {"all_war_factory", "GAWEAP", "Allied War Factory", Faction::Allies, UnitCategory::Building,
-         2000, 6.5f, 1100.0f, 0.0f, 5.2f, 5.8f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_refinery"},
+         2000, 6.5f, 1100.0f, 0.0f, 8.4f, 8.5f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_refinery"},
         {"all_weather_control", "GAWEAT", "Weather Control", Faction::Allies, UnitCategory::Building,
          5000, 12.0f, 1200.0f, 0.0f, 4.6f, 9.2f, -150, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, true, false, 0.0f, "all_war_factory"},
 
@@ -52,15 +52,15 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
 
         // ---- SOVIET BUILDINGS ----
         {"sov_conyard", "NACNST", "Soviet Construction Yard", Faction::Soviet, UnitCategory::Building,
-         3000, 10.0f, 1600.0f, 0.0f, 5.2f, 6.4f, 0, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
+         3000, 10.0f, 1600.0f, 0.0f, 6.8f, 9.5f, 0, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
         {"sov_tesla_reactor", "NAPOWR", "Tesla Reactor", Faction::Soviet, UnitCategory::Building,
-         600, 4.0f, 800.0f, 0.0f, 3.6f, 5.8f, +200, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_conyard"},
+         600, 4.0f, 800.0f, 0.0f, 5.4f, 6.4f, +200, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_conyard"},
         {"sov_refinery", "NAREFN", "Soviet Ore Refinery", Faction::Soviet, UnitCategory::Building,
-         2000, 6.5f, 1050.0f, 0.0f, 4.8f, 5.6f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_tesla_reactor"},
+         2000, 6.5f, 1050.0f, 0.0f, 7.2f, 8.8f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_tesla_reactor"},
         {"sov_barracks", "NAHAND", "Soviet Barracks", Faction::Soviet, UnitCategory::Building,
-         500, 4.0f, 650.0f, 0.0f, 3.8f, 5.2f, -20, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_tesla_reactor"},
+         500, 4.0f, 650.0f, 0.0f, 4.2f, 5.2f, -20, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_tesla_reactor"},
         {"sov_war_factory", "NAWEAP", "Soviet War Factory", Faction::Soviet, UnitCategory::Building,
-         2000, 6.5f, 1150.0f, 0.0f, 5.2f, 6.0f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_refinery"},
+         2000, 6.5f, 1150.0f, 0.0f, 8.4f, 8.8f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_refinery"},
         {"sov_nuke_silo", "NAMISL", "Nuclear Missile Silo", Faction::Soviet, UnitCategory::Building,
          5000, 12.0f, 1300.0f, 0.0f, 4.6f, 8.8f, -150, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, true, false, 0.0f, "sov_war_factory"},
 

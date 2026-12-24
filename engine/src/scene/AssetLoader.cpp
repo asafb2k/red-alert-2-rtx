@@ -13,6 +13,7 @@
 #include <cstring>
 #include <filesystem>
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/gtx/quaternion.hpp>
 
 namespace ra2r {
 
@@ -327,6 +328,8 @@ bool AssetLoader::LoadGLTF(const std::string& path,
     // Build GPU meshes per GLTF mesh primitive (with meshoptimizer + compacted BLAS!)
     struct MeshPrims {
         std::vector<LoadedNode::PrimitiveRef> refs;
+        glm::vec3 bMin = glm::vec3(1e9f);
+        glm::vec3 bMax = glm::vec3(-1e9f);
     };
     std::vector<MeshPrims> gltfMeshes(gltf.meshes.size());
 
@@ -353,8 +356,8 @@ bool AssetLoader::LoadGLTF(const std::string& path,
                 vertices[v].v = 0.0f;
                 vertices[v].normal = glm::vec3(0.0f, 1.0f, 0.0f);
                 vertices[v].tangent = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
-                outModel.boundsMin = glm::min(outModel.boundsMin, vertices[v].pos);
-                outModel.boundsMax = glm::max(outModel.boundsMax, vertices[v].pos);
+                gltfMeshes[mi].bMin = glm::min(gltfMeshes[mi].bMin, vertices[v].pos);
+                gltfMeshes[mi].bMax = glm::max(gltfMeshes[mi].bMax, vertices[v].pos);
             }
 
             bool hasNormals = false;
@@ -480,6 +483,42 @@ bool AssetLoader::LoadGLTF(const std::string& path,
                 outModel.nodes[child].parentIndex = static_cast<int>(ni);
             }
         }
+    }
+
+    // Compute true node-hierarchy-transformed world bounds (critical for grounding minY=0 accurately!)
+    std::vector<glm::mat4> nodeWorld(outModel.nodes.size(), glm::mat4(1.0f));
+    std::vector<bool> nodeEval(outModel.nodes.size(), false);
+    auto evalWorld = [&](auto&& self, size_t ni) -> glm::mat4 {
+        if (nodeEval[ni]) return nodeWorld[ni];
+        const auto& n = outModel.nodes[ni];
+        glm::mat4 loc = n.hasMatrix ? n.localMatrix
+            : (glm::translate(glm::mat4(1.0f), n.translation) * glm::toMat4(n.rotation) * glm::scale(glm::mat4(1.0f), n.scale));
+        glm::mat4 pM = (n.parentIndex >= 0 && n.parentIndex < static_cast<int>(outModel.nodes.size()))
+            ? self(self, static_cast<size_t>(n.parentIndex)) : glm::mat4(1.0f);
+        nodeWorld[ni] = pM * loc;
+        nodeEval[ni] = true;
+        return nodeWorld[ni];
+    };
+    for (size_t ni = 0; ni < gltf.nodes.size(); ++ni) {
+        int mi = gltf.nodes[ni].mesh;
+        if (mi < 0 || mi >= static_cast<int>(gltfMeshes.size())) continue;
+        const auto& mp = gltfMeshes[mi];
+        if (mp.bMin.x > mp.bMax.x) continue;
+        glm::mat4 W = evalWorld(evalWorld, ni);
+        for (int cx = 0; cx < 2; ++cx)
+            for (int cy = 0; cy < 2; ++cy)
+                for (int cz = 0; cz < 2; ++cz) {
+                    glm::vec3 corner(cx ? mp.bMax.x : mp.bMin.x,
+                                     cy ? mp.bMax.y : mp.bMin.y,
+                                     cz ? mp.bMax.z : mp.bMin.z);
+                    glm::vec3 wp = glm::vec3(W * glm::vec4(corner, 1.0f));
+                    outModel.boundsMin = glm::min(outModel.boundsMin, wp);
+                    outModel.boundsMax = glm::max(outModel.boundsMax, wp);
+                }
+    }
+    if (outModel.boundsMin.x > outModel.boundsMax.x) {
+        outModel.boundsMin = glm::vec3(0.0f);
+        outModel.boundsMax = glm::vec3(1.0f);
     }
 
     RA2R_INFO("Loaded GLB/GLTF '%s': %zu nodes, %llu triangles (compacted BLASes built)",

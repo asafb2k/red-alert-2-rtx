@@ -685,9 +685,10 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
                 glm::vec3 sz = glm::max(lm.boundsMax - lm.boundsMin, glm::vec3(0.05f));
                 float maxXZ = std::max(sz.x, sz.z);
                 float targetDiam = def.radius * 2.0f;
-                // Keep native 1:1 scale when within reasonable tactical bounds [0.55x..1.75x]; otherwise auto-fit cleanly!
+                // Keep native 1:1 scale when close to tactical footprint; auto-fit oversized Wave 1 buildings cleanly!
+                float maxRatio = (def.category == UnitCategory::Building) ? 1.15f : 1.75f;
                 float scale = 1.0f;
-                if (maxXZ > 0.1f && (maxXZ < targetDiam * 0.55f || maxXZ > targetDiam * 1.75f)) {
+                if (maxXZ > 0.1f && (maxXZ < targetDiam * 0.55f || maxXZ > targetDiam * maxRatio)) {
                     scale = std::clamp(targetDiam / maxXZ, 0.25f, 3.0f);
                 }
                 entry.autoScale = scale;
@@ -843,10 +844,10 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
         }
     }
 
-    // Place 3D Golden Ore crystal clusters on the 4 ore fields
+    // Place 3D Golden Ore crystal clusters on the 4 ore fields (clear of expanded base pads!)
     if (oreModel >= 0) {
         float minY = models_[oreModel].boundsMin.y;
-        const glm::vec2 oreCenters[4] = {{-30.0f, -26.0f}, {-28.0f, 26.0f}, {30.0f, -26.0f}, {28.0f, 26.0f}};
+        const glm::vec2 oreCenters[4] = {{-32.0f, -33.0f}, {-30.0f, 33.0f}, {32.0f, -33.0f}, {30.0f, 33.0f}};
         for (const auto& oc : oreCenters) {
             for (int k = 0; k < 7; ++k) {
                 float a = nextR() * 2.0f * kPi;

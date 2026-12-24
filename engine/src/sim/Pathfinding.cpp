@@ -55,12 +55,12 @@ bool BattlefieldMap::IsInRiver(float x, float z) {
 }
 
 bool BattlefieldMap::IsRoadOrPad(float x, float z) {
-    // Central East-West tactical highway + Allied/Soviet concrete base aprons
-    if (std::fabs(z) < 4.5f && std::fabs(x) < 52.0f) return true;
-    // Allied west base concrete pad
-    if (x > -52.0f && x < -22.0f && std::fabs(z) < 22.0f) return true;
+    // Central East-West tactical highway + expanded Allied/Soviet concrete base aprons
+    if (std::fabs(z) < 4.5f && std::fabs(x) < 59.0f) return true;
+    // Allied west base concrete pad (fits 5x3 War Factory, 4x4 ConYard, 4x3 Refinery, Power Plants cleanly!)
+    if (x > -59.0f && x < -19.5f && std::fabs(z) < 25.5f) return true;
     // Soviet east base concrete pad
-    if (x > 22.0f && x < 52.0f && std::fabs(z) < 22.0f) return true;
+    if (x > 19.5f && x < 59.0f && std::fabs(z) < 25.5f) return true;
     return false;
 }
 
@@ -93,11 +93,11 @@ float BattlefieldMap::TerrainHeightAt(float x, float z) {
         roadApproach = 0.40f * bz * bx;
     }
 
-    // Flatten Allied West & Soviet East tactical base plateaus
-    float dWest = std::sqrt((x + 36.0f) * (x + 36.0f) + z * z);
-    float dEast = std::sqrt((x - 36.0f) * (x - 36.0f) + z * z);
-    float baseFlat = std::min(std::clamp((dWest - 18.0f) / 14.0f, 0.0f, 1.0f),
-                              std::clamp((dEast - 18.0f) / 14.0f, 0.0f, 1.0f));
+    // Flatten Allied West & Soviet East tactical base plateaus (expanded for Wave 1 5x3 War Factories & 4x4 ConYards)
+    float dWest = std::sqrt((x + 39.0f) * (x + 39.0f) + z * z);
+    float dEast = std::sqrt((x - 39.0f) * (x - 39.0f) + z * z);
+    float baseFlat = std::min(std::clamp((dWest - 25.0f) / 14.0f, 0.0f, 1.0f),
+                              std::clamp((dEast - 25.0f) / 14.0f, 0.0f, 1.0f));
     baseFlat = baseFlat * baseFlat * (3.0f - 2.0f * baseFlat);
 
     // Scenic perimeter hills & valley ridges
@@ -144,9 +144,9 @@ void BattlefieldMap::Init() {
     splatRGBA_.assign(SPLAT_RES * SPLAT_RES * 4, 0);
 
     // 1. Build navigation grid & ore/gem fields
-    // Ore fields: North-West (-30, -28), South-West (-28, +28), North-East (+30, -28), South-East (+28, +28)
-    // High-value Violet Gem islands near river bends: (-16, -24) and (+16, +24)
-    const glm::vec2 oreCenters[4] = {{-30.0f, -26.0f}, {-28.0f, 26.0f}, {30.0f, -26.0f}, {28.0f, 26.0f}};
+    // Ore fields: outside the expanded concrete base pads (z = +/-33)
+    // High-value Violet Gem islands near river bends: (-17, -22) and (+17, +22)
+    const glm::vec2 oreCenters[4] = {{-32.0f, -33.0f}, {-30.0f, 33.0f}, {32.0f, -33.0f}, {30.0f, 33.0f}};
     const glm::vec2 gemCenters[2] = {{-17.0f, -22.0f}, {17.0f, 22.0f}};
 
     for (int cz = 0; cz < GRID_H; ++cz) {
@@ -188,10 +188,10 @@ void BattlefieldMap::Init() {
                 float dz = std::max(0.0f, std::fabs(z - cz) - hz);
                 return std::clamp(1.0f - std::sqrt(dx * dx + dz * dz) / 1.4f, 0.0f, 1.0f);
             };
-            padVal = std::max(padWeight(wx, wz, -36.0f, 0.0f, 14.5f, 16.5f),
-                              padWeight(wx, wz,  36.0f, 0.0f, 14.5f, 16.5f));
+            padVal = std::max(padWeight(wx, wz, -39.5f, 0.0f, 19.5f, 24.0f),
+                              padWeight(wx, wz,  39.5f, 0.0f, 19.5f, 24.0f));
             float roadVal = padVal * 0.44f;
-            if (std::fabs(wz) < 4.5f && std::fabs(wx) < 52.0f) {
+            if (std::fabs(wz) < 4.5f && std::fabs(wx) < 59.0f) {
                 float hwy = std::clamp((4.5f - std::fabs(wz)) / 0.85f, 0.0f, 1.0f);
                 if (hwy > 0.2f) roadVal = std::max(roadVal, 0.68f + 0.30f * hwy);
             }

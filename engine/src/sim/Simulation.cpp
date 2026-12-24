@@ -88,54 +88,43 @@ void Simulation::InitShowcaseBattle() {
         players_[f].superweaponCharge = 0.85f;
     }
 
-    // ---- ALLIED WEST BANK BASE ----
-    SpawnEntity("all_conyard",         Faction::Allies, {-40.0f,  -2.0f}, 0.0f);
-    SpawnEntity("all_power_plant",     Faction::Allies, {-44.0f, -13.0f}, 0.0f);
-    SpawnEntity("all_power_plant",     Faction::Allies, {-36.0f, -14.0f}, 0.0f);
-    SpawnEntity("all_refinery",        Faction::Allies, {-34.0f,  14.0f}, 0.0f);
-    SpawnEntity("all_barracks",        Faction::Allies, {-29.0f,  -9.0f}, 0.0f);
-    SpawnEntity("all_war_factory",     Faction::Allies, {-26.0f,   8.0f}, 0.0f);
-    SpawnEntity("all_weather_control", Faction::Allies, {-46.0f,  12.0f}, 0.0f);
+    // ---- ALLIED WEST BANK BASE (clean 4-quadrant concrete apron layout — ZERO overlaps!) ----
+    SpawnEntity("all_conyard",         Faction::Allies, {-46.5f, -13.5f}, 0.0f);
+    SpawnEntity("all_war_factory",     Faction::Allies, {-28.5f, -12.5f}, 0.0f);
+    SpawnEntity("all_power_plant",     Faction::Allies, {-52.5f,  12.5f}, 0.0f);
+    SpawnEntity("all_power_plant",     Faction::Allies, {-52.5f,  22.0f}, 0.0f);
+    SpawnEntity("all_refinery",        Faction::Allies, {-34.5f,  14.0f}, 0.0f);
 
     // Allied Riverbank Defenses (Prism Towers chaining across the central bridge!)
-    SpawnEntity("all_prism_tower",     Faction::Allies, {-15.0f,  -8.5f}, 0.0f);
-    SpawnEntity("all_prism_tower",     Faction::Allies, {-15.5f,   8.5f}, 0.0f);
-    SpawnEntity("all_pillbox",         Faction::Allies, {-14.0f,  -3.2f}, 0.0f);
+    SpawnEntity("all_prism_tower",     Faction::Allies, {-15.5f,  -8.8f}, 0.0f);
+    SpawnEntity("all_prism_tower",     Faction::Allies, {-15.5f,   8.8f}, 0.0f);
 
     // Allied Forces assaulting the river bridge (facing EAST = +PI/2)
-    SpawnEntity("all_chrono_miner",    Faction::Allies, {-30.0f,  22.0f},  0.4f);
-    SpawnEntity("all_grizzly",         Faction::Allies, {-11.0f,  -1.8f},  kPi * 0.5f);
-    SpawnEntity("all_grizzly",         Faction::Allies, {-12.5f,   2.4f},  kPi * 0.5f);
-    SpawnEntity("all_prism_tank",      Faction::Allies, {-17.5f,   0.4f},  kPi * 0.5f);
-    SpawnEntity("all_mirage_tank",     Faction::Allies, {-16.5f,  -4.8f},  kPi * 0.45f);
+    SpawnEntity("all_chrono_miner",    Faction::Allies, {-30.0f,  26.5f},  0.4f);
+    SpawnEntity("all_grizzly",         Faction::Allies, {-10.5f,  -2.0f},  kPi * 0.5f);
+    SpawnEntity("all_grizzly",         Faction::Allies, {-12.0f,   2.2f},  kPi * 0.5f);
+    SpawnEntity("all_grizzly",         Faction::Allies, {-20.5f,   0.0f},  kPi * 0.5f);
     SpawnEntity("all_gi",              Faction::Allies, {-13.5f,   5.2f},  kPi * 0.5f);
     SpawnEntity("all_gi",              Faction::Allies, {-12.5f,   6.2f},  kPi * 0.5f);
-    SpawnEntity("all_harrier",         Faction::Allies, {-24.0f,  -6.0f},  kPi * 0.5f);
 
-    // ---- SOVIET EAST BANK BASE ----
-    SpawnEntity("sov_conyard",         Faction::Soviet, { 40.0f,   2.0f}, kPi);
-    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 44.0f,  13.0f}, kPi);
-    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 36.0f,  14.0f}, kPi);
-    SpawnEntity("sov_refinery",        Faction::Soviet, { 34.0f, -14.0f}, kPi);
-    SpawnEntity("sov_barracks",        Faction::Soviet, { 29.0f,   9.0f}, kPi);
-    SpawnEntity("sov_war_factory",     Faction::Soviet, { 26.0f,  -8.0f}, kPi);
-    SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 46.0f, -12.0f}, kPi);
+    // ---- SOVIET EAST BANK BASE (mirror 4-quadrant concrete apron layout — ZERO overlaps!) ----
+    SpawnEntity("sov_conyard",         Faction::Soviet, { 46.5f,  13.5f}, kPi);
+    SpawnEntity("sov_war_factory",     Faction::Soviet, { 28.5f,  12.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 51.5f, -12.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 51.5f, -21.5f}, kPi);
+    SpawnEntity("sov_refinery",        Faction::Soviet, { 34.5f, -14.0f}, kPi);
 
     // Soviet Riverbank Defenses (Tesla Coils crackling across the river!)
-    SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 15.0f,   8.5f}, kPi);
-    SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 15.5f,  -8.5f}, kPi);
-    SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 20.0f,   0.0f}, kPi);
-    SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 14.0f,   3.2f}, kPi);
+    SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 15.5f,   8.8f}, kPi);
+    SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 15.5f,  -8.8f}, kPi);
 
     // Soviet Armored Spearhead + Kirov Airship (facing WEST = -PI/2)
-    SpawnEntity("sov_war_miner",       Faction::Soviet, { 30.0f, -22.0f}, -0.8f);
-    SpawnEntity("sov_rhino",           Faction::Soviet, { 10.5f,   1.8f}, -kPi * 0.5f);
-    SpawnEntity("sov_rhino",           Faction::Soviet, { 12.2f,  -2.2f}, -kPi * 0.5f);
-    SpawnEntity("sov_apocalypse",      Faction::Soviet, { 16.5f,   0.2f}, -kPi * 0.5f);
-    SpawnEntity("sov_v3",              Faction::Soviet, { 23.0f,  -4.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_war_miner",       Faction::Soviet, { 30.0f, -26.5f}, -0.8f);
+    SpawnEntity("sov_apocalypse",      Faction::Soviet, { 10.5f,   1.8f}, -kPi * 0.5f);
+    SpawnEntity("sov_apocalypse",      Faction::Soviet, { 18.5f,  -1.8f}, -kPi * 0.5f);
     SpawnEntity("sov_conscript",       Faction::Soviet, { 13.5f,  -5.2f}, -kPi * 0.5f);
     SpawnEntity("sov_conscript",       Faction::Soviet, { 12.8f,  -6.2f}, -kPi * 0.5f);
-    SpawnEntity("sov_kirov",           Faction::Soviet, {  7.5f,  -5.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_kirov",           Faction::Soviet, {  8.5f,  -4.5f}, -kPi * 0.5f);
 
     // Seed battle-worn bridge approach decals & dramatic initial FX so frame 1 already pops!
     map_.PaintScorchCrater(-2.5f,  1.2f, 3.2f, 0.85f);
@@ -183,23 +172,27 @@ void Simulation::InitSkirmish(Faction playerFaction) {
         players_[f].rallyPoint = (f == 0) ? glm::vec2(-20.0f, 0.0f) : glm::vec2(20.0f, 0.0f);
     }
 
-    // Allied West Base (starting skirmish base)
-    SpawnEntity("all_conyard",      Faction::Allies, {-38.0f,  0.0f}, 0.0f);
-    SpawnEntity("all_power_plant",  Faction::Allies, {-42.0f, -11.0f}, 0.0f);
-    SpawnEntity("all_refinery",     Faction::Allies, {-34.0f,  13.0f}, 0.0f);
-    SpawnEntity("all_chrono_miner", Faction::Allies, {-31.0f,  18.0f}, 0.3f);
-    SpawnEntity("all_grizzly",      Faction::Allies, {-24.0f,  -2.5f}, kPi * 0.5f);
-    SpawnEntity("all_grizzly",      Faction::Allies, {-24.0f,   2.5f}, kPi * 0.5f);
-    SpawnEntity("all_gi",           Faction::Allies, {-22.0f,   0.0f}, kPi * 0.5f);
+    // Allied West Base (full Wave 0+1 real hero base — ZERO overlaps!)
+    SpawnEntity("all_conyard",      Faction::Allies, {-46.5f, -13.5f}, 0.0f);
+    SpawnEntity("all_war_factory",  Faction::Allies, {-28.5f, -12.5f}, 0.0f);
+    SpawnEntity("all_power_plant",  Faction::Allies, {-52.5f,  12.5f}, 0.0f);
+    SpawnEntity("all_refinery",     Faction::Allies, {-34.5f,  14.0f}, 0.0f);
+    SpawnEntity("all_prism_tower",  Faction::Allies, {-16.0f,  -8.8f}, 0.0f);
+    SpawnEntity("all_prism_tower",  Faction::Allies, {-16.0f,   8.8f}, 0.0f);
+    SpawnEntity("all_grizzly",      Faction::Allies, {-23.0f,  -2.2f}, kPi * 0.5f);
+    SpawnEntity("all_grizzly",      Faction::Allies, {-23.0f,   2.2f}, kPi * 0.5f);
+    SpawnEntity("all_grizzly",      Faction::Allies, {-33.0f,   0.0f}, kPi * 0.5f);
 
-    // Soviet East Base (starting skirmish base)
-    SpawnEntity("sov_conyard",       Faction::Soviet, { 38.0f,  0.0f}, kPi);
-    SpawnEntity("sov_tesla_reactor", Faction::Soviet, { 42.0f,  11.0f}, kPi);
-    SpawnEntity("sov_refinery",      Faction::Soviet, { 34.0f, -13.0f}, kPi);
-    SpawnEntity("sov_war_miner",     Faction::Soviet, { 31.0f, -18.0f}, -kPi * 0.5f);
-    SpawnEntity("sov_rhino",         Faction::Soviet, { 24.0f,  -2.5f}, -kPi * 0.5f);
-    SpawnEntity("sov_rhino",         Faction::Soviet, { 24.0f,   2.5f}, -kPi * 0.5f);
-    SpawnEntity("sov_conscript",     Faction::Soviet, { 22.0f,   0.0f}, -kPi * 0.5f);
+    // Soviet East Base (full Wave 0+1 real hero base — ZERO overlaps!)
+    SpawnEntity("sov_conyard",       Faction::Soviet, { 46.5f,  13.5f}, kPi);
+    SpawnEntity("sov_war_factory",   Faction::Soviet, { 28.5f,  12.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor", Faction::Soviet, { 51.5f, -12.5f}, kPi);
+    SpawnEntity("sov_refinery",      Faction::Soviet, { 34.5f, -14.0f}, kPi);
+    SpawnEntity("sov_tesla_coil",    Faction::Soviet, { 16.0f,   8.8f}, kPi);
+    SpawnEntity("sov_tesla_coil",    Faction::Soviet, { 16.0f,  -8.8f}, kPi);
+    SpawnEntity("sov_apocalypse",    Faction::Soviet, { 23.0f,  -2.2f}, -kPi * 0.5f);
+    SpawnEntity("sov_apocalypse",    Faction::Soviet, { 23.0f,   2.2f}, -kPi * 0.5f);
+    SpawnEntity("sov_kirov",         Faction::Soviet, { 31.0f,   0.0f}, -kPi * 0.5f);
 
     RA2R_INFO("Simulation: Skirmish initialized (Player=%s, $10,000 credits)",
               playerFaction == Faction::Allies ? "Allies" : "Soviet");
