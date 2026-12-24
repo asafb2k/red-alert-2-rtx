@@ -16,8 +16,9 @@ namespace ra2r {
 struct AssetEntry {
     std::string id;
     int intactModelIdx = -1;
-    int damagedModelIdx = -1; // optional _D.glb (<50% HP)
-    int hulkModelIdx = -1;    // optional _HULK.glb (wreck)
+    int lod1ModelIdx = -1;    // optional _lod1.glb for mid/far RTS performance (>62m)
+    int damagedModelIdx = -1; // optional _D.glb (<50% HP, or deployed sandbag bunker for all_gi)
+    int hulkModelIdx = -1;    // optional _HULK.glb (destroyed charred wreck)
     uint32_t cameoTexIdx = TextureManager::TEX_WHITE;
     bool isRealGlb = false;
     float groundOffsetY = 0.0f; // auto-computed -boundsMin.y so minY sits cleanly on ground

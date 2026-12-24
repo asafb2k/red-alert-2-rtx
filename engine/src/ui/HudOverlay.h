@@ -40,8 +40,11 @@ struct HudInputState {
     bool requestStartShowcase = false;
     bool requestStartSkirmish = false;
     Faction requestSkirmishFaction = Faction::Allies;
+    bool requestDemoStorm = false;
+    bool requestDemoNuke = false;
     bool requestQuit = false;
     bool requestScreenshot = false;
+    bool attackMoveMode = false;
 };
 
 class HudOverlay {

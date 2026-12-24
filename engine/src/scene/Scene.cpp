@@ -61,6 +61,30 @@ void AppendLightningArc(std::vector<VfxVertex>& out, const glm::vec3& start, con
         glm::vec4 col(color * intensity, 1.0f);
         AppendQuad(out, prevP - right, prevP + right, p + right, p - right,
                    {0, v0}, {1, v0}, {1, v1}, {0, v1}, col);
+
+        // Emit 2 dramatic forked secondary lightning branches mid-arc!
+        if ((i == 4 || i == 9) && width > 0.12f) {
+            glm::vec3 branchPrev = p;
+            glm::vec3 mainDir = glm::normalize(end - start);
+            glm::vec3 side = glm::normalize(glm::cross(mainDir, glm::vec3(0, 1, 0)) + glm::vec3(0.01f, 0.0f, 0.01f));
+            float sign = (i == 4) ? 1.0f : -1.0f;
+            glm::vec3 bDir = glm::normalize(mainDir * 0.55f + side * (0.75f * sign) + glm::vec3(0.0f, -0.35f, 0.0f));
+            float bLen = glm::length(end - start) * 0.24f;
+            for (int bs = 1; bs <= 4; ++bs) {
+                float bf = float(bs) / 4.0f;
+                glm::vec3 bp = p + bDir * (bLen * bf) + glm::vec3(
+                    (Hash1(seedBase * 193u + i * 29u + bs * 7u + 1u) - 0.5f) * 0.9f * bf,
+                    (Hash1(seedBase * 193u + i * 29u + bs * 7u + 2u) - 0.5f) * 0.7f * bf,
+                    (Hash1(seedBase * 193u + i * 29u + bs * 7u + 3u) - 0.5f) * 0.9f * bf);
+                glm::vec3 bSegDir = glm::normalize(bp - branchPrev);
+                glm::vec3 bMid = (branchPrev + bp) * 0.5f;
+                glm::vec3 bRight = glm::normalize(glm::cross(bSegDir, glm::normalize(camPos - bMid))) * (width * 0.48f * (1.1f - bf * 0.6f));
+                glm::vec4 bCol(color * (intensity * 0.72f * (1.0f - bf * 0.35f)), 1.0f);
+                AppendQuad(out, branchPrev - bRight, branchPrev + bRight, bp + bRight, bp - bRight,
+                           {0, 0}, {1, 0}, {1, 1}, {0, 1}, bCol);
+                branchPrev = bp;
+            }
+        }
         prevP = p;
     }
 }
@@ -558,10 +582,17 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         const UnitDef* def = sim.Rules().Find(e.defId);
         if (!ae || !def) continue;
 
+        // Real 3D State & LOD Switching: _HULK (wreck) -> _D (deployed GI / <50% HP) -> LOD1 (>62m) -> LOD0 (hero)
         int modelIdx = ae->intactModelIdx;
-        if (e.isHulk && ae->hulkModelIdx >= 0) modelIdx = ae->hulkModelIdx;
-        else if (e.defId == "all_gi" && e.deployed && ae->damagedModelIdx >= 0) modelIdx = ae->damagedModelIdx;
-        else if (e.hp < e.maxHp * 0.5f && ae->damagedModelIdx >= 0) modelIdx = ae->damagedModelIdx;
+        if (e.isHulk && ae->hulkModelIdx >= 0) {
+            modelIdx = ae->hulkModelIdx;
+        } else if (e.defId == "all_gi" && e.deployed && ae->damagedModelIdx >= 0) {
+            modelIdx = ae->damagedModelIdx;
+        } else if (e.hp < e.maxHp * 0.5f && ae->damagedModelIdx >= 0) {
+            modelIdx = ae->damagedModelIdx;
+        } else if (ae->lod1ModelIdx >= 0 && glm::length(e.pos - camPos) >= 62.0f) {
+            modelIdx = ae->lod1ModelIdx;
+        }
 
         const LoadedModel* model = registry_.GetModel(modelIdx);
         if (!model) continue;
@@ -570,7 +601,12 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         glm::vec4 teamCol = (e.faction == Faction::Allies)
             ? glm::vec4(0.06f, 0.28f, 0.92f, 1.0f)
             : glm::vec4(0.86f, 0.06f, 0.05f, 1.0f);
-        if (e.isHulk) teamCol = {0.14f, 0.13f, 0.12f, 0.95f}; // charred wreck
+        if (e.isHulk) {
+            // Preserve real sculpted _HULK.glb charred PBR atlas (only darken fallback proxies!)
+            teamCol = (ae->hulkModelIdx >= 0)
+                ? glm::vec4(teamCol.r * 0.35f, teamCol.g * 0.35f, teamCol.b * 0.35f, 0.85f)
+                : glm::vec4(0.14f, 0.13f, 0.12f, 0.95f);
+        }
 
         float clipY = (e.buildProgress < 0.995f) ? (e.pos.y + e.buildProgress * def->height) : -1000.0f;
 
@@ -580,7 +616,9 @@ void Scene::SyncFromSimulation(const Simulation& sim,
 
         glm::vec3 worldPos = e.pos;
         if (ae->isRealGlb) {
-            worldPos.y += ae->groundOffsetY * ae->autoScale;
+            // Use active variant's true grounded minY when swapping to _D / _HULK
+            float variantOffY = (def->category == UnitCategory::Aircraft) ? 0.0f : -model->boundsMin.y;
+            worldPos.y += variantOffY * ae->autoScale;
         }
         glm::mat4 rootW = glm::translate(glm::mat4(1.0f), worldPos);
         // Blender GLB vehicles/aircraft use +X forward (per bible/ASSET_CONTRACT.md); procedural proxies use +Z forward
@@ -590,8 +628,8 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         if (ae->isRealGlb && std::fabs(ae->autoScale - 1.0f) > 0.005f) {
             rootW = glm::scale(rootW, glm::vec3(ae->autoScale));
         }
-        if (e.isHulk) {
-            rootW = glm::rotate(rootW, 0.18f, {0, 0, 1}); // tilted wrecked hull
+        if (e.isHulk && ae->hulkModelIdx < 0) {
+            rootW = glm::rotate(rootW, 0.18f, {0, 0, 1}); // tilt fallback wreck only (real _HULK is pre-collapsed!)
         }
 
         std::vector<glm::mat4> nodeW(model->nodes.size(), glm::mat4(1.0f));
@@ -665,29 +703,43 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         }
     }
 
-    // 3. Active Combat Beams (Tesla Arcs, Chaining Prism Lasers, Weather Storm Bolts!) + Dynamic RT Lights
+    // 3. Active Combat Beams (Branching Tesla Arcs, Dual-Core Prismatic Prism Lasers, Weather Storm Bolts!) + Dynamic RT Lights
     for (size_t bi = 0; bi < sim.Beams().size(); ++bi) {
         const auto& b = sim.Beams()[bi];
         float fade = std::clamp(1.0f - b.age / std::max(b.duration, 0.05f), 0.0f, 1.0f);
         if (b.isLightning) {
             uint32_t seed = static_cast<uint32_t>(timeSec * 22.0f) + static_cast<uint32_t>(bi * 137);
             AppendLightningArc(vfxVertices_, b.start, b.end, b.color, b.intensity * fade, b.width, camPos, seed);
+            // White-hot electric core inside lightning bolt
+            AppendLightningArc(vfxVertices_, b.start, b.end, glm::vec3(0.85f, 0.95f, 1.0f), b.intensity * 1.15f * fade, b.width * 0.35f, camPos, seed);
         } else {
-            AppendBeamShaft(vfxVertices_, b.start, b.end, b.color, b.intensity * fade, b.width, camPos);
+            // Outer prismatic refraction sheath + blazing white-gold laser core!
+            AppendBeamShaft(vfxVertices_, b.start, b.end, b.color, b.intensity * 0.70f * fade, b.width * 1.45f, camPos);
+            AppendBeamShaft(vfxVertices_, b.start, b.end, glm::vec3(1.0f, 0.98f, 0.90f), b.intensity * 1.35f * fade, b.width * 0.45f, camPos);
+            // Impact flare puff for crisp specular water/armor reflection
+            if (b.width >= 0.15f) {
+                AppendRadialPuff(vfxVertices_, b.end, b.width * 4.5f * fade, b.color * (b.intensity * 0.55f), 0.65f * fade, camPos);
+            }
         }
         if (gpuLights_.size() < 32) {
             glm::vec3 mid = (b.start + b.end) * 0.5f;
             gpuLights_.push_back({{mid.x, mid.y + 1.0f, mid.z, 26.0f},
-                                  {b.color.r, b.color.g, b.color.b, 35.0f * fade},
+                                  {b.color.r, b.color.g, b.color.b, 32.0f * fade},
                                   {0.65f, 1.0f, 0.0f, 0.0f}});
         }
     }
 
-    // 4. Active Projectiles (Glowing cannon shells, V3 rockets, Kirov bombs, Nuke missile!)
+    // 4. Active Projectiles (Glowing cannon shells, V3 rockets, Kirov tumbling bombs, Tactical Nuke ICBM!)
     for (const auto& p : sim.Projectiles()) {
-        glm::vec3 tail = p.pos - glm::normalize(p.vel) * (p.isNuke ? 5.5f : 1.6f);
-        glm::vec3 col = p.isNuke ? glm::vec3(1.0f, 0.65f, 0.15f) : glm::vec3(1.0f, 0.80f, 0.30f);
-        AppendBeamShaft(vfxVertices_, tail, p.pos, col, p.isNuke ? 14.0f : 6.0f, p.isNuke ? 0.55f : 0.16f, camPos);
+        bool isBomb = (p.kind == WeaponKind::Bomb);
+        float len = p.isNuke ? 6.5f : (isBomb ? 2.2f : 1.6f);
+        float wid = p.isNuke ? 0.60f : (isBomb ? 0.28f : 0.16f);
+        glm::vec3 tail = p.pos - glm::normalize(p.vel) * len;
+        glm::vec3 col = p.isNuke ? glm::vec3(1.0f, 0.65f, 0.15f) : (isBomb ? glm::vec3(1.0f, 0.55f, 0.18f) : glm::vec3(1.0f, 0.80f, 0.30f));
+        AppendBeamShaft(vfxVertices_, tail, p.pos, col, p.isNuke ? 14.0f : 6.0f, wid, camPos);
+        if (isBomb || p.isNuke) {
+            AppendRadialPuff(vfxVertices_, tail, isBomb ? 0.65f : 1.6f, glm::vec3(0.14f, 0.12f, 0.11f), 0.48f, camPos);
+        }
     }
 
     // 5. Active Explosions: Tight Crisp Fireball Core + Contrasting Volumetric Smoke + Sharp Sparks!
@@ -729,8 +781,16 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         }
 
         if (ex.isNuke) {
-            // Iconic rising mushroom cap & stem!
-            AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0, 6.0f + t * 14.0f, 0), coreRad * 1.4f, fireCol, coreAlpha, camPos);
+            // Iconic rising multi-tiered Nuclear Mushroom Cloud + expanding ground shockwave dust ring!
+            float stemH = 5.5f + t * 18.0f;
+            AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0, stemH * 0.45f, 0), coreRad * 0.55f, glm::vec3(0.42f, 0.24f, 0.14f), 0.72f * invT, camPos);
+            AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0, stemH, 0), coreRad * 1.55f, fireCol, coreAlpha, camPos);
+            for (int r = 0; r < 8; ++r) {
+                float ra = float(r) * 0.7854f;
+                float ringDist = 2.5f + t * 24.0f;
+                glm::vec3 rp = ex.pos + glm::vec3(std::cos(ra) * ringDist, 0.9f + t * 1.2f, std::sin(ra) * ringDist);
+                AppendRadialPuff(vfxVertices_, rp, 1.8f + t * 2.5f, glm::vec3(0.32f, 0.26f, 0.20f), 0.48f * invT, camPos);
+            }
         }
         if (gpuLights_.size() < 32 && t < 0.65f) {
             gpuLights_.push_back({{ex.pos.x, ex.pos.y + 1.6f, ex.pos.z, ex.isNuke ? 70.0f : 14.0f},

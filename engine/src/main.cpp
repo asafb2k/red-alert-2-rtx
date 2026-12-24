@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
     ra2r::Renderer renderer;
     std::string shaderDir = ResolveShaderDir(argv[0]);
 
-    if (!accelMgr.Init(&ctx, 4096) ||
+    if (!accelMgr.Init(&ctx, 8192) ||
         !texMgr.Init(&ctx) ||
         !renderer.Init(&ctx, cfg.width, cfg.height, shaderDir)) {
         RA2R_ERROR("Engine subsystem initialization failed!");
@@ -453,7 +453,16 @@ int main(int argc, char** argv) {
         else if (key == GLFW_KEY_3) { c->hudState->todPreset = 3; }
         else if (key == GLFW_KEY_4) { c->hudState->todPreset = 4; }
         else if (key == GLFW_KEY_M) { c->audio->ToggleMute(); }
-        else if (key == GLFW_KEY_D) { c->sim->OrderDeploy(c->sim->SelectedIds()); }
+        else if (key == GLFW_KEY_D) {
+            if (c->sim->HasSelectedDeployable()) {
+                c->sim->OrderDeploy(c->sim->SelectedIds());
+            }
+        }
+        else if (key == GLFW_KEY_A && !c->sim->SelectedIds().empty()) {
+            c->hudState->attackMoveMode = !c->hudState->attackMoveMode;
+        }
+        else if (key == GLFW_KEY_F7) { c->hudState->requestDemoStorm = true; }
+        else if (key == GLFW_KEY_F8) { c->hudState->requestDemoNuke = true; }
         else if (key == GLFW_KEY_H || key == GLFW_KEY_SPACE) {
             glm::vec2 hb = c->sim->HomeBasePos(c->hudState->playerFaction);
             c->scene->Camera().target.x = hb.x;
@@ -519,7 +528,14 @@ int main(int argc, char** argv) {
             if (!sel.empty()) {
                 uint32_t target = c->sim->PickEntityAtRay(rO, rD);
                 if (target) c->sim->OrderAttack(sel, target);
-                else if (hitGround) c->sim->OrderMove(sel, {hitP.x, hitP.z});
+                else if (hitGround) {
+                    if (c->hudState->attackMoveMode) {
+                        c->sim->OrderAttackMove(sel, {hitP.x, hitP.z});
+                        c->hudState->attackMoveMode = false;
+                    } else {
+                        c->sim->OrderMove(sel, {hitP.x, hitP.z});
+                    }
+                }
             }
         }
     });
@@ -583,16 +599,37 @@ int main(int argc, char** argv) {
             scene.Camera().pitchDeg = 46.0f;
         }
 
-        // RTS Camera WASD + Q/E + split slider
+        if (hudState.requestDemoStorm) {
+            hudState.requestDemoStorm = false;
+            double mx = 0, my = 0; glfwGetCursorPos(window, &mx, &my);
+            int fbW = 1, fbH = 1; glfwGetFramebufferSize(window, &fbW, &fbH);
+            glm::vec3 rO, rD, hitP;
+            scene.Camera().ScreenToRay(float(mx), float(my), uint32_t(fbW), uint32_t(fbH), rO, rD);
+            glm::vec2 tgt = sim.RaycastTerrain(rO, rD, hitP) ? glm::vec2(hitP.x, hitP.z)
+                                                             : glm::vec2(scene.Camera().target.x, scene.Camera().target.z);
+            sim.TriggerDemoSuperweapon(ra2r::Faction::Allies, tgt);
+        }
+        if (hudState.requestDemoNuke) {
+            hudState.requestDemoNuke = false;
+            double mx = 0, my = 0; glfwGetCursorPos(window, &mx, &my);
+            int fbW = 1, fbH = 1; glfwGetFramebufferSize(window, &fbW, &fbH);
+            glm::vec3 rO, rD, hitP;
+            scene.Camera().ScreenToRay(float(mx), float(my), uint32_t(fbW), uint32_t(fbH), rO, rD);
+            glm::vec2 tgt = sim.RaycastTerrain(rO, rD, hitP) ? glm::vec2(hitP.x, hitP.z)
+                                                             : glm::vec2(scene.Camera().target.x, scene.Camera().target.z);
+            sim.TriggerDemoSuperweapon(ra2r::Faction::Soviet, tgt);
+        }
+
+        // RTS Camera WASD + Arrow keys + Q/E + split slider (D deploys G.I.s when selected!)
         if (!hud.WantCaptureKeyboard()) {
             float yawRad = scene.Camera().yawDeg * 0.0174532925f;
             glm::vec3 fwd(-std::sin(yawRad), 0.0f, -std::cos(yawRad));
             glm::vec3 right(std::cos(yawRad), 0.0f, -std::sin(yawRad));
             float panSpd = scene.Camera().distance * 0.85f * dt;
-            if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) scene.Camera().target += fwd * panSpd;
-            if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) scene.Camera().target -= fwd * panSpd;
-            if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) scene.Camera().target += right * panSpd;
-            if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) scene.Camera().target -= right * panSpd;
+            if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS)    scene.Camera().target += fwd * panSpd;
+            if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS)  scene.Camera().target -= fwd * panSpd;
+            if ((glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS && !sim.HasSelectedDeployable()) || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) scene.Camera().target += right * panSpd;
+            if ((glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS && !hudState.attackMoveMode) || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS)       scene.Camera().target -= right * panSpd;
             if (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS) scene.Camera().yawDeg -= 52.0f * dt;
             if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS) scene.Camera().yawDeg += 52.0f * dt;
             if (glfwGetKey(window, GLFW_KEY_LEFT_BRACKET) == GLFW_PRESS)  hudState.splitX = std::clamp(hudState.splitX - 0.5f * dt, 0.05f, 0.95f);

@@ -64,15 +64,18 @@ std::string FindCompanionTexture(const std::filesystem::path& dir, const std::st
     static const char* kExts[] = {".ktx2", ".dds", ".png", ".jpg", ".tga"};
     std::string baseStem = StripAssetVariantSuffix(stemPrefix);
     std::vector<std::filesystem::path> searchDirs = {dir};
+    if (std::filesystem::exists(dir / "variants_tex") && std::filesystem::is_directory(dir / "variants_tex")) {
+        searchDirs.push_back(dir / "variants_tex");
+    }
     if (std::filesystem::exists(dir / "2k") && std::filesystem::is_directory(dir / "2k")) {
         searchDirs.push_back(dir / "2k");
     }
 
-    // 1. Exact stem match (baseStem first: e.g. prop_pine_tree_alb.png, then raw stem)
-    for (const auto& sd : searchDirs) {
-        for (const std::string& pref : {baseStem, stemPrefix}) {
+    // 1. Exact variant stem FIRST (e.g. all_gi_D_alb.png, sov_conyard_HULK_alb.png in dir or variants_tex/)
+    if (ToLowerAscii(stemPrefix) != ToLowerAscii(baseStem)) {
+        for (const auto& sd : searchDirs) {
             for (const char* ext : kExts) {
-                auto candidate = sd / (pref + suffix + ext);
+                auto candidate = sd / (stemPrefix + suffix + ext);
                 if (std::filesystem::exists(candidate)) {
                     return candidate.string();
                 }
@@ -80,9 +83,20 @@ std::string FindCompanionTexture(const std::filesystem::path& dir, const std::st
         }
     }
 
-    // 2. Fallback suffix scan ONLY if directory belongs to a single asset (prevents cross-contamination in shared prop dirs!)
+    // 2. Stripped baseStem fallback (e.g. prop_pine_tree_alb.png, sov_war_factory_alb.png)
+    for (const auto& sd : searchDirs) {
+        for (const char* ext : kExts) {
+            auto candidate = sd / (baseStem + suffix + ext);
+            if (std::filesystem::exists(candidate)) {
+                return candidate.string();
+            }
+        }
+    }
+
+    // 3. Fallback suffix scan ONLY if directory belongs to a single asset (prevents cross-contamination in shared prop dirs!)
     if (IsSingleAssetDirectory(dir)) {
         for (const auto& sd : searchDirs) {
+            if (sd.filename() == "variants_tex") continue; // never cross-match _D/_HULK textures onto intact meshes
             if (!std::filesystem::exists(sd) || !std::filesystem::is_directory(sd)) continue;
             for (const auto& entry : std::filesystem::directory_iterator(sd)) {
                 if (!entry.is_regular_file()) continue;

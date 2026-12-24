@@ -198,6 +198,10 @@ void HudOverlay::DrawTopRtxBar(uint32_t /*w*/, uint32_t h, HudInputState& state,
         ImGui::SameLine();
         if (ImGui::SmallButton(state.splitEnabled ? "WIPE: ON [V]" : "WIPE: OFF [V]")) state.splitEnabled = !state.splitEnabled;
         ImGui::SameLine();
+        if (ImGui::SmallButton("STORM [F7]")) state.requestDemoStorm = true;
+        ImGui::SameLine();
+        if (ImGui::SmallButton("NUKE [F8]")) state.requestDemoNuke = true;
+        ImGui::SameLine();
         if (ImGui::SmallButton(audio.IsMuted() ? "SFX: MUTE" : "SFX: ON")) audio.ToggleMute();
         ImGui::SameLine();
         if (ImGui::SmallButton("MENU")) state.mode = GameMode::Menu;
@@ -295,7 +299,7 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
             }
         }
         // Ore & Gem resource blips on radar
-        const glm::vec2 oreC[4] = {{-30, -26}, {-28, 26}, {30, -26}, {28, 26}};
+        const glm::vec2 oreC[4] = {{-32, -33}, {-30, 33}, {32, -33}, {30, 33}};
         for (const auto& oc : oreC) {
             float nx = (oc.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
             float nz = (oc.y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
@@ -523,11 +527,41 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
             bool won = (sim.Winner() == static_cast<int>(state.playerFaction));
             ImGui::SetWindowFontScale(scale * 1.25f);
             ImGui::TextColored(won ? ImVec4(0.2f, 1.0f, 0.35f, 1.0f) : ImVec4(1.0f, 0.22f, 0.2f, 1.0f),
-                               won ? "VICTORY!" : "DEFEAT");
+                               won ? "MISSION ACCOMPLISHED" : "BASE DESTROYED");
         }
         ImGui::EndGroup();
     }
     ImGui::End();
+
+    // Centered Victory / Defeat Tactical Debrief Banner with Instant Restart!
+    if (sim.Winner() >= 0) {
+        bool won = (sim.Winner() == static_cast<int>(state.playerFaction));
+        ImVec2 bSz(440.0f * scale, 220.0f * scale);
+        ImGui::SetNextWindowPos(ImVec2((float(w) - sideW) * 0.5f - bSz.x * 0.5f, float(h) * 0.5f - bSz.y * 0.5f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(bSz, ImGuiCond_Always);
+        ImGuiWindowFlags bFlags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar;
+        if (ImGui::Begin("##VictoryDebrief", nullptr, bFlags)) {
+            ImGui::SetWindowFontScale(scale * 1.65f);
+            ImGui::TextColored(won ? ImVec4(0.22f, 1.0f, 0.42f, 1.0f) : ImVec4(1.0f, 0.24f, 0.20f, 1.0f),
+                               won ? "VICTORY!" : "DEFEAT!");
+            ImGui::SetWindowFontScale(scale * 0.95f);
+            ImGui::Text("%s", won ? "Enemy command network neutralized." : "All command structures lost.");
+            ImGui::Separator();
+            ImGui::Spacing();
+            if (ImGui::Button("PLAY AGAIN", ImVec2(-1.0f, 40.0f * scale))) {
+                state.requestStartSkirmish = true;
+                state.requestSkirmishFaction = state.playerFaction;
+            }
+            if (ImGui::Button("SWITCH FACTION", ImVec2(-1.0f, 36.0f * scale))) {
+                state.requestStartSkirmish = true;
+                state.requestSkirmishFaction = (state.playerFaction == Faction::Allies) ? Faction::Soviet : Faction::Allies;
+            }
+            if (ImGui::Button("MAIN MENU", ImVec2(-1.0f, 34.0f * scale))) {
+                state.mode = GameMode::Menu;
+            }
+        }
+        ImGui::End();
+    }
 }
 
 void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& state,

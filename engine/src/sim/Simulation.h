@@ -119,11 +119,14 @@ public:
     bool StartBuild(Faction faction, const std::string& defId);
     bool PlaceBuilding(Faction faction, const std::string& defId, glm::vec2 xz);
     void OrderMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
+    void OrderAttackMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
     void OrderAttack(const std::vector<uint32_t>& ids, uint32_t targetId);
     void OrderDeploy(const std::vector<uint32_t>& ids);
+    bool HasSelectedDeployable() const;
     void ToggleRepair(uint32_t entityId);
     void SellBuilding(uint32_t entityId);
     bool FireSuperweapon(Faction faction, glm::vec2 targetXZ);
+    void TriggerDemoSuperweapon(Faction faction, glm::vec2 targetXZ);
 
     // Queries
     void SelectInBox(const glm::vec2& screenMin, const glm::vec2& screenMax,

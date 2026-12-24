@@ -676,8 +676,9 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
             expDir + def.id + ".glb",
             expDir + "lod0.glb"
         });
+        std::string glbLod1    = FindFirstExisting({expDir + def.id + "_lod1.glb", expDir + def.id + "_LOD1.glb", expDir + "lod1.glb"});
         std::string glbDamaged = FindFirstExisting({expDir + def.id + "_D.glb", expDir + def.id + "_d.glb", expDir + "damaged.glb"});
-        std::string glbHulk = FindFirstExisting({expDir + def.id + "_HULK.glb", expDir + def.id + "_hulk.glb", expDir + "hulk.glb"});
+        std::string glbHulk    = FindFirstExisting({expDir + def.id + "_HULK.glb", expDir + def.id + "_hulk.glb", expDir + "hulk.glb"});
 
         if (!glbIntact.empty()) {
             LoadedModel lm;
@@ -685,10 +686,13 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
                 glm::vec3 sz = glm::max(lm.boundsMax - lm.boundsMin, glm::vec3(0.05f));
                 float maxXZ = std::max(sz.x, sz.z);
                 float targetDiam = def.radius * 2.0f;
-                // Keep native 1:1 scale when close to tactical footprint; auto-fit oversized Wave 1 buildings cleanly!
+                // Keep native 1:1 scale when close to tactical footprint; auto-fit oversized Wave 1-2 buildings cleanly!
                 float maxRatio = (def.category == UnitCategory::Building) ? 1.15f : 1.75f;
                 float scale = 1.0f;
-                if (maxXZ > 0.1f && (maxXZ < targetDiam * 0.55f || maxXZ > targetDiam * maxRatio)) {
+                if (def.category == UnitCategory::Infantry) {
+                    // Readable 1.25x chunky RTS hero silhouette per STYLE_BIBLE (still grounded cleanly!)
+                    scale = 1.25f;
+                } else if (maxXZ > 0.1f && (maxXZ < targetDiam * 0.55f || maxXZ > targetDiam * maxRatio)) {
                     scale = std::clamp(targetDiam / maxXZ, 0.25f, 3.0f);
                 }
                 entry.autoScale = scale;
@@ -706,6 +710,13 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
                                                            matTeslaGlow, matChrome, matPrism, matConcrete, matGlass, matRedGlow);
         }
 
+        if (!glbLod1.empty()) {
+            LoadedModel lm;
+            if (AssetLoader::LoadGLTF(glbLod1, accelMgr, texMgr, materials, lm)) {
+                entry.lod1ModelIdx = static_cast<int>(models_.size());
+                models_.push_back(std::move(lm));
+            }
+        }
         if (!glbDamaged.empty()) {
             LoadedModel lm;
             if (AssetLoader::LoadGLTF(glbDamaged, accelMgr, texMgr, materials, lm)) {
