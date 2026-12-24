@@ -1,0 +1,97 @@
+#include "sim/SkirmishAI.h"
+#include <cmath>
+
+namespace ra2r {
+
+void SkirmishAI::Reset(Faction aiFaction) {
+    faction_ = aiFaction;
+    thinkTimer_ = 1.5f;
+    attackTimer_ = 18.0f;
+    buildStep_ = 0;
+}
+
+void SkirmishAI::Update(Simulation& sim, float dt) {
+    if (sim.IsShowcaseMode() || sim.Winner() >= 0) return;
+
+    thinkTimer_ -= dt;
+    attackTimer_ -= dt;
+    if (thinkTimer_ > 0.0f) return;
+    thinkTimer_ = 2.0f;
+
+    const auto& econ = sim.Economy(faction_);
+    glm::vec2 base = sim.HomeBasePos(faction_);
+    float dirSign = (faction_ == Faction::Allies) ? 1.0f : -1.0f;
+
+    // 1. Place any ready building or defense
+    for (int t = 0; t <= 1; ++t) {
+        if (econ.queueActive[t] && econ.queues[t].readyToPlace) {
+            std::string defId = econ.queues[t].defId;
+            for (int attempt = 0; attempt < 16; ++attempt) {
+                float angle = float(attempt) * 0.85f;
+                float dist = (t == 1) ? 16.0f : (9.5f + float(attempt % 3) * 4.2f);
+                glm::vec2 candidate = base + glm::vec2(dirSign * dist * 0.7f + std::cos(angle) * 6.0f,
+                                                       std::sin(angle) * 14.0f);
+                if (sim.PlaceBuilding(faction_, defId, candidate)) break;
+            }
+        }
+    }
+
+    // 2. Build base progression
+    auto countDef = [&](const std::string& id) {
+        int c = 0;
+        for (const auto& e : sim.Entities()) {
+            if (!e.isHulk && e.faction == faction_ && e.defId == id) c++;
+        }
+        return c;
+    };
+
+    if (econ.lowPower) {
+        sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_power_plant" : "sov_tesla_reactor");
+    } else if (countDef(faction_ == Faction::Allies ? "all_barracks" : "sov_barracks") == 0) {
+        sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_barracks" : "sov_barracks");
+    } else if (countDef(faction_ == Faction::Allies ? "all_war_factory" : "sov_war_factory") == 0) {
+        sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_war_factory" : "sov_war_factory");
+    } else if (countDef(faction_ == Faction::Allies ? "all_prism_tower" : "sov_tesla_coil") < 2) {
+        sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_prism_tower" : "sov_tesla_coil");
+    } else if (countDef(faction_ == Faction::Allies ? "all_weather_control" : "sov_nuke_silo") == 0 && econ.credits >= 5200) {
+        sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_weather_control" : "sov_nuke_silo");
+    }
+
+    // 3. Continuously train armored & air forces
+    if (!econ.queueActive[3] && econ.credits >= 1000) {
+        const char* unitPick = nullptr;
+        if (faction_ == Faction::Soviet) {
+            const char* roster[4] = {"sov_rhino", "sov_apocalypse", "sov_v3", "sov_kirov"};
+            unitPick = roster[buildStep_ % 4];
+        } else {
+            const char* roster[4] = {"all_grizzly", "all_prism_tank", "all_mirage_tank", "all_harrier"};
+            unitPick = roster[buildStep_ % 4];
+        }
+        if (sim.StartBuild(faction_, unitPick)) buildStep_++;
+    }
+
+    // 4. Launch coordinated attack waves across the central bridge!
+    if (attackTimer_ <= 0.0f) {
+        attackTimer_ = 22.0f;
+        std::vector<uint32_t> strikeTeam;
+        for (const auto& e : sim.Entities()) {
+            if (e.isHulk || e.faction != faction_) continue;
+            const UnitDef* d = sim.Rules().Find(e.defId);
+            if (d && (d->category == UnitCategory::Vehicle || d->category == UnitCategory::Aircraft) && !d->isHarvester) {
+                strikeTeam.push_back(e.id);
+            }
+        }
+        if (strikeTeam.size() >= 3) {
+            Faction enemy = (faction_ == Faction::Allies) ? Faction::Soviet : Faction::Allies;
+            sim.OrderMove(strikeTeam, sim.HomeBasePos(enemy));
+        }
+    }
+
+    // 5. Fire Superweapon at enemy base when charged!
+    if (econ.hasSuperweapon && econ.superweaponCharge >= 0.99f) {
+        Faction enemy = (faction_ == Faction::Allies) ? Faction::Soviet : Faction::Allies;
+        sim.FireSuperweapon(faction_, sim.HomeBasePos(enemy));
+    }
+}
+
+} // namespace ra2r

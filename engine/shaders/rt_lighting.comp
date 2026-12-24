@@ -1,0 +1,472 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+struct Vertex {
+    vec4 posU;
+    vec4 normV;
+    vec4 tangent;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer VertexBuffer {
+    Vertex vertices[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexBuffer {
+    uint indices[];
+};
+
+// Set 0: Global Scene + TLAS + Bindless Buffers/Textures
+layout(set = 0, binding = 1) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 2, std430) readonly buffer InstanceBuffer {
+    GpuInstance instances[];
+};
+layout(set = 0, binding = 3, std430) readonly buffer MaterialBuffer {
+    GpuMaterial materials[];
+};
+layout(set = 0, binding = 4, std430) readonly buffer LightBuffer {
+    GpuLight lights[];
+};
+layout(set = 0, binding = 5) uniform sampler linearWrapSampler;
+layout(set = 0, binding = 6) uniform sampler linearClampSampler;
+layout(set = 0, binding = 7) uniform texture2D bindlessTextures[];
+
+// Set 1: G-Buffer Inputs + RT Lighting Outputs
+layout(set = 1, binding = 0) uniform texture2D gAlbedo;
+layout(set = 1, binding = 1) uniform texture2D gNormal;
+layout(set = 1, binding = 2) uniform texture2D gORM;
+layout(set = 1, binding = 3) uniform texture2D gEmissive;
+layout(set = 1, binding = 4) uniform texture2D gDepth;
+layout(set = 1, binding = 5) uniform texture2D gWaterNormalDepth;
+
+layout(set = 1, binding = 6, rgba16f) uniform writeonly image2D outDirect;
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image2D outIndirectDiff;
+layout(set = 1, binding = 8, rgba16f) uniform writeonly image2D outIndirectSpec;
+
+// Trace binary visibility shadow ray against hardware TLAS
+bool traceShadowRay(vec3 origin, vec3 dir, float tMin, float tMax) {
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(
+        rq,
+        topLevelAS,
+        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT,
+        0xFF,
+        origin,
+        tMin,
+        dir,
+        tMax
+    );
+    while (rayQueryProceedEXT(rq)) {}
+    return rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+// Trace closest-hit ray and evaluate full hit surface radiance from bindless vertex/index/material buffers
+vec3 traceAndShadeRay(vec3 origin, vec3 dir, float tMin, float tMax, bool traceHitSunShadow, out float hitDist) {
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(
+        rq,
+        topLevelAS,
+        gl_RayFlagsOpaqueEXT,
+        0xFF,
+        origin,
+        tMin,
+        dir,
+        tMax
+    );
+    while (rayQueryProceedEXT(rq)) {}
+
+    if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+        hitDist = tMax;
+        return evalSky(dir, true);
+    }
+
+    hitDist = rayQueryGetIntersectionTEXT(rq, true);
+    uint instIdx = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true));
+    uint primIdx = uint(rayQueryGetIntersectionPrimitiveIndexEXT(rq, true));
+    vec2 bary2   = rayQueryGetIntersectionBarycentricsEXT(rq, true);
+    vec3 bary    = vec3(1.0 - bary2.x - bary2.y, bary2.x, bary2.y);
+
+    GpuInstance inst = instances[instIdx];
+    GpuMaterial mat  = materials[inst.materialIdx];
+
+    VertexBuffer vb = VertexBuffer(inst.vertexAddr);
+    IndexBuffer  ib = IndexBuffer(inst.indexAddr);
+
+    uint i0 = ib.indices[primIdx * 3u + 0u];
+    uint i1 = ib.indices[primIdx * 3u + 1u];
+    uint i2 = ib.indices[primIdx * 3u + 2u];
+
+    Vertex v0 = vb.vertices[i0];
+    Vertex v1 = vb.vertices[i1];
+    Vertex v2 = vb.vertices[i2];
+
+    vec3 localPos  = v0.posU.xyz * bary.x + v1.posU.xyz * bary.y + v2.posU.xyz * bary.z;
+    vec3 localNorm = normalize(v0.normV.xyz * bary.x + v1.normV.xyz * bary.y + v2.normV.xyz * bary.z);
+    vec2 hitUV     = vec2(v0.posU.w, v0.normV.w) * bary.x
+                   + vec2(v1.posU.w, v1.normV.w) * bary.y
+                   + vec2(v2.posU.w, v2.normV.w) * bary.z;
+
+    vec3 hitPos = (inst.model * vec4(localPos, 1.0)).xyz;
+    vec3 hitN   = normalize(mat3(inst.model) * localNorm);
+    if (dot(hitN, dir) > 0.0) hitN = -hitN;
+
+    float uvScale = uintBitsToFloat(mat.tex1.z);
+    vec2 sUV = hitUV * max(uvScale, 1e-4);
+
+    vec3 hitAlb = textureLod(sampler2D(bindlessTextures[nonuniformEXT(mat.tex0.x)], linearWrapSampler), sUV, 2.0).rgb * mat.baseColorFactor.rgb;
+    if ((inst.flags & INST_FLAG_TERRAIN) != 0u) {
+        float h = hitPos.y;
+        float wLevel = ubo.waterParams.x;
+        float nMacro = fbm2D(hitPos.xz * 0.048);
+        vec3 grassCol = mix(vec3(0.10, 0.17, 0.06), vec3(0.17, 0.22, 0.08), nMacro);
+        vec3 sandCol  = vec3(0.24, 0.20, 0.14);
+        float shoreBlend = 1.0 - smoothstep(wLevel - 0.35, wLevel + 1.55, h);
+        hitAlb = mix(grassCol, sandCol, shoreBlend);
+
+        vec2 splatUV = clamp((hitPos.xz - ubo.terrainBounds.xy) * ubo.terrainBounds.zw, vec2(0.0), vec2(1.0));
+        vec4 splat = textureLod(sampler2D(bindlessTextures[nonuniformEXT(ubo.terrainTexIds.x)], linearClampSampler), splatUV, 1.0);
+        if (splat.r > 0.08 && splat.r < 0.62) hitAlb = mix(hitAlb, vec3(0.40, 0.40, 0.39), smoothstep(0.08, 0.36, splat.r));
+        else if (splat.r >= 0.62) hitAlb = mix(hitAlb, vec3(0.21, 0.22, 0.23), smoothstep(0.64, 0.82, splat.r));
+        if (splat.g > 0.60) hitAlb = mix(hitAlb, vec3(0.14, 0.11, 0.18), 0.7);
+        else if (splat.g > 0.10) hitAlb = mix(hitAlb, vec3(0.75, 0.56, 0.14), 0.7);
+        hitAlb = mix(hitAlb, vec3(0.03, 0.03, 0.03), smoothstep(0.05, 0.70, splat.a) * 0.85);
+    }
+
+    if ((mat.tex1.y & MAT_FLAG_HAS_HCM) != 0u && inst.teamColor.a > 0.01) {
+        float hcm = textureLod(sampler2D(bindlessTextures[nonuniformEXT(mat.tex1.x)], linearWrapSampler), sUV, 2.0).r;
+        hitAlb = applyTeamColor(hitAlb, inst.teamColor.rgb, hcm * inst.teamColor.a, mat.extra.z);
+    }
+
+    vec3 hitEms = vec3(0.0);
+    if ((mat.tex1.y & MAT_FLAG_HAS_EMS) != 0u) {
+        vec3 emsTex = textureLod(sampler2D(bindlessTextures[nonuniformEXT(mat.tex0.w)], linearWrapSampler), sUV, 2.0).rgb;
+        float todBoost = (ubo.counts.w == 4u) ? 2.4 : 1.0;
+        vec3 eFactor = (max(max(mat.emissiveFactor.r, mat.emissiveFactor.g), mat.emissiveFactor.b) > 0.01)
+            ? mat.emissiveFactor.rgb : vec3(1.0);
+        hitEms = emsTex * eFactor * max(mat.emissiveFactor.a, 1.4) * todBoost;
+    } else {
+        hitEms = mat.emissiveFactor.rgb * mat.emissiveFactor.a;
+    }
+
+    // Direct sun illumination on hit point
+    vec3 sunDir = normalize(ubo.sunDirAngle.xyz);
+    float hitNdotL = max(dot(hitN, sunDir), 0.0);
+    float hitSunVis = 1.0;
+    if (traceHitSunShadow && hitNdotL > 0.005) {
+        hitSunVis = traceShadowRay(hitPos + hitN * 0.06, sunDir, 0.02, 400.0) ? 1.0 : 0.0;
+    }
+
+    vec3 sunRad = ubo.sunColorIntensity.rgb * ubo.sunColorIntensity.w;
+    vec3 skyAmb = mix(ubo.groundAmbient.rgb, ubo.skyHorizonFog.rgb, hitN.y * 0.5 + 0.5) * ubo.groundAmbient.w * 0.65;
+    vec3 rad = hitAlb * INV_PI * (sunRad * hitNdotL * hitSunVis + skyAmb * PI) + hitEms;
+
+    // Add contribution from dynamic emissive lights onto hit surface (Tesla/Prism reflections!)
+    uint numLights = min(ubo.counts.x, 32u);
+    for (uint li = 0u; li < numLights; ++li) {
+        GpuLight L = lights[li];
+        vec3 toL = L.posRadius.xyz - hitPos;
+        float d2 = dot(toL, toL);
+        float maxR = L.posRadius.w;
+        if (d2 < maxR * maxR) {
+            float d = sqrt(max(d2, 1e-4));
+            float atten = pow(clamp(1.0 - d / maxR, 0.0, 1.0), 2.0) / (1.0 + d2 * 0.12);
+            float ndl = max(dot(hitN, toL / d), 0.0);
+            rad += hitAlb * INV_PI * L.colorIntensity.rgb * L.colorIntensity.w * atten * ndl;
+        }
+    }
+
+    // Clamp extreme fireflies for stable temporal denoising
+    float maxComp = max(max(rad.r, rad.g), rad.b);
+    if (maxComp > 12.0) {
+        rad *= 12.0 / maxComp;
+    }
+    return rad;
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 dims = ivec2(ubo.resolutionParams.xy);
+    if (px.x >= dims.x || px.y >= dims.y) return;
+
+    vec2 uv = (vec2(px) + 0.5) * ubo.resolutionParams.zw;
+    float depth = texelFetch(gDepth, px, 0).r;
+    vec4 waterND = texelFetch(gWaterNormalDepth, px, 0);
+    bool hasWater = waterND.w > 0.001;
+
+    // Sky pixel (no opaque geometry and no water)
+    if (depth >= 0.99999 && !hasWater) {
+        imageStore(outDirect, px, vec4(0.0));
+        imageStore(outIndirectDiff, px, vec4(0.0, 0.0, 0.0, 1.0));
+        imageStore(outIndirectSpec, px, vec4(0.0));
+        return;
+    }
+
+    bool useRtx = isPixelRtxEnabled(uv);
+    vec3 camPos = ubo.cameraPosTime.xyz;
+    vec3 sunDir = normalize(ubo.sunDirAngle.xyz);
+    vec3 sunRad = ubo.sunColorIntensity.rgb * ubo.sunColorIntensity.w;
+
+    // Seed unique per-pixel, per-frame PRNG
+    uint seed = pcgHash(uint(px.x) * 1973u + uint(px.y) * 9277u + ubo.counts.z * 26699u + 911u);
+
+    // Reconstruct opaque surface
+    vec3 worldPos = reconstructWorldPos(uv, depth);
+    float opaqueDist = (depth < 0.99999) ? length(worldPos - camPos) : 10000.0;
+
+    // -------------------------------------------------------------------------
+    // HARDWARE RT WATER PATH (Water surface is in front of opaque riverbed)
+    // -------------------------------------------------------------------------
+    if (hasWater && waterND.w < opaqueDist) {
+        vec3 rayDir = normalize(reconstructWorldPos(uv, 0.5) - camPos);
+        vec3 waterPos = camPos + rayDir * waterND.w;
+        vec3 wN = normalize(waterND.xyz);
+        vec3 V = -rayDir;
+
+        float NdotV = max(dot(wN, V), 0.02);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+
+        // True underwater depth along vertical + smooth feathered shore edge fade
+        float bedY = (depth < 0.99999) ? worldPos.y : (waterPos.y - 6.0);
+        float waterDepth = max(waterPos.y - bedY, 0.0);
+        float shoreDepthFade = smoothstep(0.0, 1.4, waterDepth);
+        float edgeFeather = smoothstep(0.0, 0.16, waterDepth);
+
+        // Underwater Beer-Lambert refraction + subtle solar caustics
+        vec3 bedAlbedo = (depth < 0.99999) ? texelFetch(gAlbedo, px, 0).rgb : vec3(0.04, 0.08, 0.11);
+        float caustic = pow(noise2D(waterPos.xz * 2.4 + vec2(ubo.cameraPosTime.w * 0.7, -ubo.cameraPosTime.w * 0.5)), 3.0) * 0.55 * shoreDepthFade;
+        vec3 transmittance = exp(-vec3(0.55, 0.24, 0.16) * waterDepth * (1.2 / max(ubo.waterParams.w, 0.2)));
+        vec3 deepWaterCol = vec3(0.015, 0.065, 0.105) * (0.45 + 0.55 * max(sunDir.y, 0.15));
+        vec3 bedLit = bedAlbedo * (0.35 + 0.85 * max(sunDir.y, 0.1) + caustic);
+        vec3 refracted = mix(deepWaterCol, bedLit, transmittance);
+
+        // Organic feathered shoreline foam with world-space multi-frequency FBM noise (zero sharp bands!)
+        float tFlow = ubo.cameraPosTime.w * 0.28;
+        float foamMacro = fbm2D(waterPos.xz * 0.55 + vec2(tFlow * 0.4, -tFlow * 0.25));
+        float foamMicro = fbm2D(waterPos.xz * 2.15 + vec2(-tFlow * 0.65, tFlow * 0.45));
+        float noisyDepth = waterDepth + (foamMacro - 0.5) * 0.24;
+        float foamEnvelope = smoothstep(0.01, 0.14, noisyDepth) * (1.0 - smoothstep(0.16, 0.68, noisyDepth));
+        float foamLace = smoothstep(0.46, 0.82, foamMicro * 0.65 + foamMacro * 0.35);
+        float shorelineFoam = foamEnvelope * foamLace * 0.48 * smoothstep(0.0, 0.06, waterDepth);
+        vec3 foamCol = vec3(0.80, 0.87, 0.92) * (0.32 + 0.48 * max(sunDir.y, 0.15) * ubo.sunColorIntensity.w * 0.35);
+
+        // Water sun specular sparkle (feathered smoothly at the wet waterline)
+        vec3 H = normalize(V + sunDir);
+        float spec = pow(max(dot(wN, H), 0.0), 420.0) * 2.4 * edgeFeather;
+
+        // Water shadow & Fresnel hardware RT mirror reflection
+        float waterSunVis = 1.0;
+        vec3 reflCol = evalSky(reflect(-V, wN), false);
+        if (useRtx) {
+            waterSunVis = traceShadowRay(waterPos + vec3(0.0, 0.08, 0.0), sunDir, 0.05, 400.0) ? 1.0 : 0.20;
+            vec3 reflDir = reflect(-V, normalize(mix(vec3(0.0, 1.0, 0.0), wN, 0.45)));
+            if (reflDir.y < 0.01) reflDir.y = 0.01;
+            reflDir = normalize(reflDir);
+            float hitD = 0.0;
+            reflCol = traceAndShadeRay(waterPos + vec3(0.0, 0.08, 0.0), reflDir, 0.04, 350.0, true, hitD);
+            // Keep mirror clear & rich without over-brightening open sky
+            if (hitD > 340.0) reflCol *= 0.62;
+        } else {
+            // Classic non-RT water: flat murky teal with no geometry mirror reflections
+            reflCol = mix(ubo.skyHorizonFog.rgb, ubo.skyZenithExposure.rgb, 0.5) * 0.38;
+            fresnel *= 0.35;
+        }
+
+        // Dynamic light reflections on water
+        vec3 lightSparkle = vec3(0.0);
+        uint numLights = min(ubo.counts.x, 32u);
+        for (uint li = 0u; li < numLights; ++li) {
+            GpuLight L = lights[li];
+            vec3 toL = L.posRadius.xyz - waterPos;
+            float d2 = dot(toL, toL);
+            float maxR = L.posRadius.w * 1.4;
+            if (d2 < maxR * maxR) {
+                float d = sqrt(max(d2, 1e-4));
+                vec3 lDir = toL / d;
+                float atten = pow(clamp(1.0 - d / maxR, 0.0, 1.0), 2.0) / (1.0 + d2 * 0.08);
+                vec3 hl = normalize(V + lDir);
+                lightSparkle += L.colorIntensity.rgb * L.colorIntensity.w * atten * pow(max(dot(wN, hl), 0.0), 96.0) * 1.5 * edgeFeather;
+            }
+        }
+
+        float effFresnel = fresnel * mix(0.18, 1.0, shoreDepthFade);
+        vec3 waterDirect = refracted * (1.0 - effFresnel * 0.85) + sunRad * spec * waterSunVis + lightSparkle;
+        waterDirect = mix(waterDirect, foamCol, clamp(shorelineFoam, 0.0, 0.65));
+
+        imageStore(outDirect, px, vec4(waterDirect, 1.0));
+        imageStore(outIndirectDiff, px, vec4(0.0, 0.0, 0.0, 1.0));
+        imageStore(outIndirectSpec, px, vec4(reflCol * clamp(effFresnel * ubo.waterParams.z, 0.02, 0.96) * edgeFeather, 1.0));
+        return;
+    }
+
+    // -------------------------------------------------------------------------
+    // OPAQUE / METALLIC / GLASS G-BUFFER PIXEL
+    // -------------------------------------------------------------------------
+    vec4 albPack  = texelFetch(gAlbedo, px, 0);
+    vec4 normPack = texelFetch(gNormal, px, 0);
+    vec4 ormPack  = texelFetch(gORM, px, 0);
+
+    vec3 albedo     = albPack.rgb;
+    float clearcoat = albPack.a;
+    vec3 N          = normalize(normPack.xyz);
+    float surfType  = normPack.w;
+    float bakedAO   = ormPack.r;
+    float roughness = clamp(ormPack.g, 0.04, 0.98);
+    float metallic  = clamp(ormPack.b, 0.0, 1.0);
+
+    vec3 V = normalize(camPos - worldPos);
+    float NdotV = max(dot(N, V), 1e-4);
+    float distToCam = length(camPos - worldPos);
+    float rayBias = max(0.025, distToCam * 0.0012);
+    vec3 rayOrigin = worldPos + N * rayBias;
+
+    // -------------------------------------------------------------------------
+    // 1. DIRECT SUN LIGHTING + RT SOFT SUN SHADOWS
+    // -------------------------------------------------------------------------
+    float sunVis = 1.0;
+    float NdotL = max(dot(N, sunDir), 0.0);
+
+    if (useRtx) {
+        if (NdotL > 0.002) {
+            int shadowRays = max(1, int(ubo.rtQuality.x + 0.5));
+            float sunRadius = max(ubo.sunDirAngle.w, 0.008);
+            vec3 sB1, sB2;
+            buildONB(sunDir, sB1, sB2);
+            float hits = 0.0;
+            for (int i = 0; i < shadowRays; ++i) {
+                float r = sqrt(rand01(seed)) * sunRadius;
+                float phi = TWO_PI * rand01(seed);
+                vec3 jitterSun = normalize(sunDir + (sB1 * cos(phi) + sB2 * sin(phi)) * r);
+                if (traceShadowRay(rayOrigin, jitterSun, 0.015, 500.0)) {
+                    hits += 1.0;
+                }
+            }
+            sunVis = hits / float(shadowRays);
+        } else {
+            sunVis = 0.0;
+        }
+    } else {
+        // Classic non-RT approximation: smooth terminator, no traced cast shadows
+        sunVis = smoothstep(0.0, 0.12, NdotL);
+    }
+
+    vec3 directLight = evalDirectBRDF(N, V, sunDir, albedo, roughness, metallic, clearcoat) * sunRad * sunVis;
+
+    // -------------------------------------------------------------------------
+    // 2. DYNAMIC EMISSIVE POINT LIGHTS (Tesla, Prism, Fires) WITH RT SHADOWS
+    // -------------------------------------------------------------------------
+    uint numLights = min(ubo.counts.x, 32u);
+    for (uint li = 0u; li < numLights; ++li) {
+        GpuLight L = lights[li];
+        vec3 toL = L.posRadius.xyz - worldPos;
+        float d2 = dot(toL, toL);
+        float maxR = L.posRadius.w;
+        if (d2 >= maxR * maxR) continue;
+
+        float d = sqrt(max(d2, 1e-4));
+        vec3 lDir = toL / d;
+        float ndl = max(dot(N, lDir), 0.0);
+        if (ndl <= 0.001) continue;
+
+        float lVis = 1.0;
+        if (useRtx && L.params.y > 0.5 && d > 0.25) {
+            vec3 lb1, lb2;
+            buildONB(lDir, lb1, lb2);
+            float lr = sqrt(rand01(seed)) * L.params.x;
+            float lphi = TWO_PI * rand01(seed);
+            vec3 target = L.posRadius.xyz + (lb1 * cos(lphi) + lb2 * sin(lphi)) * lr;
+            vec3 toTarget = target - rayOrigin;
+            float td = length(toTarget);
+            if (td > 0.15) {
+                lVis = traceShadowRay(rayOrigin, toTarget / td, 0.02, max(td - 0.35, 0.05)) ? 1.0 : 0.0;
+            }
+        }
+
+        float falloff = pow(clamp(1.0 - d / maxR, 0.0, 1.0), 2.0);
+        float atten = falloff / (1.0 + d2 * 0.09);
+        vec3 lRad = L.colorIntensity.rgb * L.colorIntensity.w * atten * lVis;
+        directLight += evalDirectBRDF(N, V, lDir, albedo, roughness, metallic, clearcoat) * lRad;
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. RT AMBIENT OCCLUSION (RTAO) & 1-BOUNCE GLOBAL ILLUMINATION (RTGI)
+    // -------------------------------------------------------------------------
+    float rtao = 1.0;
+    vec3 giRad = vec3(0.0);
+
+    if (useRtx) {
+        // RTAO cosine hemisphere rays
+        int aoRays = max(1, int(ubo.rtQuality.y + 0.5));
+        float aoRadius = max(ubo.rtQuality.z, 1.5);
+        float aoOcc = 0.0;
+        for (int i = 0; i < aoRays; ++i) {
+            vec2 u = vec2(rand01(seed), rand01(seed));
+            vec3 aoDir = sampleCosineHemisphere(u, N);
+            rayQueryEXT rq;
+            rayQueryInitializeEXT(rq, topLevelAS, gl_RayFlagsOpaqueEXT, 0xFF, rayOrigin, 0.02, aoDir, aoRadius);
+            while (rayQueryProceedEXT(rq)) {}
+            if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+                float hitT = rayQueryGetIntersectionTEXT(rq, true);
+                float w = 1.0 - clamp(hitT / aoRadius, 0.0, 1.0);
+                aoOcc += w * w;
+            }
+        }
+        rtao = clamp(1.0 - (aoOcc / float(aoRays)) * 1.15, 0.05, 1.0);
+
+        // 1-Bounce RTGI cosine hemisphere ray + subtle multi-bounce sky fill so shaded armor reads clearly
+        vec2 uGI = vec2(rand01(seed), rand01(seed));
+        vec3 giDir = sampleCosineHemisphere(uGI, N);
+        float giHitD = 0.0;
+        vec3 bounce = traceAndShadeRay(rayOrigin, giDir, 0.03, 95.0, true, giHitD);
+        vec3 skyFloor = mix(ubo.groundAmbient.rgb * 0.45, ubo.skyHorizonFog.rgb * 0.52, N.y * 0.5 + 0.5) * ubo.groundAmbient.w * 0.42;
+        giRad = bounce * ubo.rtQuality.w + skyFloor;
+    } else {
+        // Classic non-RT hemisphere ambient (flat, no bounce, no contact AO)
+        rtao = 1.0;
+        vec3 hemi = mix(ubo.groundAmbient.rgb * 0.55, ubo.skyHorizonFog.rgb * 0.72, N.y * 0.5 + 0.5);
+        giRad = hemi * ubo.groundAmbient.w;
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. RT ROUGH-AWARE SPECULAR REFLECTIONS (GGX Importance Sampled)
+    // -------------------------------------------------------------------------
+    float dielectricF0 = (surfType > 2.5) ? 0.14 : mix(0.04, 0.10, smoothstep(0.30, 0.10, roughness));
+    vec3 F0 = mix(vec3(dielectricF0), albedo, metallic);
+    vec3 F = F_Schlick(NdotV, F0);
+    float reflStrength = max(max(F.r, F.g), F.b);
+    vec3 specRefl = vec3(0.0);
+
+    if (useRtx) {
+        if (roughness < 0.72 || metallic > 0.25 || clearcoat > 0.15 || surfType > 2.5) {
+            float sampleRough = (clearcoat > 0.2 && roughness > 0.45) ? 0.22 : roughness;
+            vec2 uSpec = vec2(rand01(seed), rand01(seed));
+            vec3 H = sampleGGXHalfVector(uSpec, N, sampleRough * 0.85);
+            vec3 R = reflect(-V, H);
+            if (dot(R, N) < 0.02) {
+                R = normalize(reflect(-V, N) + N * 0.05);
+            }
+            float hitD = 0.0;
+            vec3 traced = traceAndShadeRay(rayOrigin, R, 0.03, 280.0, true, hitD);
+            float roughFade = 1.0 - smoothstep(0.58, 0.88, roughness);
+            if (clearcoat > 0.15) roughFade = max(roughFade, clearcoat * 0.55);
+            vec3 envFallback = evalSky(reflect(-V, N), false) * (1.0 - roughness * 0.65);
+            specRefl = mix(envFallback, traced, clamp(roughFade + metallic * 0.5, 0.0, 1.0)) * F;
+        } else {
+            specRefl = evalSky(reflect(-V, N), false) * F * 0.25;
+        }
+    } else {
+        // Non-RT analytic reflection fallback
+        vec3 env = mix(ubo.groundAmbient.rgb * 0.3, ubo.skyZenithExposure.rgb * 0.65, clamp(reflect(-V, N).y * 0.5 + 0.5, 0.0, 1.0));
+        specRefl = env * F * (1.0 - roughness * 0.75) * 0.45;
+    }
+
+    imageStore(outDirect, px, vec4(directLight, sunVis));
+    imageStore(outIndirectDiff, px, vec4(giRad, rtao * bakedAO));
+    imageStore(outIndirectSpec, px, vec4(specRefl, reflStrength));
+}

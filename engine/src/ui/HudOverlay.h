@@ -1,0 +1,87 @@
+#pragma once
+
+#include "core/Types.h"
+#include "render/VulkanContext.h"
+#include "render/TextureManager.h"
+#include "scene/AssetRegistry.h"
+#include "scene/Scene.h"
+#include "sim/Simulation.h"
+#include "audio/AudioEngine.h"
+
+#include <glm/glm.hpp>
+#include <string>
+#include <unordered_map>
+
+struct GLFWwindow;
+
+namespace ra2r {
+
+struct HudInputState {
+    GameMode mode = GameMode::Menu;
+    Faction playerFaction = Faction::Allies;
+    bool rtxEnabled = true;
+    bool splitEnabled = false;
+    float splitX = 0.50f;
+    uint32_t todPreset = 1;
+    bool showTopBar = true;
+
+    // Interactive RTS placement / command states
+    std::string placingDefId;
+    bool repairMode = false;
+    bool sellMode = false;
+    bool superweaponAimMode = false;
+    bool draggingMarquee = false;
+    glm::vec2 marqueeStart{0.0f};
+    glm::vec2 marqueeEnd{0.0f};
+    glm::vec3 hoverWorld{0.0f};
+    bool hoverValid = false;
+
+    // Actions triggered by HUD buttons
+    bool requestStartShowcase = false;
+    bool requestStartSkirmish = false;
+    Faction requestSkirmishFaction = Faction::Allies;
+    bool requestQuit = false;
+    bool requestScreenshot = false;
+};
+
+class HudOverlay {
+public:
+    bool Init(VulkanContext* ctx, GLFWwindow* window, bool headless);
+    void Shutdown();
+
+    void RegisterCameos(const AssetRegistry& registry, const TextureManager& texMgr, VkSampler clampSampler);
+
+    // Record crisp 4K RA2 Tactical HUD + Menus into active dynamic rendering pass on ldrOutput_
+    void Render(VkCommandBuffer cmd,
+                uint32_t width, uint32_t height,
+                HudInputState& state,
+                Simulation& sim,
+                Scene& scene,
+                SpatialAudioEngine& audio,
+                const PassTimingsMs& timings,
+                uint64_t tlasTriangles);
+
+    bool WantCaptureMouse() const;
+    bool WantCaptureKeyboard() const;
+    bool IsInitialized() const { return initialized_; }
+
+private:
+    void ApplyRa2Style(Faction faction);
+    void DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state);
+    void DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& state, Simulation& sim, Scene& scene);
+    void DrawTopRtxBar(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio,
+                       const PassTimingsMs& timings, uint64_t tlasTriangles);
+    void DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& state, const Simulation& sim, const Scene& scene);
+
+    VulkanContext* ctx_ = nullptr;
+    bool headless_ = false;
+    bool initialized_ = false;
+    VkDescriptorPool imguiPool_ = VK_NULL_HANDLE;
+    int activeBuildTab_ = 0;
+    float displayedCredits_ = 10000.0f;
+    float radarSweepAngle_ = 0.0f;
+
+    std::unordered_map<std::string, void*> cameoDescSets_; // ImTextureID per defId
+};
+
+} // namespace ra2r

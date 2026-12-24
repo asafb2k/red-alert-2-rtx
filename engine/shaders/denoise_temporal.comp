@@ -1,0 +1,121 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 1, binding = 0) uniform texture2D curDiff;
+layout(set = 1, binding = 1) uniform texture2D curSpec;
+layout(set = 1, binding = 2) uniform texture2D curDirect;
+layout(set = 1, binding = 3) uniform texture2D prevDiff;
+layout(set = 1, binding = 4) uniform texture2D prevSpec;
+layout(set = 1, binding = 5) uniform texture2D prevDirect;
+layout(set = 1, binding = 6) uniform texture2D gMotion;
+layout(set = 1, binding = 7) uniform texture2D gNormal;
+layout(set = 1, binding = 8) uniform texture2D prevNormal;
+layout(set = 1, binding = 9) uniform texture2D gDepth;
+layout(set = 1, binding = 10) uniform texture2D prevHistoryMeta;
+
+layout(set = 1, binding = 11, rgba16f) uniform writeonly image2D outDiff;
+layout(set = 1, binding = 12, rgba16f) uniform writeonly image2D outSpec;
+layout(set = 1, binding = 13, rgba16f) uniform writeonly image2D outDirect;
+layout(set = 1, binding = 14, rgba16f) uniform writeonly image2D outHistoryMeta;
+
+layout(set = 0, binding = 6) uniform sampler linearClampSampler;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 dims = ivec2(ubo.resolutionParams.xy);
+    if (px.x >= dims.x || px.y >= dims.y) return;
+
+    vec4 cDiff   = texelFetch(curDiff, px, 0);
+    vec4 cSpec   = texelFetch(curSpec, px, 0);
+    vec4 cDirect = texelFetch(curDirect, px, 0);
+    vec4 cNorm   = texelFetch(gNormal, px, 0);
+    float cDepth = texelFetch(gDepth, px, 0).r;
+
+    if (cDepth >= 0.99999 || ubo.counts.z == 0u) {
+        imageStore(outDiff, px, cDiff);
+        imageStore(outSpec, px, cSpec);
+        imageStore(outDirect, px, cDirect);
+        imageStore(outHistoryMeta, px, vec4(1.0, cDepth, 0.0, 0.0));
+        return;
+    }
+
+    vec2 uv = (vec2(px) + 0.5) * ubo.resolutionParams.zw;
+    vec2 motion = texelFetch(gMotion, px, 0).xy;
+    vec2 prevUV = uv + motion;
+
+    bool valid = (prevUV.x >= 0.0 && prevUV.x <= 1.0 && prevUV.y >= 0.0 && prevUV.y <= 1.0);
+
+    // Reject if split-screen state crossed the boundary
+    if (valid && (isPixelRtxEnabled(uv) != isPixelRtxEnabled(prevUV))) {
+        valid = false;
+    }
+
+    vec4 hMeta = vec4(0.0);
+    if (valid) {
+        ivec2 prevPx = clamp(ivec2(prevUV * vec2(dims)), ivec2(0), dims - ivec2(1));
+        vec4 pNorm = texelFetch(prevNormal, prevPx, 0);
+        hMeta = texelFetch(prevHistoryMeta, prevPx, 0);
+
+        float normalSim = dot(normalize(cNorm.xyz), normalize(pNorm.xyz));
+        float depthDiff = abs(cDepth - hMeta.y);
+        if (normalSim < 0.90 || depthDiff > 0.008 || abs(cNorm.w - pNorm.w) > 0.5) {
+            valid = false;
+        }
+    }
+
+    if (!valid) {
+        imageStore(outDiff, px, cDiff);
+        imageStore(outSpec, px, cSpec);
+        imageStore(outDirect, px, cDirect);
+        imageStore(outHistoryMeta, px, vec4(1.0, cDepth, 0.0, 0.0));
+        return;
+    }
+
+    // 3x3 neighborhood mean & variance for anti-ghosting clamping (ZH RTACCUM lesson!)
+    vec4 m1Diff = vec4(0.0), m2Diff = vec4(0.0);
+    vec4 m1Spec = vec4(0.0), m2Spec = vec4(0.0);
+    vec4 m1Dir  = vec4(0.0), m2Dir  = vec4(0.0);
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            ivec2 q = clamp(px + ivec2(dx, dy), ivec2(0), dims - ivec2(1));
+            vec4 nd = texelFetch(curDiff, q, 0);
+            vec4 ns = texelFetch(curSpec, q, 0);
+            vec4 nr = texelFetch(curDirect, q, 0);
+            m1Diff += nd; m2Diff += nd * nd;
+            m1Spec += ns; m2Spec += ns * ns;
+            m1Dir  += nr; m2Dir  += nr * nr;
+        }
+    }
+    m1Diff /= 9.0; m2Diff /= 9.0;
+    m1Spec /= 9.0; m2Spec /= 9.0;
+    m1Dir  /= 9.0; m2Dir  /= 9.0;
+
+    vec4 stdDiff = sqrt(max(m2Diff - m1Diff * m1Diff, vec4(0.0)));
+    vec4 stdSpec = sqrt(max(m2Spec - m1Spec * m1Spec, vec4(0.0)));
+    vec4 stdDir  = sqrt(max(m2Dir  - m1Dir  * m1Dir,  vec4(0.0)));
+
+    vec4 pDiff = texture(sampler2D(prevDiff, linearClampSampler), prevUV);
+    vec4 pSpec = texture(sampler2D(prevSpec, linearClampSampler), prevUV);
+    vec4 pDir  = texture(sampler2D(prevDirect, linearClampSampler), prevUV);
+
+    // Variance clamp history so moving objects/turrets leave zero smudge
+    float sigma = 1.65;
+    pDiff = clamp(pDiff, m1Diff - stdDiff * sigma, m1Diff + stdDiff * sigma);
+    pSpec = clamp(pSpec, m1Spec - stdSpec * sigma, m1Spec + stdSpec * sigma);
+    pDir  = clamp(pDir,  m1Dir  - stdDir  * 1.25,  m1Dir  + stdDir  * 1.25);
+
+    float historyLen = min(hMeta.x + 1.0, 20.0);
+    float alphaDiff = max(1.0 / historyLen, 0.08);
+    float alphaSpec = max(1.0 / min(historyLen, 12.0), 0.12);
+    float alphaDir  = max(1.0 / min(historyLen, 10.0), 0.16);
+
+    imageStore(outDiff, px, mix(pDiff, cDiff, alphaDiff));
+    imageStore(outSpec, px, mix(pSpec, cSpec, alphaSpec));
+    imageStore(outDirect, px, mix(pDir, cDirect, alphaDir));
+    imageStore(outHistoryMeta, px, vec4(historyLen, cDepth, 0.0, 0.0));
+}

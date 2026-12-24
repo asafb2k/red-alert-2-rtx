@@ -1,0 +1,174 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 6) uniform sampler linearClampSampler;
+
+layout(set = 1, binding = 0) uniform texture2D gAlbedo;
+layout(set = 1, binding = 1) uniform texture2D gNormal;
+layout(set = 1, binding = 2) uniform texture2D gORM;
+layout(set = 1, binding = 3) uniform texture2D gEmissive;
+layout(set = 1, binding = 4) uniform texture2D gDepth;
+layout(set = 1, binding = 5) uniform texture2D denoisedDirect;
+layout(set = 1, binding = 6) uniform texture2D denoisedDiff;
+layout(set = 1, binding = 7) uniform texture2D denoisedSpec;
+layout(set = 1, binding = 8) uniform texture2D vfxTex;
+layout(set = 1, binding = 9) uniform texture2D bloomTex;
+layout(set = 1, binding = 10) uniform texture2D gWaterNormalDepth;
+layout(set = 1, binding = 11, rgba16f) uniform writeonly image2D outHDR;
+layout(set = 1, binding = 12, rgba8)   uniform writeonly image2D outLDR;
+layout(set = 1, binding = 13) uniform texture2D inHDR;
+
+layout(push_constant) uniform CompositePC {
+    uint stage; // 0 = combine HDR, 1 = tonemap + CAS + split wipe -> LDR
+} pc;
+
+// Crisp AgX-inspired Filmic Tonemapper (preserves highlight hue without salmon-pink clipping)
+vec3 tonemapAgX(vec3 x) {
+    x = max(x, vec3(0.0));
+    const mat3 agxMat = mat3(
+        0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+        0.0784335999999992, 0.878468636469772, 0.0784336,
+        0.0792237451477643, 0.0791661274605434, 0.879142973793104
+    );
+    const mat3 invAgxMat = mat3(
+         1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+        -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+        -0.0990297440797205, -0.0989611768448433, 1.15107367264116
+    );
+    vec3 v = agxMat * x;
+    // ACES/AgX smooth S-curve
+    vec3 a = v * (v + 0.0245786) - 0.000090537;
+    vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+    v = clamp(a / b, 0.0, 1.0);
+    return clamp(invAgxMat * v, 0.0, 1.0);
+}
+
+vec3 linearToSrgb(vec3 c) {
+    vec3 lo = c * 12.92;
+    vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+    return mix(lo, hi, step(vec3(0.0031308), c));
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 dims = ivec2(ubo.resolutionParams.xy);
+    if (px.x >= dims.x || px.y >= dims.y) return;
+
+    vec2 uv = (vec2(px) + 0.5) * ubo.resolutionParams.zw;
+
+    // =========================================================================
+    // STAGE 0: Combine Lighting + Volumetric Sky/Fog + 3D VFX -> HDR
+    // =========================================================================
+    if (pc.stage == 0u) {
+        float depth = texelFetch(gDepth, px, 0).r;
+        vec4 waterND = texelFetch(gWaterNormalDepth, px, 0);
+        bool hasWater = waterND.w > 0.001;
+
+        vec3 camPos = ubo.cameraPosTime.xyz;
+        vec3 rayDir = normalize(reconstructWorldPos(uv, 0.5) - camPos);
+        vec3 sunDir = normalize(ubo.sunDirAngle.xyz);
+
+        vec3 hdr = vec3(0.0);
+        float sceneDist = 10000.0;
+
+        if (depth >= 0.99999 && !hasWater) {
+            hdr = evalSky(rayDir, true);
+        } else {
+            vec3 worldPos = reconstructWorldPos(uv, depth);
+            float opaqueDist = (depth < 0.99999) ? length(worldPos - camPos) : 10000.0;
+            bool isWaterFront = hasWater && (waterND.w < opaqueDist);
+            sceneDist = isWaterFront ? waterND.w : opaqueDist;
+
+            vec4 directPack = texelFetch(denoisedDirect, px, 0);
+            vec4 diffPack   = texelFetch(denoisedDiff, px, 0);
+            vec4 specPack   = texelFetch(denoisedSpec, px, 0);
+
+            if (isWaterFront) {
+                hdr = directPack.rgb + specPack.rgb;
+            } else {
+                vec3 albedo   = texelFetch(gAlbedo, px, 0).rgb;
+                vec4 orm      = texelFetch(gORM, px, 0);
+                vec3 emissive = texelFetch(gEmissive, px, 0).rgb;
+                float metallic = orm.b;
+
+                float ao = clamp(diffPack.a, 0.05, 1.0);
+                // Look D2 deeper contact AO contrast
+                ao = pow(ao, 1.35);
+
+                vec3 kD = (1.0 - metallic) * albedo * INV_PI;
+                vec3 indirectDiffuse = kD * diffPack.rgb * PI * ao;
+                vec3 indirectSpec    = specPack.rgb * mix(0.35, 1.0, ao);
+
+                hdr = directPack.rgb + indirectDiffuse + indirectSpec + emissive;
+            }
+
+            // Aerial perspective / atmospheric horizon fog + volumetric sun in-scattering
+            float fogDensity = ubo.skyHorizonFog.w;
+            float fogFactor = 1.0 - exp(-sceneDist * fogDensity);
+            fogFactor = clamp(fogFactor, 0.0, 0.85);
+            vec3 fogCol = evalSky(rayDir, false);
+            // Crepuscular sun forward-scatter boost
+            float sunScatter = pow(max(dot(rayDir, sunDir), 0.0), 6.0) * 0.45 * ubo.sunColorIntensity.w * 0.25;
+            fogCol += ubo.sunColorIntensity.rgb * sunScatter;
+            hdr = mix(hdr, fogCol, fogFactor);
+        }
+
+        // Composite 3D Volumetric VFX (Tesla lightning arcs, Prism beams, fire/smoke)
+        vec4 vfx = texelFetch(vfxTex, px, 0);
+        hdr = hdr * (1.0 - clamp(vfx.a * 0.45, 0.0, 0.85)) + vfx.rgb;
+
+        imageStore(outHDR, px, vec4(max(hdr, vec3(0.0)), 1.0));
+        return;
+    }
+
+    // =========================================================================
+    // STAGE 1: HDR + Bloom + AgX Tonemap + Model-Masked CAS + RTX Split Wipe
+    // =========================================================================
+    vec3 hdr = texelFetch(inHDR, px, 0).rgb;
+    vec3 bloom = texture(sampler2D(bloomTex, linearClampSampler), uv).rgb;
+    hdr += bloom * ubo.lookParams.w;
+
+    // Exposure & AgX filmic tonemap
+    vec3 col = tonemapAgX(hdr * ubo.skyZenithExposure.w);
+
+    // Subtle model-masked Contrast Adaptive Sharpening (Look D2: sharp units, calm ground!)
+    float modelMask = texelFetch(gORM, px, 0).a;
+    float sharpenAmt = ubo.lookParams.z * modelMask;
+    if (sharpenAmt > 0.01 && px.x > 0 && px.y > 0 && px.x < dims.x - 1 && px.y < dims.y - 1) {
+        vec3 n = tonemapAgX(texelFetch(inHDR, px + ivec2(0, -1), 0).rgb * ubo.skyZenithExposure.w);
+        vec3 s = tonemapAgX(texelFetch(inHDR, px + ivec2(0,  1), 0).rgb * ubo.skyZenithExposure.w);
+        vec3 w = tonemapAgX(texelFetch(inHDR, px + ivec2(-1, 0), 0).rgb * ubo.skyZenithExposure.w);
+        vec3 e = tonemapAgX(texelFetch(inHDR, px + ivec2( 1, 0), 0).rgb * ubo.skyZenithExposure.w);
+        vec3 avg = (n + s + w + e) * 0.25;
+        vec3 diff = col - avg;
+        col = clamp(col + diff * sharpenAmt, 0.0, 1.0);
+    }
+
+    // Look D2 crisp contrast toe & gentle saturation
+    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = mix(vec3(lum), col, ubo.lookParams.y);
+    col = clamp((col - 0.5) * ubo.lookParams.x + 0.5, 0.0, 1.0);
+    // Subtle deep-shadow toe below middle grey
+    col = pow(max(col, vec3(0.0)), vec3(1.0 + 0.14 * (1.0 - lum) * (1.0 - lum)));
+
+    // Encode sRGB
+    vec3 srgb = linearToSrgb(clamp(col, 0.0, 1.0));
+
+    // Live RTX OFF <| |> RTX ON Split-Screen Comparator Divider
+    if (ubo.rtParams.y > 0.5) {
+        float splitPx = ubo.rtParams.z * ubo.resolutionParams.x;
+        float distPx = abs(float(px.x) - splitPx);
+        if (distPx < 2.5) {
+            srgb = vec3(0.95, 0.98, 1.0);
+        } else if (distPx < 5.5) {
+            srgb = mix(srgb, vec3(0.08, 0.65, 1.0), 0.75 * (1.0 - (distPx - 2.5) / 3.0));
+        }
+    }
+
+    imageStore(outLDR, px, vec4(clamp(srgb, 0.0, 1.0), 1.0));
+}

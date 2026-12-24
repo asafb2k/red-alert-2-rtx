@@ -1,0 +1,57 @@
+#version 460
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 6) uniform sampler linearClampSampler;
+layout(set = 1, binding = 0) uniform texture2D srcTex;
+layout(set = 1, binding = 1, rgba16f) uniform writeonly image2D dstImg;
+
+layout(push_constant) uniform BloomPC {
+    vec2 invDstSize;
+    float threshold;
+    float intensity;
+    uint mipIndex;
+} pc;
+
+vec3 karisWeight(vec3 c) {
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return c / (1.0 + l);
+}
+
+vec3 prefilter(vec3 c) {
+    float br = max(max(c.r, c.g), c.b);
+    float knee = pc.threshold * 0.5;
+    float soft = clamp(br - pc.threshold + knee, 0.0, 2.0 * knee);
+    soft = (soft * soft) / max(4.0 * knee, 1e-4);
+    float contrib = max(soft, br - pc.threshold) / max(br, 1e-4);
+    return max(c * contrib, vec3(0.0));
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 dstSize = imageSize(dstImg);
+    if (px.x >= dstSize.x || px.y >= dstSize.y) return;
+
+    vec2 uv = (vec2(px) + 0.5) * pc.invDstSize;
+    vec2 o = pc.invDstSize * 0.5;
+
+    vec3 c0 = texture(sampler2D(srcTex, linearClampSampler), uv + vec2(-o.x, -o.y)).rgb;
+    vec3 c1 = texture(sampler2D(srcTex, linearClampSampler), uv + vec2( o.x, -o.y)).rgb;
+    vec3 c2 = texture(sampler2D(srcTex, linearClampSampler), uv + vec2(-o.x,  o.y)).rgb;
+    vec3 c3 = texture(sampler2D(srcTex, linearClampSampler), uv + vec2( o.x,  o.y)).rgb;
+    vec3 cc = texture(sampler2D(srcTex, linearClampSampler), uv).rgb;
+
+    vec3 outCol;
+    if (pc.mipIndex == 0u) {
+        c0 = prefilter(c0);
+        c1 = prefilter(c1);
+        c2 = prefilter(c2);
+        c3 = prefilter(c3);
+        cc = prefilter(cc);
+        outCol = (karisWeight(c0) + karisWeight(c1) + karisWeight(c2) + karisWeight(c3) + karisWeight(cc) * 2.0) / 6.0;
+    } else {
+        outCol = (c0 + c1 + c2 + c3) * 0.18 + cc * 0.28;
+    }
+
+    imageStore(dstImg, px, vec4(max(outCol, vec3(0.0)), 1.0));
+}

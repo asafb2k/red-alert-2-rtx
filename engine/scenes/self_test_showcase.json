@@ -1,0 +1,17 @@
+{
+  "name": "Red Alert 2 2026 AAA 4K Hardware RT Self-Test Showcase",
+  "include_procedural_showcase": true,
+  "time_of_day": 1,
+  "terrain": {
+    "enabled": true,
+    "water_level": -0.35
+  },
+  "camera": {
+    "target": [0.0, 2.6, 1.2],
+    "distance": 24.5,
+    "yaw_deg": 18.0,
+    "pitch_deg": 17.5,
+    "fov_deg": 42.0
+  },
+  "assets": []
+}

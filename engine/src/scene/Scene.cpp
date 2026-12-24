@@ -1,0 +1,717 @@
+#include "scene/Scene.h"
+#include "core/Log.h"
+
+#include <nlohmann/json.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtx/quaternion.hpp>
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+
+namespace ra2r {
+
+namespace {
+
+constexpr float kDeg2Rad = 0.017453292519943295f;
+
+float Hash1(uint32_t x) {
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return float(x & 0x00FFFFFFu) / 16777216.0f;
+}
+
+void AppendQuad(std::vector<VfxVertex>& out,
+                const glm::vec3& p0, const glm::vec3& p1,
+                const glm::vec3& p2, const glm::vec3& p3,
+                const glm::vec2& uv0, const glm::vec2& uv1,
+                const glm::vec2& uv2, const glm::vec2& uv3,
+                const glm::vec4& col) {
+    out.push_back({p0, uv0, col});
+    out.push_back({p1, uv1, col});
+    out.push_back({p2, uv2, col});
+    out.push_back({p0, uv0, col});
+    out.push_back({p2, uv2, col});
+    out.push_back({p3, uv3, col});
+}
+
+void AppendLightningArc(std::vector<VfxVertex>& out, const glm::vec3& start, const glm::vec3& end,
+                        const glm::vec3& color, float intensity, float width,
+                        const glm::vec3& camPos, uint32_t seedBase) {
+    const int segs = 16;
+    glm::vec3 prevP = start;
+    for (int i = 1; i <= segs; ++i) {
+        float f = float(i) / float(segs);
+        glm::vec3 p = glm::mix(start, end, f);
+        if (i < segs) {
+            float env = std::sin(f * 3.14159265f);
+            float jx = (Hash1(seedBase * 131u + i * 17u + 1u) - 0.5f) * 1.4f * env;
+            float jy = (Hash1(seedBase * 131u + i * 17u + 2u) - 0.5f) * 1.1f * env + 0.55f * env;
+            float jz = (Hash1(seedBase * 131u + i * 17u + 3u) - 0.5f) * 1.4f * env;
+            p += glm::vec3(jx, jy, jz);
+        }
+        glm::vec3 segDir = glm::normalize(p - prevP);
+        glm::vec3 mid = (prevP + p) * 0.5f;
+        glm::vec3 right = glm::normalize(glm::cross(segDir, glm::normalize(camPos - mid))) * width;
+        float v0 = float(i - 1) / float(segs);
+        float v1 = float(i) / float(segs);
+        glm::vec4 col(color * intensity, 1.0f);
+        AppendQuad(out, prevP - right, prevP + right, p + right, p - right,
+                   {0, v0}, {1, v0}, {1, v1}, {0, v1}, col);
+        prevP = p;
+    }
+}
+
+void AppendBeamShaft(std::vector<VfxVertex>& out, const glm::vec3& start, const glm::vec3& end,
+                     const glm::vec3& color, float intensity, float width, const glm::vec3& camPos) {
+    glm::vec3 d = end - start;
+    if (glm::length(d) < 0.05f) return;
+    glm::vec3 dir = glm::normalize(d);
+    glm::vec3 mid = (start + end) * 0.5f;
+    glm::vec3 right = glm::normalize(glm::cross(dir, glm::normalize(camPos - mid))) * width;
+    glm::vec4 col(color * intensity, 1.0f);
+    AppendQuad(out, start - right, start + right, end + right, end - right,
+               {0, 0}, {1, 0}, {1, 1}, {0, 1}, col);
+}
+
+void AppendRadialPuff(std::vector<VfxVertex>& out, const glm::vec3& center, float size,
+                      const glm::vec3& color, float alpha, const glm::vec3& camPos) {
+    glm::vec3 toCam = glm::normalize(camPos - center);
+    glm::vec3 right = glm::normalize(glm::cross(glm::vec3(0, 1, 0), toCam)) * size;
+    glm::vec3 up    = glm::normalize(glm::cross(toCam, right)) * size;
+    AppendQuad(out, center - right - up, center + right - up, center + right + up, center - right + up,
+               {0, 0}, {1, 0}, {1, 1}, {0, 1}, glm::vec4(color, -alpha));
+}
+
+} // namespace
+
+glm::vec3 CameraState::EyePosition() const {
+    float yaw = yawDeg * kDeg2Rad;
+    float pitch = std::clamp(pitchDeg, 6.0f, 82.0f) * kDeg2Rad;
+    float cp = std::cos(pitch);
+    return target + glm::vec3(std::sin(yaw) * cp * distance,
+                              std::sin(pitch) * distance,
+                              std::cos(yaw) * cp * distance);
+}
+
+glm::mat4 CameraState::ViewMatrix() const {
+    return glm::lookAt(EyePosition(), target, glm::vec3(0.0f, 1.0f, 0.0f));
+}
+
+glm::mat4 CameraState::ProjMatrix(float aspect) const {
+    glm::mat4 p = glm::perspective(fovDeg * kDeg2Rad, std::max(aspect, 0.1f), nearZ, farZ);
+    p[1][1] *= -1.0f; // Vulkan NDC Y-down
+    return p;
+}
+
+void CameraState::ScreenToRay(float sx, float sy, uint32_t width, uint32_t height,
+                              glm::vec3& outOrig, glm::vec3& outDir) const {
+    float aspect = float(width) / float(std::max(height, 1u));
+    glm::mat4 invVP = glm::inverse(ProjMatrix(aspect) * ViewMatrix());
+    float nx = (sx / float(std::max(width, 1u))) * 2.0f - 1.0f;
+    float ny = (sy / float(std::max(height, 1u))) * 2.0f - 1.0f;
+    glm::vec4 p0 = invVP * glm::vec4(nx, ny, 0.0f, 1.0f);
+    glm::vec4 p1 = invVP * glm::vec4(nx, ny, 1.0f, 1.0f);
+    glm::vec3 w0 = glm::vec3(p0) / p0.w;
+    glm::vec3 w1 = glm::vec3(p1) / p1.w;
+    outOrig = EyePosition();
+    outDir = glm::normalize(w1 - w0);
+}
+
+bool Scene::InitBattlefield(AccelStructManager& accelMgr,
+                            TextureManager& texMgr,
+                            const RulesLoader& rules,
+                            uint32_t todOverride) {
+    battlefieldMode_ = true;
+    materials_.clear();
+    prevModels_.clear();
+    hasPrevFrame_ = false;
+    waterLevel_ = BattlefieldMap::WATER_LEVEL;
+    defaultTod_ = (todOverride >= 1 && todOverride <= 4) ? todOverride : 1;
+
+    // Dramatic classic 4K RTS camera framing the central river bridge & both frontlines!
+    camera_.target   = {0.0f, 1.5f, -1.0f};
+    camera_.distance = 44.0f;
+    camera_.yawDeg   = -12.0f;
+    camera_.pitchDeg = 36.0f;
+    camera_.fovDeg   = 40.0f;
+
+    return registry_.Init(accelMgr, texMgr, materials_, rules);
+}
+
+bool Scene::LoadAssetLabScene(const std::string& sceneJsonPath,
+                              AccelStructManager& accelMgr,
+                              TextureManager& texMgr,
+                              uint32_t todOverride) {
+    battlefieldMode_ = false;
+    materials_.clear();
+    labModels_.clear();
+    labActors_.clear();
+    labLights_.clear();
+    labVfx_.clear();
+    prevModels_.clear();
+    hasPrevFrame_ = false;
+
+    bool includeShowcase = true;
+    nlohmann::json j;
+    bool hasJson = false;
+
+    if (!sceneJsonPath.empty() && std::filesystem::exists(sceneJsonPath)) {
+        std::ifstream f(sceneJsonPath);
+        if (f.is_open()) {
+            try {
+                f >> j;
+                hasJson = true;
+                RA2R_INFO("Loaded Asset Lab scene JSON: %s", sceneJsonPath.c_str());
+            } catch (const std::exception& e) {
+                RA2R_ERROR("JSON parse error in %s: %s", sceneJsonPath.c_str(), e.what());
+            }
+        }
+    }
+
+    if (hasJson) {
+        if (j.contains("include_procedural_showcase"))
+            includeShowcase = j["include_procedural_showcase"].get<bool>();
+        if (j.contains("terrain")) {
+            labHasTerrain_ = j["terrain"].value("enabled", true);
+            waterLevel_    = j["terrain"].value("water_level", -0.35f);
+        }
+        if (j.contains("time_of_day")) defaultTod_ = j["time_of_day"].get<uint32_t>();
+        if (j.contains("camera")) {
+            const auto& jc = j["camera"];
+            if (jc.contains("target") && jc["target"].size() == 3)
+                camera_.target = {jc["target"][0], jc["target"][1], jc["target"][2]};
+            camera_.distance = jc.value("distance", 24.5f);
+            camera_.yawDeg   = jc.value("yaw_deg", 18.0f);
+            camera_.pitchDeg = jc.value("pitch_deg", 17.5f);
+            camera_.fovDeg   = jc.value("fov_deg", 42.0f);
+        }
+    }
+    if (todOverride >= 1 && todOverride <= 4) defaultTod_ = todOverride;
+
+    ProceduralShowcaseAssets proc = ProceduralAssets::BuildShowcase(accelMgr, texMgr, materials_, waterLevel_);
+    labTerrainMesh_ = proc.terrainMesh;
+    labTerrainMat_  = proc.terrainMat;
+    labWaterMesh_   = proc.waterMesh;
+    labWaterMat_    = proc.waterMat;
+
+    if (includeShowcase) {
+        int idxTank    = static_cast<int>(labModels_.size()); labModels_.push_back(std::move(proc.tankModel));
+        int idxTesla   = static_cast<int>(labModels_.size()); labModels_.push_back(std::move(proc.teslaModel));
+        int idxPrism   = static_cast<int>(labModels_.size()); labModels_.push_back(std::move(proc.prismModel));
+        int idxGallery = static_cast<int>(labModels_.size()); labModels_.push_back(std::move(proc.pbrGalleryModel));
+
+        labActors_.push_back({"Soviet_Rhino_Hero",   idxTank,    {-4.8f, 0,  3.2f}, {0,  28, 0}, {1,1,1}, {0.82f, 0.08f, 0.07f, 1.0f},  0.55f, true});
+        labActors_.push_back({"Allied_Grizzly_Hero", idxTank,    { 5.8f, 0,  3.6f}, {0, -34, 0}, {1,1,1}, {0.08f, 0.34f, 0.88f, 1.0f}, -0.42f, true});
+        labActors_.push_back({"Soviet_Tesla_Coil",   idxTesla,   {-8.2f, 0, -4.6f}, {0,   0, 0}, {1,1,1}, {0.85f, 0.09f, 0.08f, 1.0f},  0.0f,  true});
+        labActors_.push_back({"Allied_Prism_Tower",  idxPrism,   { 8.4f, 0, -4.4f}, {0,   0, 0}, {1,1,1}, {0.10f, 0.42f, 0.92f, 1.0f},  0.0f,  true});
+        labActors_.push_back({"PBR_Gallery",         idxGallery, { 0.0f, 0, -2.5f}, {0,   0, 0}, {1,1,1}, {0.90f, 0.65f, 0.10f, 1.0f},  0.0f,  true});
+
+        float yT = ProceduralAssets::EvalTerrainHeight(-8.2f, -4.6f);
+        float yP = ProceduralAssets::EvalTerrainHeight( 8.4f, -4.4f);
+        float yK = ProceduralAssets::EvalTerrainHeight(-4.8f,  3.2f);
+        labLights_.push_back({{-8.2f, yT + 7.5f, -4.6f}, {0.22f, 0.78f, 1.0f}, 42.0f, 34.0f, 0.85f, 6.0f});
+        labLights_.push_back({{ 8.4f, yP + 7.5f, -4.4f}, {1.00f, 0.86f, 0.48f}, 38.0f, 34.0f, 0.75f, 3.0f});
+        labLights_.push_back({{-2.2f, yK + 2.8f,  0.2f}, {1.00f, 0.42f, 0.12f}, 24.0f, 22.0f, 0.55f, 8.5f});
+
+        labVfx_.push_back({"tesla_arc",  {-8.2f, yT + 7.35f, -4.6f}, {-4.8f, yK + 2.15f,  3.2f}, {0.25f, 0.80f, 1.0f}, 7.5f, 0.24f});
+        labVfx_.push_back({"prism_beam", { 8.4f, yP + 7.35f, -4.4f}, { 0.0f, yK + 2.15f, -2.5f}, {1.00f, 0.88f, 0.46f}, 6.5f, 0.20f});
+        labVfx_.push_back({"smoke",      {-2.2f, yK + 1.2f,   0.2f}, {-2.2f, yK + 5.6f,   0.2f}, {1.00f, 0.48f, 0.14f}, 3.5f, 1.35f});
+    }
+
+    if (hasJson && j.contains("assets") && j["assets"].is_array()) {
+        for (const auto& ja : j["assets"]) {
+            std::string glbPath = ja.value("glb", "");
+            if (glbPath.empty()) continue;
+            LoadedModel lm;
+            if (AssetLoader::LoadGLTF(glbPath, accelMgr, texMgr, materials_, lm)) {
+                int mIdx = static_cast<int>(labModels_.size());
+                labModels_.push_back(std::move(lm));
+                SceneActor a;
+                a.name = ja.value("name", labModels_[mIdx].name);
+                a.modelIndex = mIdx;
+                if (ja.contains("position") && ja["position"].size() == 3)
+                    a.position = {ja["position"][0], ja["position"][1], ja["position"][2]};
+                if (ja.contains("rotation_deg") && ja["rotation_deg"].size() == 3)
+                    a.rotationDeg = {ja["rotation_deg"][0], ja["rotation_deg"][1], ja["rotation_deg"][2]};
+                if (ja.contains("scale")) {
+                    if (ja["scale"].is_array() && ja["scale"].size() == 3)
+                        a.scale = {ja["scale"][0], ja["scale"][1], ja["scale"][2]};
+                    else if (ja["scale"].is_number()) { float s = ja["scale"].get<float>(); a.scale = {s,s,s}; }
+                }
+                if (ja.contains("team_color") && ja["team_color"].size() >= 3)
+                    a.teamColor = {ja["team_color"][0], ja["team_color"][1], ja["team_color"][2],
+                                   ja["team_color"].size() >= 4 ? ja["team_color"][3].get<float>() : 1.0f};
+                a.turretSpinSpeed = ja.value("turret_spin", 0.0f);
+                a.snapToTerrain   = ja.value("snap_to_terrain", true);
+                labActors_.push_back(a);
+            }
+        }
+    }
+    return true;
+}
+
+void Scene::PopulateFrameUBO(float timeSec, uint32_t frameIdx, uint32_t width, uint32_t height,
+                             bool rtxEnabled, bool splitScreenEnabled, float splitScreenX,
+                             uint32_t todPreset, uint32_t activeLightCount) {
+    float aspect = float(width) / float(std::max(height, 1u));
+    glm::mat4 view = camera_.ViewMatrix();
+    glm::mat4 proj = camera_.ProjMatrix(aspect);
+    glm::mat4 vp   = proj * view;
+    if (!hasPrevFrame_) prevViewProj_ = vp;
+
+    glm::vec3 sunDir, sunCol, zenithCol, horizonCol, groundTint;
+    float sunInt, exposure, fogDensity, ambInt, sunAngleRad;
+
+    switch (todPreset) {
+        case 2: // Golden Dusk
+            sunDir      = glm::normalize(glm::vec3(-0.72f, 0.30f, 0.62f));
+            sunCol      = {1.00f, 0.64f, 0.36f};
+            sunInt      = 4.6f;
+            zenithCol   = {0.09f, 0.17f, 0.38f};
+            horizonCol  = {0.82f, 0.45f, 0.26f};
+            groundTint  = {0.26f, 0.18f, 0.12f};
+            ambInt      = 0.62f;
+            exposure    = 1.15f;
+            fogDensity  = 0.0036f;
+            sunAngleRad = 0.032f;
+            break;
+        case 3: // Overcast Storm
+            sunDir      = glm::normalize(glm::vec3(0.42f, 0.65f, 0.62f));
+            sunCol      = {0.72f, 0.80f, 0.92f};
+            sunInt      = 2.6f;
+            zenithCol   = {0.14f, 0.18f, 0.24f};
+            horizonCol  = {0.34f, 0.39f, 0.46f};
+            groundTint  = {0.15f, 0.16f, 0.17f};
+            ambInt      = 0.85f;
+            exposure    = 1.22f;
+            fogDensity  = 0.0052f;
+            sunAngleRad = 0.095f;
+            break;
+        case 4: // Moonlit Night
+            sunDir      = glm::normalize(glm::vec3(-0.52f, 0.56f, 0.64f));
+            sunCol      = {0.42f, 0.58f, 0.95f};
+            sunInt      = 1.05f;
+            zenithCol   = {0.012f, 0.024f, 0.068f};
+            horizonCol  = {0.045f, 0.075f, 0.155f};
+            groundTint  = {0.028f, 0.038f, 0.065f};
+            ambInt      = 0.34f;
+            exposure    = 1.38f;
+            fogDensity  = 0.0038f;
+            sunAngleRad = 0.025f;
+            break;
+        case 1:
+        default: // Midday Crisp (Look D2 balanced sunlight)
+            sunDir      = glm::normalize(glm::vec3(-0.56f, 0.62f, 0.54f));
+            sunCol      = {1.00f, 0.95f, 0.87f};
+            sunInt      = 4.6f;
+            zenithCol   = {0.10f, 0.28f, 0.68f};
+            horizonCol  = {0.58f, 0.74f, 0.92f};
+            groundTint  = {0.22f, 0.21f, 0.17f};
+            ambInt      = 0.74f;
+            exposure    = 1.05f;
+            fogDensity  = 0.0022f;
+            sunAngleRad = 0.026f;
+            break;
+    }
+
+    frameUBO_.view         = view;
+    frameUBO_.proj         = proj;
+    frameUBO_.viewProj     = vp;
+    frameUBO_.invView      = glm::inverse(view);
+    frameUBO_.invProj      = glm::inverse(proj);
+    frameUBO_.invViewProj  = glm::inverse(vp);
+    frameUBO_.prevViewProj = prevViewProj_;
+    frameUBO_.cameraPosTime     = glm::vec4(camera_.EyePosition(), timeSec);
+    frameUBO_.sunDirAngle       = glm::vec4(sunDir, sunAngleRad);
+    frameUBO_.sunColorIntensity = glm::vec4(sunCol, sunInt);
+    frameUBO_.skyZenithExposure = glm::vec4(zenithCol, exposure);
+    frameUBO_.skyHorizonFog     = glm::vec4(horizonCol, fogDensity);
+    frameUBO_.groundAmbient     = glm::vec4(groundTint, ambInt);
+    frameUBO_.rtParams          = glm::vec4(rtxEnabled ? 1.0f : 0.0f,
+                                            splitScreenEnabled ? 1.0f : 0.0f,
+                                            splitScreenX,
+                                            static_cast<float>(frameIdx));
+    frameUBO_.rtQuality         = glm::vec4(2.0f, 2.0f, 10.0f, 1.05f);
+    frameUBO_.waterParams       = glm::vec4(waterLevel_, 1.0f, 0.92f, 1.30f);
+    frameUBO_.resolutionParams  = glm::vec4(float(width), float(height), 1.0f / float(width), 1.0f / float(height));
+    frameUBO_.lookParams        = glm::vec4(1.06f, 1.08f, 0.28f, 0.24f);
+    frameUBO_.counts            = glm::uvec4(activeLightCount,
+                                             static_cast<uint32_t>(gpuInstances_.size()),
+                                             frameIdx,
+                                             todPreset);
+
+    if (battlefieldMode_) {
+        const auto& bf = registry_.Battlefield();
+        frameUBO_.terrainTexIds = {bf.splatDecalTex, 0u, 0u, 0u};
+        frameUBO_.terrainBounds = {-BattlefieldMap::HALF_SIZE, -BattlefieldMap::HALF_SIZE,
+                                   1.0f / BattlefieldMap::WORLD_SIZE, 1.0f / BattlefieldMap::WORLD_SIZE};
+        for (int i = 0; i < 7; ++i) frameUBO_.terrainLayers[i] = bf.terrainLayers[i];
+    } else {
+        frameUBO_.terrainTexIds = {TextureManager::TEX_BLACK, 0u, 0u, 0u};
+        frameUBO_.terrainBounds = {-75.0f, -75.0f, 1.0f / 150.0f, 1.0f / 150.0f};
+        for (int i = 0; i < 7; ++i) {
+            frameUBO_.terrainLayers[i] = {TextureManager::TEX_WHITE, TextureManager::TEX_NORMAL, TextureManager::TEX_ORM, 0u};
+        }
+    }
+
+    prevViewProj_ = vp;
+    hasPrevFrame_ = true;
+}
+
+void Scene::BuildVfxGeometry(float timeSec, const glm::vec3& camPos,
+                             const std::vector<SceneVfxEmitter>& emitters) {
+    vfxVertices_.clear();
+    for (size_t ei = 0; ei < emitters.size(); ++ei) {
+        const auto& em = emitters[ei];
+        if (em.type == "tesla_arc") {
+            uint32_t tBucket = static_cast<uint32_t>(timeSec * 16.0f) + static_cast<uint32_t>(ei * 97);
+            AppendLightningArc(vfxVertices_, em.start, em.end, em.color, em.intensity, em.width, camPos, tBucket);
+        } else if (em.type == "prism_beam") {
+            float pulse = 0.85f + 0.25f * std::sin(timeSec * 9.0f);
+            AppendBeamShaft(vfxVertices_, em.start, em.end, em.color, em.intensity * pulse, em.width, camPos);
+        } else if (em.type == "smoke") {
+            for (int i = 0; i < 8; ++i) {
+                float phase = std::fmod(timeSec * 0.35f + float(i) / 8.0f, 1.0f);
+                glm::vec3 p = glm::mix(em.start, em.end, phase);
+                p.x += std::sin(phase * 6.0f + i) * 0.4f * phase;
+                p.z += std::cos(phase * 5.0f + i) * 0.4f * phase;
+                float sz = em.width * (0.45f + 1.15f * phase);
+                glm::vec3 c = (phase < 0.35f)
+                    ? glm::mix(em.color * em.intensity, glm::vec3(0.45f, 0.16f, 0.05f), phase / 0.35f)
+                    : glm::mix(glm::vec3(0.22f, 0.14f, 0.10f), glm::vec3(0.05f, 0.05f, 0.06f), (phase - 0.35f) / 0.65f);
+                AppendRadialPuff(vfxVertices_, p, sz, c, std::sin(phase * 3.14159f) * 0.60f, camPos);
+            }
+        }
+    }
+}
+
+void Scene::UpdateAssetLab(float timeSec, uint32_t frameIdx, uint32_t width, uint32_t height,
+                           bool rtxEnabled, bool splitScreenEnabled, float splitScreenX,
+                           uint32_t todPreset, const AccelStructManager& accelMgr) {
+    std::vector<GpuInstance> newInstances;
+    tlasInstances_.clear();
+    opaqueDraws_.clear();
+    waterDraws_.clear();
+
+    auto pushInst = [&](uint32_t meshIdx, uint32_t matIdx, uint32_t flags, uint32_t objId,
+                        const glm::vec4& teamCol, const glm::mat4& model, bool isWater) {
+        uint32_t idx = static_cast<uint32_t>(newInstances.size());
+        const auto& gm = accelMgr.GetMesh(meshIdx);
+        GpuInstance gi{};
+        gi.vertexAddr  = gm.vertexBuffer.deviceAddress;
+        gi.indexAddr   = gm.indexBuffer.deviceAddress;
+        gi.materialIdx = matIdx;
+        gi.flags       = flags;
+        gi.objectId    = objId;
+        gi.clipWorldY  = -1000.0f;
+        gi.teamColor   = teamCol;
+        gi.model       = model;
+        gi.prevModel   = (hasPrevFrame_ && idx < prevModels_.size()) ? prevModels_[idx] : model;
+        newInstances.push_back(gi);
+
+        if (isWater) {
+            waterDraws_.push_back({meshIdx, idx, true});
+        } else {
+            opaqueDraws_.push_back({meshIdx, idx, false});
+            if (gm.blas) tlasInstances_.push_back({meshIdx, idx, model, 0xFF, (flags & INST_FLAG_DOUBLE_SIDED) != 0});
+        }
+    };
+
+    if (labHasTerrain_) {
+        pushInst(labTerrainMesh_, labTerrainMat_, INST_FLAG_TERRAIN | INST_FLAG_CAST_SHADOW, 0, glm::vec4(0), glm::mat4(1), false);
+        pushInst(labWaterMesh_, labWaterMat_, INST_FLAG_WATER, 1, glm::vec4(0), glm::mat4(1), true);
+    }
+
+    uint32_t objId = 10;
+    for (const auto& actor : labActors_) {
+        if (actor.modelIndex < 0 || actor.modelIndex >= static_cast<int>(labModels_.size())) continue;
+        const auto& model = labModels_[actor.modelIndex];
+        glm::vec3 basePos = actor.position;
+        if (actor.snapToTerrain && labHasTerrain_) basePos.y += ProceduralAssets::EvalTerrainHeight(basePos.x, basePos.z);
+
+        glm::mat4 rootW = glm::translate(glm::mat4(1.0f), basePos);
+        rootW = glm::rotate(rootW, actor.rotationDeg.y * kDeg2Rad, {0,1,0});
+        rootW = glm::rotate(rootW, actor.rotationDeg.x * kDeg2Rad, {1,0,0});
+        rootW = glm::rotate(rootW, actor.rotationDeg.z * kDeg2Rad, {0,0,1});
+        rootW = glm::scale(rootW, actor.scale);
+
+        std::vector<glm::mat4> nodeW(model.nodes.size(), glm::mat4(1));
+        std::vector<bool> done(model.nodes.size(), false);
+        auto eval = [&](auto&& self, size_t ni) -> glm::mat4 {
+            if (done[ni]) return nodeW[ni];
+            const auto& n = model.nodes[ni];
+            glm::mat4 loc = n.hasMatrix ? n.localMatrix
+                : (glm::translate(glm::mat4(1), n.translation) * glm::toMat4(n.rotation) * glm::scale(glm::mat4(1), n.scale));
+            if (actor.turretSpinSpeed != 0.0f) {
+                std::string u = n.name;
+                std::transform(u.begin(), u.end(), u.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                if (u.find("TURRET") != std::string::npos) loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * actor.turretSpinSpeed) * 0.45f, {0,1,0});
+                else if (u.find("BARREL") != std::string::npos) loc = loc * glm::rotate(glm::mat4(1), -0.08f + 0.06f * std::sin(timeSec * 0.8f), {1,0,0});
+            }
+            glm::mat4 pM = (n.parentIndex >= 0 && n.parentIndex < static_cast<int>(model.nodes.size()))
+                ? self(self, static_cast<size_t>(n.parentIndex)) : rootW;
+            nodeW[ni] = pM * loc;
+            done[ni] = true;
+            return nodeW[ni];
+        };
+
+        for (size_t ni = 0; ni < model.nodes.size(); ++ni) {
+            glm::mat4 wm = eval(eval, ni);
+            for (const auto& pr : model.nodes[ni].primitives) {
+                pushInst(pr.meshIndex, pr.materialIndex, pr.flags, objId, actor.teamColor, wm, false);
+            }
+        }
+        objId++;
+    }
+
+    gpuInstances_ = std::move(newInstances);
+    prevModels_.resize(gpuInstances_.size());
+    for (size_t i = 0; i < gpuInstances_.size(); ++i) prevModels_[i] = gpuInstances_[i].model;
+
+    gpuLights_.clear();
+    for (const auto& ld : labLights_) {
+        float pulse = (ld.pulseSpeed > 0.01f) ? (0.82f + 0.28f * std::sin(timeSec * ld.pulseSpeed)) : 1.0f;
+        gpuLights_.push_back({glm::vec4(ld.position, ld.radius), glm::vec4(ld.color, ld.intensity * pulse), glm::vec4(ld.sourceRadius, 1, 0, 0)});
+    }
+    if (gpuLights_.empty()) gpuLights_.push_back({});
+
+    BuildVfxGeometry(timeSec, camera_.EyePosition(), labVfx_);
+    PopulateFrameUBO(timeSec, frameIdx, width, height, rtxEnabled, splitScreenEnabled, splitScreenX,
+                     todPreset, static_cast<uint32_t>(labLights_.size()));
+}
+
+void Scene::SyncFromSimulation(const Simulation& sim,
+                               float timeSec, uint32_t frameIdx, uint32_t width, uint32_t height,
+                               bool rtxEnabled, bool splitScreenEnabled, float splitScreenX,
+                               uint32_t todPreset,
+                               const AccelStructManager& accelMgr,
+                               TextureManager& texMgr) {
+    // Upload updated 512x512 Terrain Splat & Persistent Decal map (track ruts + scorch craters) when dirty!
+    const auto& bf = registry_.Battlefield();
+    if (const_cast<BattlefieldMap&>(sim.Map()).ConsumeSplatDirty()) {
+        texMgr.UpdateTextureRGBA8(bf.splatDecalTex, BattlefieldMap::SPLAT_RES, BattlefieldMap::SPLAT_RES,
+                                  sim.Map().SplatPixels().data());
+    }
+
+    std::vector<GpuInstance> newInstances;
+    tlasInstances_.clear();
+    opaqueDraws_.clear();
+    waterDraws_.clear();
+
+    auto pushInst = [&](uint32_t meshIdx, uint32_t matIdx, uint32_t flags, uint32_t objId,
+                        float clipWorldY, const glm::vec4& teamCol, const glm::mat4& model, bool isWater) {
+        uint32_t idx = static_cast<uint32_t>(newInstances.size());
+        const auto& gm = accelMgr.GetMesh(meshIdx);
+        GpuInstance gi{};
+        gi.vertexAddr  = gm.vertexBuffer.deviceAddress;
+        gi.indexAddr   = gm.indexBuffer.deviceAddress;
+        gi.materialIdx = matIdx;
+        gi.flags       = flags;
+        gi.objectId    = objId;
+        gi.clipWorldY  = clipWorldY;
+        gi.teamColor   = teamCol;
+        gi.model       = model;
+        gi.prevModel   = (hasPrevFrame_ && idx < prevModels_.size()) ? prevModels_[idx] : model;
+        newInstances.push_back(gi);
+
+        if (isWater) {
+            waterDraws_.push_back({meshIdx, idx, true});
+        } else {
+            opaqueDraws_.push_back({meshIdx, idx, false});
+            if (gm.blas) tlasInstances_.push_back({meshIdx, idx, model, 0xFF, (flags & INST_FLAG_DOUBLE_SIDED) != 0});
+        }
+    };
+
+    // 1. Displaced 256x256 Terrain, 128x128 River Water, Concrete Bridge, and Instanced Environment Props!
+    pushInst(bf.terrainMesh,    bf.terrainMat,    INST_FLAG_TERRAIN | INST_FLAG_CAST_SHADOW, 0, -1000.0f, glm::vec4(0), glm::mat4(1), false);
+    pushInst(bf.waterMesh,      bf.waterMat,      INST_FLAG_WATER,                           1, -1000.0f, glm::vec4(0), glm::mat4(1), true);
+    if (!bf.hasRealBridgeProp) {
+        pushInst(bf.bridgeMesh,     bf.bridgeMat,     INST_FLAG_CAST_SHADOW,                 2, -1000.0f, glm::vec4(0), glm::mat4(1), false);
+        pushInst(bf.bridgeRailMesh, bf.bridgeRailMat, INST_FLAG_CAST_SHADOW,                 3, -1000.0f, glm::vec4(0), glm::mat4(1), false);
+    }
+
+    uint32_t propObjId = 5000;
+    for (const auto& ep : bf.envProps) {
+        const LoadedModel* pm = registry_.GetModel(ep.modelIndex);
+        if (!pm) continue;
+        for (const auto& node : pm->nodes) {
+            glm::mat4 wm = ep.transform * (node.hasMatrix ? node.localMatrix
+                : (glm::translate(glm::mat4(1.0f), node.translation) * glm::toMat4(node.rotation) * glm::scale(glm::mat4(1.0f), node.scale)));
+            for (const auto& pr : node.primitives) {
+                pushInst(pr.meshIndex, pr.materialIndex, pr.flags | ep.extraFlags, propObjId, -1000.0f, ep.tint, wm, false);
+            }
+        }
+        propObjId++;
+    }
+
+    // 2. Live Simulation Entities with Full Articulation + Damage States + Construction Clip-Plane!
+    gpuLights_.clear();
+    vfxVertices_.clear();
+    glm::vec3 camPos = camera_.EyePosition();
+
+    for (const auto& e : sim.Entities()) {
+        const AssetEntry* ae = registry_.Find(e.defId);
+        const UnitDef* def = sim.Rules().Find(e.defId);
+        if (!ae || !def) continue;
+
+        int modelIdx = ae->intactModelIdx;
+        if (e.isHulk && ae->hulkModelIdx >= 0) modelIdx = ae->hulkModelIdx;
+        else if (e.hp < e.maxHp * 0.5f && ae->damagedModelIdx >= 0) modelIdx = ae->damagedModelIdx;
+
+        const LoadedModel* model = registry_.GetModel(modelIdx);
+        if (!model) continue;
+
+        // Bold unmistakable Allied Cobalt (#1D63D8) and Soviet Crimson (#C81E1E) linear team colors
+        glm::vec4 teamCol = (e.faction == Faction::Allies)
+            ? glm::vec4(0.06f, 0.28f, 0.92f, 1.0f)
+            : glm::vec4(0.86f, 0.06f, 0.05f, 1.0f);
+        if (e.isHulk) teamCol = {0.14f, 0.13f, 0.12f, 0.95f}; // charred wreck
+
+        float clipY = (e.buildProgress < 0.995f) ? (e.pos.y + e.buildProgress * def->height) : -1000.0f;
+
+        uint32_t extraFlags = 0;
+        if (e.selected) extraFlags |= INST_FLAG_SELECTED;
+        if (e.lowPower) extraFlags |= INST_FLAG_LOW_POWER;
+
+        glm::vec3 worldPos = e.pos;
+        if (ae->isRealGlb) {
+            worldPos.y += ae->groundOffsetY * ae->autoScale;
+        }
+        glm::mat4 rootW = glm::translate(glm::mat4(1.0f), worldPos);
+        // Blender GLB vehicles/aircraft use +X forward (per bible/ASSET_CONTRACT.md); procedural proxies use +Z forward
+        float modelYawOffset = (ae->isRealGlb && (def->category == UnitCategory::Vehicle || def->category == UnitCategory::Aircraft))
+            ? -1.5707963f : 0.0f;
+        rootW = glm::rotate(rootW, e.headingRad + modelYawOffset, {0, 1, 0});
+        if (ae->isRealGlb && std::fabs(ae->autoScale - 1.0f) > 0.005f) {
+            rootW = glm::scale(rootW, glm::vec3(ae->autoScale));
+        }
+        if (e.isHulk) {
+            rootW = glm::rotate(rootW, 0.18f, {0, 0, 1}); // tilted wrecked hull
+        }
+
+        std::vector<glm::mat4> nodeW(model->nodes.size(), glm::mat4(1.0f));
+        std::vector<bool> done(model->nodes.size(), false);
+        float relTurretYaw = e.turretYawRad - e.headingRad;
+
+        auto eval = [&](auto&& self, size_t ni) -> glm::mat4 {
+            if (done[ni]) return nodeW[ni];
+            const auto& n = model->nodes[ni];
+            glm::mat4 loc = n.hasMatrix ? n.localMatrix
+                : (glm::translate(glm::mat4(1), n.translation) * glm::toMat4(n.rotation) * glm::scale(glm::mat4(1), n.scale));
+
+            std::string u = n.name;
+            std::transform(u.begin(), u.end(), u.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            if (u.find("TURRET") != std::string::npos) {
+                loc = loc * glm::rotate(glm::mat4(1), relTurretYaw, {0, 1, 0});
+            } else if (u.find("MANTLET") != std::string::npos) {
+                loc = loc * glm::rotate(glm::mat4(1), -e.barrelPitchRad, {1, 0, 0});
+            } else if (u.find("BARREL") != std::string::npos) {
+                loc = loc * glm::translate(glm::mat4(1), {0.0f, 0.0f, -e.recoilOffset});
+                loc = loc * glm::rotate(glm::mat4(1), -e.barrelPitchRad, {1, 0, 0});
+            } else if (u.find("WHEEL") != std::string::npos) {
+                loc = loc * glm::rotate(glm::mat4(1), e.wheelRollRad, {1, 0, 0});
+            } else if (u.find("ROTOR") != std::string::npos || u.find("PROP") != std::string::npos) {
+                loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {0, 0, 1});
+            } else if (u.find("CRANE") != std::string::npos && !e.isHulk && !e.lowPower) {
+                loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * 0.45f + float(e.id)) * 0.35f, {0, 1, 0});
+            }
+
+            glm::mat4 pM = (n.parentIndex >= 0 && n.parentIndex < static_cast<int>(model->nodes.size()))
+                ? self(self, static_cast<size_t>(n.parentIndex)) : rootW;
+            nodeW[ni] = pM * loc;
+            done[ni] = true;
+            return nodeW[ni];
+        };
+
+        for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+            glm::mat4 wm = eval(eval, ni);
+            for (const auto& pr : model->nodes[ni].primitives) {
+                pushInst(pr.meshIndex, pr.materialIndex, pr.flags | extraFlags, e.id, clipY, teamCol, wm, false);
+            }
+        }
+
+        // Dynamic RT lights on Tesla Coils, Prism Towers, and damaged/hulk fires
+        if (!e.isHulk && !e.lowPower && e.buildProgress >= 0.99f && gpuLights_.size() < 28) {
+            if (e.defId == "sov_tesla_coil") {
+                float p = 0.85f + 0.35f * std::sin(timeSec * 7.0f + float(e.id));
+                gpuLights_.push_back({{e.pos.x, e.pos.y + 7.6f, e.pos.z, 30.0f},
+                                      {0.22f, 0.78f, 1.0f, (26.0f + e.weaponGlow * 28.0f) * p},
+                                      {0.8f, 1.0f, 0.0f, 0.0f}});
+            } else if (e.defId == "all_prism_tower") {
+                float p = 0.90f + 0.20f * std::sin(timeSec * 4.0f + float(e.id));
+                gpuLights_.push_back({{e.pos.x, e.pos.y + 7.8f, e.pos.z, 30.0f},
+                                      {1.0f, 0.88f, 0.48f, (24.0f + e.weaponGlow * 28.0f) * p},
+                                      {0.7f, 1.0f, 0.0f, 0.0f}});
+            }
+        }
+
+        // Damaged (<50% HP) & Wreck smoldering smoke/fire plumes!
+        if (e.isHulk || (e.hp < e.maxHp * 0.5f && e.buildProgress >= 0.99f)) {
+            for (int k = 0; k < 3; ++k) {
+                float ph = std::fmod(timeSec * 0.45f + float(k) / 3.0f + float(e.id) * 0.17f, 1.0f);
+                glm::vec3 sp = e.pos + glm::vec3(std::sin(ph * 5.0f + k) * 0.4f, 1.2f + ph * 4.2f, std::cos(ph * 4.0f + k) * 0.4f);
+                glm::vec3 col = (ph < 0.30f) ? glm::vec3(2.4f, 0.85f, 0.18f) : glm::vec3(0.08f, 0.07f, 0.07f);
+                AppendRadialPuff(vfxVertices_, sp, 0.75f + ph * 1.3f, col, std::sin(ph * 3.14159f) * 0.55f, camPos);
+            }
+        }
+    }
+
+    // 3. Active Combat Beams (Tesla Arcs, Chaining Prism Lasers, Weather Storm Bolts!) + Dynamic RT Lights
+    for (size_t bi = 0; bi < sim.Beams().size(); ++bi) {
+        const auto& b = sim.Beams()[bi];
+        float fade = std::clamp(1.0f - b.age / std::max(b.duration, 0.05f), 0.0f, 1.0f);
+        if (b.isLightning) {
+            uint32_t seed = static_cast<uint32_t>(timeSec * 22.0f) + static_cast<uint32_t>(bi * 137);
+            AppendLightningArc(vfxVertices_, b.start, b.end, b.color, b.intensity * fade, b.width, camPos, seed);
+        } else {
+            AppendBeamShaft(vfxVertices_, b.start, b.end, b.color, b.intensity * fade, b.width, camPos);
+        }
+        if (gpuLights_.size() < 32) {
+            glm::vec3 mid = (b.start + b.end) * 0.5f;
+            gpuLights_.push_back({{mid.x, mid.y + 1.0f, mid.z, 26.0f},
+                                  {b.color.r, b.color.g, b.color.b, 35.0f * fade},
+                                  {0.65f, 1.0f, 0.0f, 0.0f}});
+        }
+    }
+
+    // 4. Active Projectiles (Glowing cannon shells, V3 rockets, Kirov bombs, Nuke missile!)
+    for (const auto& p : sim.Projectiles()) {
+        glm::vec3 tail = p.pos - glm::normalize(p.vel) * (p.isNuke ? 5.5f : 1.6f);
+        glm::vec3 col = p.isNuke ? glm::vec3(1.0f, 0.65f, 0.15f) : glm::vec3(1.0f, 0.80f, 0.30f);
+        AppendBeamShaft(vfxVertices_, tail, p.pos, col, p.isNuke ? 14.0f : 6.0f, p.isNuke ? 0.55f : 0.16f, camPos);
+    }
+
+    // 5. Active Explosions & Mushroom Fireballs + RT Flash Lights!
+    for (const auto& ex : sim.Explosions()) {
+        float t = std::clamp(ex.age / std::max(ex.duration, 0.1f), 0.0f, 1.0f);
+        float expand = ex.radius * (0.4f + 1.15f * std::sqrt(t));
+        float alpha = (1.0f - t) * 0.85f;
+        glm::vec3 fireCol = glm::mix(ex.color * (ex.isNuke ? 12.0f : 5.5f), glm::vec3(0.10f, 0.08f, 0.08f), std::pow(t, 0.6f));
+        AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0, t * ex.radius * 0.8f, 0), expand, fireCol, alpha, camPos);
+        if (ex.isNuke) {
+            // Iconic rising mushroom cap & stem!
+            AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0, 6.0f + t * 14.0f, 0), expand * 1.4f, fireCol, alpha, camPos);
+        }
+        if (gpuLights_.size() < 32 && t < 0.7f) {
+            gpuLights_.push_back({{ex.pos.x, ex.pos.y + 2.0f, ex.pos.z, ex.isNuke ? 75.0f : 28.0f},
+                                  {ex.color.r, ex.color.g, ex.color.b, (ex.isNuke ? 140.0f : 42.0f) * (1.0f - t)},
+                                  {1.0f, 1.0f, 0.0f, 0.0f}});
+        }
+    }
+
+    uint32_t numLights = static_cast<uint32_t>(gpuLights_.size());
+    if (gpuLights_.empty()) gpuLights_.push_back({});
+
+    gpuInstances_ = std::move(newInstances);
+    prevModels_.resize(gpuInstances_.size());
+    for (size_t i = 0; i < gpuInstances_.size(); ++i) prevModels_[i] = gpuInstances_[i].model;
+
+    PopulateFrameUBO(timeSec, frameIdx, width, height, rtxEnabled, splitScreenEnabled, splitScreenX,
+                     todPreset, numLights);
+}
+
+} // namespace ra2r

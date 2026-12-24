@@ -1,0 +1,93 @@
+#pragma once
+
+#include "core/Types.h"
+#include "render/AccelStruct.h"
+#include "render/TextureManager.h"
+#include "scene/AssetLoader.h"
+#include "sim/RulesLoader.h"
+
+#include <glm/glm.hpp>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace ra2r {
+
+struct AssetEntry {
+    std::string id;
+    int intactModelIdx = -1;
+    int damagedModelIdx = -1; // optional _D.glb (<50% HP)
+    int hulkModelIdx = -1;    // optional _HULK.glb (wreck)
+    uint32_t cameoTexIdx = TextureManager::TEX_WHITE;
+    bool isRealGlb = false;
+    float groundOffsetY = 0.0f; // auto-computed -boundsMin.y so minY sits cleanly on ground
+    float autoScale = 1.0f;     // auto-fit sanity scale matching tactical footprint
+};
+
+struct EnvPropInstance {
+    int modelIndex = -1;
+    glm::mat4 transform = glm::mat4(1.0f);
+    glm::vec4 tint = glm::vec4(0.0f);
+    uint32_t extraFlags = 0;
+};
+
+struct BattlefieldRenderAssets {
+    uint32_t terrainMesh = 0;
+    uint32_t waterMesh = 0;
+    uint32_t bridgeMesh = 0;
+    uint32_t bridgeRailMesh = 0;
+    bool hasRealBridgeProp = false;
+
+    uint32_t terrainMat = 0;
+    uint32_t waterMat = 0;
+    uint32_t bridgeMat = 0;
+    uint32_t bridgeRailMat = 0;
+
+    uint32_t splatDecalTex = TextureManager::TEX_BLACK;
+    // 7 4K PBR Terrain Layers: 0=grass, 1=dirt, 2=pebbles, 3=cliff, 4=asphalt, 5=concrete, 6=ore_gold
+    glm::uvec4 terrainLayers[7]{};
+
+    std::vector<EnvPropInstance> envProps;
+};
+
+class AssetRegistry {
+public:
+    bool Init(AccelStructManager& accelMgr,
+              TextureManager& texMgr,
+              std::vector<GpuMaterial>& materials,
+              const RulesLoader& rules,
+              const std::string& assetsRoot = "D:/RA2-Graphics/assets_src");
+
+    const AssetEntry* Find(const std::string& id) const;
+    const LoadedModel* GetModel(int modelIdx) const {
+        return (modelIdx >= 0 && modelIdx < static_cast<int>(models_.size())) ? &models_[modelIdx] : nullptr;
+    }
+
+    const BattlefieldRenderAssets& Battlefield() const { return bf_; }
+    uint32_t RealGlbCount() const { return realGlbCount_; }
+    uint32_t TotalRegistered() const { return static_cast<uint32_t>(entries_.size()); }
+
+private:
+    int BuildProceduralFallback(const UnitDef& def,
+                                AccelStructManager& accelMgr,
+                                uint32_t matArmor, uint32_t matGunmetal, uint32_t matCopper,
+                                uint32_t matTeslaGlow, uint32_t matChrome, uint32_t matPrism,
+                                uint32_t matConcrete, uint32_t matGlass, uint32_t matRedGlow);
+
+    void BuildBattlefieldGeometry(AccelStructManager& accelMgr,
+                                  TextureManager& texMgr,
+                                  std::vector<GpuMaterial>& materials,
+                                  const std::string& assetsRoot);
+
+    void PopulateEnvironmentProps(AccelStructManager& accelMgr,
+                                  TextureManager& texMgr,
+                                  std::vector<GpuMaterial>& materials,
+                                  const std::string& assetsRoot);
+
+    std::vector<LoadedModel> models_;
+    std::unordered_map<std::string, AssetEntry> entries_;
+    BattlefieldRenderAssets bf_{};
+    uint32_t realGlbCount_ = 0;
+};
+
+} // namespace ra2r

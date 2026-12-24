@@ -1,0 +1,101 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 1, binding = 0) uniform texture2D inDiff;
+layout(set = 1, binding = 1) uniform texture2D inSpec;
+layout(set = 1, binding = 2) uniform texture2D gNormal;
+layout(set = 1, binding = 3) uniform texture2D gDepth;
+layout(set = 1, binding = 4) uniform texture2D gORM;
+
+layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D outDiff;
+layout(set = 1, binding = 6, rgba16f) uniform writeonly image2D outSpec;
+
+layout(push_constant) uniform AtrousPC {
+    int stepSize;
+} pc;
+
+const float kKernel[3] = float[3](1.0, 2.0 / 3.0, 1.0 / 6.0);
+
+float lum(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 dims = ivec2(ubo.resolutionParams.xy);
+    if (px.x >= dims.x || px.y >= dims.y) return;
+
+    vec4 cDiff = texelFetch(inDiff, px, 0);
+    vec4 cSpec = texelFetch(inSpec, px, 0);
+    float cDepth = texelFetch(gDepth, px, 0).r;
+
+    if (cDepth >= 0.99999) {
+        imageStore(outDiff, px, cDiff);
+        imageStore(outSpec, px, cSpec);
+        return;
+    }
+
+    vec4 cNormPack = texelFetch(gNormal, px, 0);
+    vec3 cN = normalize(cNormPack.xyz);
+    float cRough = texelFetch(gORM, px, 0).g;
+    float cLumD = lum(cDiff.rgb);
+    float cLumS = lum(cSpec.rgb);
+    vec2 cUV = (vec2(px) + 0.5) * ubo.resolutionParams.zw;
+    bool cRtx = isPixelRtxEnabled(cUV);
+
+    vec4 sumDiff = cDiff;
+    float wSumDiff = 1.0;
+
+    vec4 sumSpec = cSpec;
+    float wSumSpec = 1.0;
+
+    // Mirror-smooth surfaces get tight specular filter to stay razor sharp
+    float specBlurScale = smoothstep(0.06, 0.35, cRough);
+
+    for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            ivec2 q = px + ivec2(dx, dy) * pc.stepSize;
+            if (q.x < 0 || q.y < 0 || q.x >= dims.x || q.y >= dims.y) continue;
+
+            vec2 qUV = (vec2(q) + 0.5) * ubo.resolutionParams.zw;
+            if (isPixelRtxEnabled(qUV) != cRtx) continue;
+
+            float qDepth = texelFetch(gDepth, q, 0).r;
+            if (qDepth >= 0.99999) continue;
+
+            vec4 qNormPack = texelFetch(gNormal, q, 0);
+            vec3 qN = normalize(qNormPack.xyz);
+
+            float wSpatial = kKernel[abs(dx)] * kKernel[abs(dy)];
+            float wNormal  = pow(max(dot(cN, qN), 0.0), 48.0);
+            float wDepth   = exp(-abs(cDepth - qDepth) * 650.0);
+            float wType    = (abs(cNormPack.w - qNormPack.w) < 0.5) ? 1.0 : 0.0;
+
+            float wBase = wSpatial * wNormal * wDepth * wType;
+            if (wBase < 1e-5) continue;
+
+            vec4 qDiff = texelFetch(inDiff, q, 0);
+            float wLumD = exp(-abs(cLumD - lum(qDiff.rgb)) * 1.4);
+            float wD = wBase * wLumD;
+            sumDiff += qDiff * wD;
+            wSumDiff += wD;
+
+            if (specBlurScale > 0.02) {
+                vec4 qSpec = texelFetch(inSpec, q, 0);
+                float wLumS = exp(-abs(cLumS - lum(qSpec.rgb)) * 2.5);
+                float wS = wBase * wLumS * specBlurScale;
+                sumSpec += qSpec * wS;
+                wSumSpec += wS;
+            }
+        }
+    }
+
+    imageStore(outDiff, px, sumDiff / max(wSumDiff, 1e-4));
+    imageStore(outSpec, px, sumSpec / max(wSumSpec, 1e-4));
+}

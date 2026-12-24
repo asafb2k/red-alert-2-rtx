@@ -1,0 +1,656 @@
+#include "ui/HudOverlay.h"
+#include "core/Log.h"
+
+#include <imgui.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_vulkan.h>
+#include <GLFW/glfw3.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace ra2r {
+
+namespace {
+
+PFN_vkVoidFunction VolkLoaderForImGui(const char* name, void* userData) {
+    auto* ctx = static_cast<VulkanContext*>(userData);
+    PFN_vkVoidFunction fn = vkGetInstanceProcAddr(ctx->Instance(), name);
+    if (!fn && ctx->Device()) fn = vkGetDeviceProcAddr(ctx->Device(), name);
+    return fn;
+}
+
+} // namespace
+
+bool HudOverlay::Init(VulkanContext* ctx, GLFWwindow* window, bool headless) {
+    ctx_ = ctx;
+    headless_ = headless;
+
+    // Dedicated descriptor pool for ImGui font atlas + cameo textures
+    VkDescriptorPoolSize poolSizes[] = {
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 128}
+    };
+    VkDescriptorPoolCreateInfo pCI{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    pCI.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    pCI.maxSets = 128;
+    pCI.poolSizeCount = 1;
+    pCI.pPoolSizes = poolSizes;
+    if (vkCreateDescriptorPool(ctx_->Device(), &pCI, nullptr, &imguiPool_) != VK_SUCCESS) {
+        RA2R_ERROR("HudOverlay: failed to create ImGui descriptor pool");
+        return false;
+    }
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr; // keep workspace clean
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+
+    if (!headless_ && window) {
+        ImGui_ImplGlfw_InitForVulkan(window, true);
+    }
+
+    ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_3, VolkLoaderForImGui, ctx_);
+
+    VkFormat colorFmt = VK_FORMAT_R8G8B8A8_UNORM;
+    ImGui_ImplVulkan_InitInfo initInfo{};
+    initInfo.Instance            = ctx_->Instance();
+    initInfo.PhysicalDevice      = ctx_->PhysicalDevice();
+    initInfo.Device              = ctx_->Device();
+    initInfo.QueueFamily         = ctx_->GraphicsQueueFamily();
+    initInfo.Queue               = ctx_->GraphicsQueue();
+    initInfo.DescriptorPool      = imguiPool_;
+    initInfo.MinImageCount       = 2;
+    initInfo.ImageCount          = 2;
+    initInfo.MSAASamples         = VK_SAMPLE_COUNT_1_BIT;
+    initInfo.UseDynamicRendering = true;
+    initInfo.PipelineRenderingCreateInfo = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+    initInfo.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
+    initInfo.PipelineRenderingCreateInfo.pColorAttachmentFormats = &colorFmt;
+
+    if (!ImGui_ImplVulkan_Init(&initInfo)) {
+        RA2R_ERROR("HudOverlay: ImGui_ImplVulkan_Init failed");
+        return false;
+    }
+
+    initialized_ = true;
+    RA2R_INFO("HudOverlay: Vulkan 1.3 Dynamic-Rendering 4K RA2 Tactical HUD initialized.");
+    return true;
+}
+
+void HudOverlay::RegisterCameos(const AssetRegistry& registry, const TextureManager& texMgr, VkSampler clampSampler) {
+    if (!initialized_) return;
+    cameoDescSets_.clear();
+    // Register any loaded cameo textures via ImGui_ImplVulkan_AddTexture
+    const char* ids[] = {
+        "all_conyard", "all_power_plant", "all_refinery", "all_barracks", "all_war_factory", "all_weather_control",
+        "all_pillbox", "all_prism_tower", "all_gi", "all_chrono_miner", "all_grizzly", "all_prism_tank", "all_mirage_tank", "all_harrier",
+        "sov_conyard", "sov_tesla_reactor", "sov_refinery", "sov_barracks", "sov_war_factory", "sov_nuke_silo",
+        "sov_sentry_gun", "sov_flak_cannon", "sov_tesla_coil", "sov_conscript", "sov_war_miner", "sov_rhino", "sov_apocalypse", "sov_v3", "sov_kirov"
+    };
+    for (const char* id : ids) {
+        const AssetEntry* ae = registry.Find(id);
+        if (ae && ae->cameoTexIdx != TextureManager::TEX_WHITE) {
+            VkImageView iv = texMgr.GetImageView(ae->cameoTexIdx);
+            if (iv) {
+                VkDescriptorSet ds = ImGui_ImplVulkan_AddTexture(clampSampler, iv, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                cameoDescSets_[id] = reinterpret_cast<void*>(ds);
+            }
+        }
+    }
+}
+
+void HudOverlay::ApplyRa2Style(Faction faction) {
+    ImGuiStyle& st = ImGui::GetStyle();
+    st.WindowRounding = 4.0f;
+    st.FrameRounding  = 3.0f;
+    st.GrabRounding   = 3.0f;
+    st.WindowBorderSize = 1.5f;
+    st.FrameBorderSize  = 1.0f;
+    st.WindowPadding    = ImVec2(10, 10);
+    st.ItemSpacing      = ImVec2(6, 6);
+
+    bool isSoviet = (faction == Faction::Soviet);
+    ImVec4 accent      = isSoviet ? ImVec4(0.86f, 0.14f, 0.14f, 1.0f) : ImVec4(0.12f, 0.48f, 0.96f, 1.0f);
+    ImVec4 accentHi    = isSoviet ? ImVec4(0.98f, 0.28f, 0.22f, 1.0f) : ImVec4(0.26f, 0.64f, 1.00f, 1.0f);
+    ImVec4 accentDim   = isSoviet ? ImVec4(0.45f, 0.08f, 0.08f, 0.85f) : ImVec4(0.08f, 0.24f, 0.52f, 0.85f);
+
+    auto* c = st.Colors;
+    c[ImGuiCol_WindowBg]        = ImVec4(0.055f, 0.070f, 0.095f, 0.88f);
+    c[ImGuiCol_Border]          = ImVec4(accent.x, accent.y, accent.z, 0.72f);
+    c[ImGuiCol_TitleBg]         = ImVec4(0.04f, 0.05f, 0.07f, 0.95f);
+    c[ImGuiCol_TitleBgActive]   = accentDim;
+    c[ImGuiCol_FrameBg]         = ImVec4(0.10f, 0.12f, 0.16f, 0.92f);
+    c[ImGuiCol_FrameBgHovered]  = ImVec4(0.16f, 0.20f, 0.26f, 0.95f);
+    c[ImGuiCol_Button]          = ImVec4(0.12f, 0.15f, 0.20f, 0.94f);
+    c[ImGuiCol_ButtonHovered]   = accent;
+    c[ImGuiCol_ButtonActive]    = accentHi;
+    c[ImGuiCol_Tab]             = ImVec4(0.09f, 0.11f, 0.15f, 0.92f);
+    c[ImGuiCol_TabHovered]      = accent;
+    c[ImGuiCol_TabSelected]     = accent;
+    c[ImGuiCol_PlotHistogram]   = accentHi;
+    c[ImGuiCol_Text]            = ImVec4(0.94f, 0.96f, 0.99f, 1.0f);
+    c[ImGuiCol_Separator]       = ImVec4(accent.x, accent.y, accent.z, 0.45f);
+}
+
+void HudOverlay::DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state) {
+    float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
+    ImVec2 panelSize(520.0f * scale, 430.0f * scale);
+    ImGui::SetNextWindowPos(ImVec2(float(w) * 0.5f - panelSize.x * 0.5f, float(h) * 0.5f - panelSize.y * 0.5f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(panelSize, ImGuiCond_Always);
+
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar;
+    if (ImGui::Begin("##RA2TitleMenu", nullptr, flags)) {
+        ImGui::SetWindowFontScale(scale * 1.45f);
+        ImGui::TextColored(ImVec4(1.0f, 0.24f, 0.20f, 1.0f), "RED ALERT 2 : 2026 RTX");
+        ImGui::SetWindowFontScale(scale * 0.92f);
+        ImGui::TextColored(ImVec4(0.45f, 0.78f, 1.0f, 1.0f), "Native C++20 / Vulkan 1.3 Hardware Ray Tracing (4K)");
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::Spacing();
+
+        ImVec2 btnSz(-1.0f, 54.0f * scale);
+        ImGui::SetWindowFontScale(scale * 1.12f);
+        if (ImGui::Button("4K RTX BATTLE SHOWCASE", btnSz)) {
+            state.requestStartShowcase = true;
+        }
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.08f, 0.28f, 0.62f, 0.95f));
+        if (ImGui::Button("SKIRMISH  -  ALLIED FORCES", btnSz)) {
+            state.requestStartSkirmish = true;
+            state.requestSkirmishFaction = Faction::Allies;
+        }
+        ImGui::PopStyleColor();
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.62f, 0.10f, 0.10f, 0.95f));
+        if (ImGui::Button("SKIRMISH  -  SOVIET UNION", btnSz)) {
+            state.requestStartSkirmish = true;
+            state.requestSkirmishFaction = Faction::Soviet;
+        }
+        ImGui::PopStyleColor();
+        ImGui::Spacing();
+        if (ImGui::Button("QUIT", ImVec2(-1.0f, 40.0f * scale))) {
+            state.requestQuit = true;
+        }
+        ImGui::Spacing();
+        ImGui::SetWindowFontScale(scale * 0.80f);
+        ImGui::TextDisabled("Controls: WASD Pan | Scroll Zoom | MMB Orbit | R Toggle RTX | V Split Wipe | 1-4 TOD");
+    }
+    ImGui::End();
+}
+
+void HudOverlay::DrawTopRtxBar(uint32_t /*w*/, uint32_t h, HudInputState& state, SpatialAudioEngine& audio,
+                               const PassTimingsMs& timings, uint64_t tlasTriangles) {
+    float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
+    ImGui::SetNextWindowPos(ImVec2(14.0f * scale, 12.0f * scale), ImGuiCond_Always);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove;
+
+    if (ImGui::Begin("##TopRtxBar", nullptr, flags)) {
+        ImGui::SetWindowFontScale(scale * 0.92f);
+        double fps = (timings.totalGpuMs > 0.01) ? (1000.0 / timings.totalGpuMs) : 0.0;
+        ImGui::TextColored(ImVec4(0.35f, 0.88f, 1.0f, 1.0f), "RTX 4090");
+        ImGui::SameLine();
+        ImGui::Text("| %.1f FPS (%.2f ms | RT %.2f ms) | %lluk tris",
+                    fps, timings.totalGpuMs, timings.rtLightingMs,
+                    static_cast<unsigned long long>(tlasTriangles / 1000));
+        ImGui::SameLine();
+        if (ImGui::SmallButton(state.rtxEnabled ? "RTX: ON [R]" : "RTX: OFF [R]")) state.rtxEnabled = !state.rtxEnabled;
+        ImGui::SameLine();
+        if (ImGui::SmallButton(state.splitEnabled ? "WIPE: ON [V]" : "WIPE: OFF [V]")) state.splitEnabled = !state.splitEnabled;
+        ImGui::SameLine();
+        if (ImGui::SmallButton(audio.IsMuted() ? "SFX: MUTE" : "SFX: ON")) audio.ToggleMute();
+        ImGui::SameLine();
+        if (ImGui::SmallButton("MENU")) state.mode = GameMode::Menu;
+    }
+    ImGui::End();
+}
+
+void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& state, Simulation& sim, Scene& scene) {
+    float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.25f);
+    // 4K crisp RA2 Command Sidebar (wider for 96x72 cameos + vertical segmented power bar!)
+    float sideW = 340.0f * scale;
+    ImGui::SetNextWindowPos(ImVec2(float(w) - sideW, 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(sideW, float(h)), ImGuiCond_Always);
+
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar;
+    const auto& econ = sim.Economy(state.playerFaction);
+    bool isSoviet = (state.playerFaction == Faction::Soviet);
+
+    // Smooth rolling gold credits counter
+    float creditDiff = float(econ.credits) - displayedCredits_;
+    if (std::fabs(creditDiff) < 2.0f) displayedCredits_ = float(econ.credits);
+    else displayedCredits_ += creditDiff * 0.18f;
+    radarSweepAngle_ = std::fmod(radarSweepAngle_ + 0.035f, 6.2831853f);
+
+    if (ImGui::Begin("##RA2Sidebar", nullptr, flags)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 winPos = ImGui::GetWindowPos();
+        ImVec2 winSz  = ImGui::GetWindowSize();
+
+        // Metallic beveled gunmetal border + glowing faction spine
+        ImU32 accentCol = isSoviet ? IM_COL32(215, 34, 34, 255) : IM_COL32(29, 110, 230, 255);
+        ImU32 accentDim = isSoviet ? IM_COL32(115, 18, 18, 220) : IM_COL32(18, 56, 128, 220);
+        dl->AddRectFilled(ImVec2(winPos.x, winPos.y), ImVec2(winPos.x + 4.0f * scale, winPos.y + winSz.y), accentCol);
+        dl->AddRect(ImVec2(winPos.x + 5.0f * scale, winPos.y + 4.0f * scale),
+                    ImVec2(winPos.x + winSz.x - 4.0f * scale, winPos.y + winSz.y - 4.0f * scale),
+                    IM_COL32(95, 110, 130, 110), 4.0f, 0, 1.5f);
+
+        // ---- 1. STYLIZED FACTION CREST HEADER + ROLLING GOLD CREDITS ----
+        ImVec2 hdrPos = ImGui::GetCursorScreenPos();
+        float hdrH = 66.0f * scale;
+        dl->AddRectFilledMultiColor(
+            hdrPos, ImVec2(hdrPos.x + sideW - 20.0f * scale, hdrPos.y + hdrH),
+            accentDim, IM_COL32(16, 20, 28, 230), IM_COL32(12, 15, 22, 240), accentDim);
+        dl->AddRect(hdrPos, ImVec2(hdrPos.x + sideW - 20.0f * scale, hdrPos.y + hdrH), accentCol, 3.0f, 0, 1.5f);
+
+        // Vector Faction Crest Emblem (left side of header)
+        ImVec2 crestC(hdrPos.x + 28.0f * scale, hdrPos.y + hdrH * 0.5f);
+        float cr = 18.0f * scale;
+        dl->AddCircleFilled(crestC, cr, IM_COL32(14, 18, 26, 255), 24);
+        dl->AddCircle(crestC, cr, accentCol, 24, 2.2f * scale);
+        // 5-point stylized star emblem
+        ImVec2 starPts[10];
+        for (int k = 0; k < 10; ++k) {
+            float a = -1.570796f + float(k) * 0.6283185f;
+            float r = (k % 2 == 0) ? cr * 0.72f : cr * 0.30f;
+            starPts[k] = ImVec2(crestC.x + std::cos(a) * r, crestC.y + std::sin(a) * r);
+        }
+        dl->AddConvexPolyFilled(starPts, 10, isSoviet ? IM_COL32(255, 195, 45, 255) : IM_COL32(150, 215, 255, 255));
+
+        ImGui::SetCursorScreenPos(ImVec2(hdrPos.x + 56.0f * scale, hdrPos.y + 6.0f * scale));
+        ImGui::SetWindowFontScale(scale * 1.02f);
+        ImGui::TextColored(isSoviet ? ImVec4(1.0f, 0.36f, 0.30f, 1.0f) : ImVec4(0.38f, 0.76f, 1.0f, 1.0f),
+                           isSoviet ? "SOVIET UNION" : "ALLIED FORCES");
+        ImGui::SetCursorScreenPos(ImVec2(hdrPos.x + 56.0f * scale, hdrPos.y + 28.0f * scale));
+        ImGui::SetWindowFontScale(scale * 1.48f);
+        ImGui::TextColored(ImVec4(1.0f, 0.87f, 0.28f, 1.0f), "$ %d", static_cast<int>(displayedCredits_ + 0.5f));
+
+        ImGui::SetCursorScreenPos(ImVec2(hdrPos.x, hdrPos.y + hdrH + 8.0f * scale));
+
+        // ---- 2. SHADED 4K TACTICAL RADAR MINIMAP ----
+        float mapSz = sideW - 22.0f * scale;
+        ImVec2 mapOrigin = ImGui::GetCursorScreenPos();
+
+        // Elevation-shaded 24x24 tactical relief background
+        const int RGRID = 24;
+        float cellPx = mapSz / float(RGRID);
+        for (int gz = 0; gz < RGRID; ++gz) {
+            float wz = -BattlefieldMap::HALF_SIZE + (float(gz) + 0.5f) / float(RGRID) * BattlefieldMap::WORLD_SIZE;
+            for (int gx = 0; gx < RGRID; ++gx) {
+                float wx = -BattlefieldMap::HALF_SIZE + (float(gx) + 0.5f) / float(RGRID) * BattlefieldMap::WORLD_SIZE;
+                float y = BattlefieldMap::HeightAt(wx, wz);
+                ImU32 c;
+                if (BattlefieldMap::IsOnBridge(wx, wz)) {
+                    c = IM_COL32(145, 152, 160, 255);
+                } else if (y < BattlefieldMap::WATER_LEVEL + 0.05f) {
+                    c = IM_COL32(18, 72, 128, 255);
+                } else if (BattlefieldMap::IsRoadOrPad(wx, wz)) {
+                    c = IM_COL32(72, 78, 86, 255);
+                } else {
+                    int shade = std::clamp(int(26.0f + y * 16.0f), 18, 105);
+                    c = IM_COL32(shade, std::min(140, shade + 24), std::max(14, shade - 6), 255);
+                }
+                ImVec2 p0(mapOrigin.x + gx * cellPx, mapOrigin.y + gz * cellPx);
+                dl->AddRectFilled(p0, ImVec2(p0.x + cellPx + 0.5f, p0.y + cellPx + 0.5f), c);
+            }
+        }
+        // Ore & Gem resource blips on radar
+        const glm::vec2 oreC[4] = {{-30, -26}, {-28, 26}, {30, -26}, {28, 26}};
+        for (const auto& oc : oreC) {
+            float nx = (oc.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            float nz = (oc.y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            dl->AddCircleFilled(ImVec2(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz), 6.5f * scale, IM_COL32(225, 175, 40, 175));
+        }
+        const glm::vec2 gemC[2] = {{-17, -22}, {17, 22}};
+        for (const auto& gc : gemC) {
+            float nx = (gc.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            float nz = (gc.y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            dl->AddCircleFilled(ImVec2(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz), 4.5f * scale, IM_COL32(195, 75, 255, 210));
+        }
+        // Subtle radar sweep beam
+        ImVec2 radCenter(mapOrigin.x + mapSz * 0.5f, mapOrigin.y + mapSz * 0.5f);
+        dl->AddLine(radCenter,
+                    ImVec2(radCenter.x + std::cos(radarSweepAngle_) * mapSz * 0.48f,
+                           radCenter.y + std::sin(radarSweepAngle_) * mapSz * 0.48f),
+                    IM_COL32(110, 235, 165, 65), 1.5f * scale);
+
+        // Live Allied & Soviet units/buildings on radar
+        for (const auto& e : sim.Entities()) {
+            if (e.isHulk) continue;
+            float nx = (e.pos.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            float nz = (e.pos.z + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            ImVec2 p(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz);
+            ImU32 col = (e.faction == Faction::Allies) ? IM_COL32(65, 175, 255, 255) : IM_COL32(255, 62, 58, 255);
+            float sz = (e.category == UnitCategory::Building) ? 4.2f * scale : 2.6f * scale;
+            dl->AddRectFilled(ImVec2(p.x - sz, p.y - sz), ImVec2(p.x + sz, p.y + sz), col);
+            if (e.selected) dl->AddRect(ImVec2(p.x - sz - 1, p.y - sz - 1), ImVec2(p.x + sz + 1, p.y + sz + 1), IM_COL32(255, 255, 255, 255));
+        }
+        // Camera viewport frustum box on radar
+        float cx = (scene.Camera().target.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+        float cz = (scene.Camera().target.z + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+        ImVec2 cp(mapOrigin.x + cx * mapSz, mapOrigin.y + cz * mapSz);
+        dl->AddRect(ImVec2(cp.x - 19.0f * scale, cp.y - 12.0f * scale),
+                    ImVec2(cp.x + 19.0f * scale, cp.y + 12.0f * scale), IM_COL32(255, 255, 255, 235), 0.0f, 0, 1.8f * scale);
+        dl->AddRect(mapOrigin, ImVec2(mapOrigin.x + mapSz, mapOrigin.y + mapSz), accentCol, 2.0f, 0, 2.0f);
+
+        ImGui::InvisibleButton("##RadarMinimap", ImVec2(mapSz, mapSz));
+        if (ImGui::IsItemActive() || (ImGui::IsItemHovered() && ImGui::IsMouseDown(0))) {
+            ImVec2 mp = ImGui::GetMousePos();
+            float rx = std::clamp((mp.x - mapOrigin.x) / mapSz, 0.05f, 0.95f);
+            float rz = std::clamp((mp.y - mapOrigin.y) / mapSz, 0.05f, 0.95f);
+            scene.Camera().target.x = -BattlefieldMap::HALF_SIZE + rx * BattlefieldMap::WORLD_SIZE;
+            scene.Camera().target.z = -BattlefieldMap::HALF_SIZE + rz * BattlefieldMap::WORLD_SIZE;
+        }
+
+        ImGui::Spacing();
+
+        // ---- 3. REPAIR / SELL / HOME + SUPERWEAPON ----
+        ImGui::SetWindowFontScale(scale * 0.88f);
+        float thirdW = (sideW - 34.0f * scale) / 3.0f;
+        if (ImGui::Button(state.repairMode ? "[REPAIR]" : "REPAIR", ImVec2(thirdW, 28.0f * scale))) {
+            state.repairMode = !state.repairMode; state.sellMode = false; state.placingDefId.clear();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(state.sellMode ? "[SELL]" : "SELL", ImVec2(thirdW, 28.0f * scale))) {
+            state.sellMode = !state.sellMode; state.repairMode = false; state.placingDefId.clear();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("HOME", ImVec2(thirdW, 28.0f * scale))) {
+            glm::vec2 hb = sim.HomeBasePos(state.playerFaction);
+            scene.Camera().target.x = hb.x;
+            scene.Camera().target.z = hb.y;
+        }
+
+        if (econ.hasSuperweapon) {
+            const char* swName = isSoviet ? "NUCLEAR MISSILE" : "LIGHTNING STORM";
+            if (econ.superweaponCharge >= 0.99f) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.95f, 0.52f, 0.08f, 1.0f));
+                if (ImGui::Button(state.superweaponAimMode ? "CLICK TARGET ON MAP!" : (std::string("FIRE ") + swName).c_str(),
+                                  ImVec2(-1.0f, 30.0f * scale))) {
+                    state.superweaponAimMode = !state.superweaponAimMode;
+                    state.placingDefId.clear();
+                }
+                ImGui::PopStyleColor();
+            } else {
+                char swBuf[64];
+                snprintf(swBuf, sizeof(swBuf), "%s %d%%", swName, int(econ.superweaponCharge * 100.0f));
+                ImGui::ProgressBar(econ.superweaponCharge, ImVec2(-1.0f, 18.0f * scale), swBuf);
+            }
+        }
+
+        ImGui::Separator();
+
+        // ---- 4. SEGMENTED VERTICAL POWER BAR + 4 BUILD TABS + CRISP 96x72 CAMEOS ----
+        const char* tabNames[4] = {"BLDG", "DEF", "INF", "VEH"};
+        if (ImGui::BeginTabBar("##BuildTabs")) {
+            for (int t = 0; t < 4; ++t) {
+                if (ImGui::BeginTabItem(tabNames[t])) {
+                    activeBuildTab_ = t;
+                    ImGui::EndTabItem();
+                }
+            }
+            ImGui::EndTabBar();
+        }
+
+        ImVec2 bodyStart = ImGui::GetCursorScreenPos();
+        float bodyH = std::max(140.0f * scale, (winPos.y + winSz.y) - bodyStart.y - 16.0f * scale);
+        float pwrBarW = 24.0f * scale;
+
+        // Draw authentic RA2 glowing segmented vertical power bar on the left spine!
+        dl->AddRectFilled(bodyStart, ImVec2(bodyStart.x + pwrBarW, bodyStart.y + bodyH), IM_COL32(10, 13, 18, 255), 2.0f);
+        dl->AddRect(bodyStart, ImVec2(bodyStart.x + pwrBarW, bodyStart.y + bodyH), IM_COL32(75, 90, 110, 190), 2.0f);
+        const int kSegs = 24;
+        float maxScaleMW = float(std::max({econ.powerGenerated, econ.powerConsumed, 400}));
+        int litSegs = std::clamp(int(std::round(float(econ.powerGenerated) / maxScaleMW * kSegs)), 0, kSegs);
+        int drainSeg = std::clamp(int(std::round(float(econ.powerConsumed) / maxScaleMW * kSegs)), 0, kSegs);
+        float segH = (bodyH - 12.0f * scale) / float(kSegs);
+        for (int s = 0; s < kSegs; ++s) {
+            float yBot = bodyStart.y + bodyH - 6.0f * scale - float(s) * segH;
+            float yTop = yBot - segH + 2.0f * scale;
+            bool isLit = (s < litSegs);
+            ImU32 segCol = IM_COL32(28, 34, 42, 200);
+            if (isLit) {
+                if (econ.lowPower) segCol = IM_COL32(245, 48, 40, 255);
+                else if (s < kSegs / 3) segCol = IM_COL32(245, 195, 40, 255);
+                else segCol = IM_COL32(42, 235, 95, 255);
+            }
+            dl->AddRectFilled(ImVec2(bodyStart.x + 4.0f * scale, yTop),
+                              ImVec2(bodyStart.x + pwrBarW - 4.0f * scale, yBot), segCol, 1.0f);
+            if (s == drainSeg) {
+                dl->AddLine(ImVec2(bodyStart.x + 1.0f, yTop), ImVec2(bodyStart.x + pwrBarW - 1.0f, yTop),
+                            IM_COL32(255, 255, 255, 240), 2.0f);
+            }
+        }
+
+        // Cameo Build Grid to the right of the vertical power bar
+        ImGui::SetCursorScreenPos(ImVec2(bodyStart.x + pwrBarW + 8.0f * scale, bodyStart.y));
+        ImGui::BeginGroup();
+
+        ImGui::SetWindowFontScale(scale * 0.78f);
+        ImGui::TextColored(econ.lowPower ? ImVec4(1.0f, 0.25f, 0.2f, 1.0f) : ImVec4(0.45f, 0.95f, 0.55f, 1.0f),
+                           "PWR %d / %d MW%s", econ.powerGenerated, econ.powerConsumed, econ.lowPower ? "  [LOW POWER!]" : "");
+
+        std::vector<const UnitDef*> list;
+        if (activeBuildTab_ == 0) list = sim.Rules().DefsFor(state.playerFaction, UnitCategory::Building);
+        else if (activeBuildTab_ == 1) list = sim.Rules().DefsFor(state.playerFaction, UnitCategory::Defense);
+        else if (activeBuildTab_ == 2) list = sim.Rules().DefsFor(state.playerFaction, UnitCategory::Infantry);
+        else {
+            list = sim.Rules().DefsFor(state.playerFaction, UnitCategory::Vehicle);
+            auto air = sim.Rules().DefsFor(state.playerFaction, UnitCategory::Aircraft);
+            list.insert(list.end(), air.begin(), air.end());
+        }
+
+        // Crisp 4K cameo cards (96x72 cameo art at 4K, cleanly scaled at 1080p!)
+        float gridW = sideW - pwrBarW - 34.0f * scale;
+        float cardW = (gridW - 8.0f * scale) * 0.5f;
+        float cameoH = cardW * 0.75f; // exact 4:3 (e.g. ~96x72 at 4K!)
+        float cardH  = cameoH + 22.0f * scale;
+
+        int colIdx = 0;
+        for (const UnitDef* def : list) {
+            if (def->id == "all_conyard" || def->id == "sov_conyard") continue;
+            if (colIdx % 2 == 1) ImGui::SameLine();
+
+            bool isQueued = econ.queueActive[activeBuildTab_] && econ.queues[activeBuildTab_].defId == def->id;
+            bool isReady  = isQueued && econ.queues[activeBuildTab_].readyToPlace;
+
+            ImGui::PushID(def->id.c_str());
+            ImVec2 p0 = ImGui::GetCursorScreenPos();
+            ImVec2 p1(p0.x + cardW, p0.y + cardH);
+
+            if (ImGui::InvisibleButton("##CameoCard", ImVec2(cardW, cardH))) {
+                if (isReady) {
+                    state.placingDefId = def->id;
+                    state.repairMode = false;
+                    state.sellMode = false;
+                } else {
+                    sim.StartBuild(state.playerFaction, def->id);
+                }
+            }
+            bool hovered = ImGui::IsItemHovered();
+
+            // Metallic dark-steel card frame + cameo artwork
+            dl->AddRectFilled(p0, p1, hovered ? IM_COL32(34, 44, 58, 245) : IM_COL32(18, 22, 30, 240), 3.0f);
+            auto itC = cameoDescSets_.find(def->id);
+            if (itC != cameoDescSets_.end() && itC->second) {
+                dl->AddImage(reinterpret_cast<ImTextureID>(itC->second),
+                             ImVec2(p0.x + 2.0f * scale, p0.y + 2.0f * scale),
+                             ImVec2(p1.x - 2.0f * scale, p0.y + cameoH));
+            }
+            // Footer label bar
+            dl->AddRectFilled(ImVec2(p0.x + 1, p0.y + cameoH), ImVec2(p1.x - 1, p1.y - 1), IM_COL32(10, 13, 19, 235));
+
+            // Cost badge (top-right pill)
+            char costBuf[24];
+            snprintf(costBuf, sizeof(costBuf), "$%d", def->cost);
+            dl->AddRectFilled(ImVec2(p1.x - 46.0f * scale, p0.y + 3.0f * scale),
+                              ImVec2(p1.x - 3.0f * scale, p0.y + 18.0f * scale), IM_COL32(8, 10, 14, 210), 2.0f);
+            dl->AddText(ImGui::GetFont(), 12.0f * scale, ImVec2(p1.x - 43.0f * scale, p0.y + 4.0f * scale),
+                        IM_COL32(255, 222, 72, 255), costBuf);
+
+            // Unit short name in footer (fits full Allied/Soviet structure & unit names cleanly!)
+            std::string shortNm = def->displayName;
+            if (shortNm.size() > 19) shortNm = shortNm.substr(0, 19);
+            dl->AddText(ImGui::GetFont(), 10.5f * scale, ImVec2(p0.x + 4.0f * scale, p0.y + cameoH + 4.0f * scale),
+                        IM_COL32(238, 244, 252, 255), shortNm.c_str());
+
+            // Build progress sweep overlay & READY border
+            if (isQueued && !isReady) {
+                float p = econ.queues[activeBuildTab_].progress;
+                dl->AddRectFilled(ImVec2(p0.x + 2, p0.y + cameoH * (1.0f - p)),
+                                  ImVec2(p1.x - 2, p0.y + cameoH), IM_COL32(45, 195, 255, 75));
+                char pct[16];
+                snprintf(pct, sizeof(pct), "%d%%", int(p * 100.0f));
+                dl->AddText(ImGui::GetFont(), 16.0f * scale, ImVec2(p0.x + cardW * 0.35f, p0.y + cameoH * 0.38f),
+                            IM_COL32(255, 255, 255, 255), pct);
+            } else if (isReady) {
+                dl->AddRectFilled(ImVec2(p0.x + 2, p0.y + cameoH * 0.32f),
+                                  ImVec2(p1.x - 2, p0.y + cameoH * 0.68f), IM_COL32(22, 165, 58, 220));
+                dl->AddText(ImGui::GetFont(), 14.0f * scale, ImVec2(p0.x + cardW * 0.24f, p0.y + cameoH * 0.40f),
+                            IM_COL32(255, 255, 255, 255), "READY");
+            }
+
+            ImU32 borderC = isReady ? IM_COL32(60, 255, 110, 255)
+                          : (hovered ? accentCol : IM_COL32(82, 96, 116, 185));
+            dl->AddRect(p0, p1, borderC, 3.0f, 0, isReady || hovered ? 2.2f : 1.2f);
+
+            ImGui::PopID();
+            colIdx++;
+        }
+
+        if (sim.Winner() >= 0) {
+            ImGui::Spacing();
+            bool won = (sim.Winner() == static_cast<int>(state.playerFaction));
+            ImGui::SetWindowFontScale(scale * 1.25f);
+            ImGui::TextColored(won ? ImVec4(0.2f, 1.0f, 0.35f, 1.0f) : ImVec4(1.0f, 0.22f, 0.2f, 1.0f),
+                               won ? "VICTORY!" : "DEFEAT");
+        }
+        ImGui::EndGroup();
+    }
+    ImGui::End();
+}
+
+void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& state,
+                                   const Simulation& sim, const Scene& scene) {
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    float aspect = float(w) / float(std::max(h, 1u));
+    glm::mat4 vp = scene.Camera().ProjMatrix(aspect) * scene.Camera().ViewMatrix();
+
+    // 1. Unit / Building health bars for selected or damaged entities
+    for (const auto& e : sim.Entities()) {
+        if (e.isHulk) continue;
+        if (!e.selected && e.hp >= e.maxHp * 0.98f && e.buildProgress >= 0.99f) continue;
+
+        const UnitDef* d = sim.Rules().Find(e.defId);
+        float topY = (d ? d->height : 2.5f) + 0.9f;
+        glm::vec4 clip = vp * glm::vec4(e.pos.x, e.pos.y + topY, e.pos.z, 1.0f);
+        if (clip.w <= 0.1f) continue;
+        glm::vec2 ndc = glm::vec2(clip.x, clip.y) / clip.w;
+        float sx = (ndc.x * 0.5f + 0.5f) * float(w);
+        float sy = (ndc.y * 0.5f + 0.5f) * float(h);
+        if (sx < 0 || sx > float(w) || sy < 0 || sy > float(h)) continue;
+
+        float barW = (e.category == UnitCategory::Building) ? 46.0f : 30.0f;
+        float barH = 5.0f;
+        float frac = std::clamp(e.hp / std::max(e.maxHp, 1.0f), 0.0f, 1.0f);
+        ImU32 fillCol = (frac > 0.55f) ? IM_COL32(60, 235, 90, 240)
+                      : (frac > 0.25f) ? IM_COL32(245, 200, 40, 240)
+                                       : IM_COL32(245, 55, 45, 240);
+        dl->AddRectFilled(ImVec2(sx - barW * 0.5f, sy), ImVec2(sx + barW * 0.5f, sy + barH), IM_COL32(10, 12, 16, 210));
+        dl->AddRectFilled(ImVec2(sx - barW * 0.5f + 1, sy + 1),
+                          ImVec2(sx - barW * 0.5f + 1 + (barW - 2) * frac, sy + barH - 1), fillCol);
+    }
+
+    // 2. Building Placement Footprint Preview Grid (Green = Valid, Red = Blocked)
+    if (!state.placingDefId.empty() && state.hoverValid) {
+        const UnitDef* d = sim.Rules().Find(state.placingDefId);
+        float r = d ? d->radius : 3.5f;
+        bool ok = sim.Map().IsBuildable(state.hoverWorld.x, state.hoverWorld.z, r);
+        ImU32 col = ok ? IM_COL32(60, 255, 110, 220) : IM_COL32(255, 55, 55, 220);
+
+        ImVec2 pts[4];
+        const glm::vec2 offs[4] = {{-r, -r}, {r, -r}, {r, r}, {-r, r}};
+        bool allVis = true;
+        for (int i = 0; i < 4; ++i) {
+            float wx = state.hoverWorld.x + offs[i].x;
+            float wz = state.hoverWorld.z + offs[i].y;
+            float wy = BattlefieldMap::HeightAt(wx, wz) + 0.15f;
+            glm::vec4 c = vp * glm::vec4(wx, wy, wz, 1.0f);
+            if (c.w <= 0.1f) { allVis = false; break; }
+            pts[i] = ImVec2(((c.x / c.w) * 0.5f + 0.5f) * float(w), ((c.y / c.w) * 0.5f + 0.5f) * float(h));
+        }
+        if (allVis) {
+            dl->AddQuadFilled(pts[0], pts[1], pts[2], pts[3], ok ? IM_COL32(40, 220, 90, 65) : IM_COL32(220, 40, 40, 65));
+            dl->AddQuad(pts[0], pts[1], pts[2], pts[3], col, 2.5f);
+        }
+    }
+
+    // 3. Marquee Drag Selection Box
+    if (state.draggingMarquee) {
+        ImVec2 p0(std::min(state.marqueeStart.x, state.marqueeEnd.x), std::min(state.marqueeStart.y, state.marqueeEnd.y));
+        ImVec2 p1(std::max(state.marqueeStart.x, state.marqueeEnd.x), std::max(state.marqueeStart.y, state.marqueeEnd.y));
+        dl->AddRectFilled(p0, p1, IM_COL32(45, 235, 100, 40));
+        dl->AddRect(p0, p1, IM_COL32(80, 255, 130, 220), 0.0f, 0, 1.8f);
+    }
+}
+
+void HudOverlay::Render(VkCommandBuffer cmd,
+                        uint32_t width, uint32_t height,
+                        HudInputState& state,
+                        Simulation& sim,
+                        Scene& scene,
+                        SpatialAudioEngine& audio,
+                        const PassTimingsMs& timings,
+                        uint64_t tlasTriangles) {
+    if (!initialized_) return;
+
+    ImGui_ImplVulkan_NewFrame();
+    if (!headless_) {
+        ImGui_ImplGlfw_NewFrame();
+    } else {
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(float(width), float(height));
+        io.DeltaTime = 1.0f / 60.0f;
+    }
+
+    ApplyRa2Style(state.playerFaction);
+    ImGui::NewFrame();
+
+    if (state.mode == GameMode::Menu) {
+        DrawMenuOverlay(width, height, state);
+    } else if (state.mode == GameMode::Skirmish || state.mode == GameMode::Showcase) {
+        DrawWorldOverlays(width, height, state, sim, scene);
+        if (state.showTopBar) {
+            DrawTopRtxBar(width, height, state, audio, timings, tlasTriangles);
+        }
+        if (state.mode == GameMode::Skirmish) {
+            DrawTacticalSidebar(width, height, state, sim, scene);
+        }
+    }
+
+    ImGui::Render();
+    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
+}
+
+bool HudOverlay::WantCaptureMouse() const {
+    return initialized_ && ImGui::GetIO().WantCaptureMouse;
+}
+
+bool HudOverlay::WantCaptureKeyboard() const {
+    return initialized_ && ImGui::GetIO().WantCaptureKeyboard;
+}
+
+void HudOverlay::Shutdown() {
+    if (!initialized_) return;
+    vkDeviceWaitIdle(ctx_->Device());
+    ImGui_ImplVulkan_Shutdown();
+    if (!headless_) ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+    if (imguiPool_) {
+        vkDestroyDescriptorPool(ctx_->Device(), imguiPool_, nullptr);
+        imguiPool_ = VK_NULL_HANDLE;
+    }
+    initialized_ = false;
+}
+
+} // namespace ra2r

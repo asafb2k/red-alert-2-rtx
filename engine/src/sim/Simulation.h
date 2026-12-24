@@ -1,0 +1,177 @@
+#pragma once
+
+#include "core/Types.h"
+#include "sim/RulesLoader.h"
+#include "sim/Pathfinding.h"
+#include "audio/AudioEngine.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ra2r {
+
+struct Entity {
+    uint32_t id = 0;
+    std::string defId;
+    Faction faction = Faction::Allies;
+    UnitCategory category = UnitCategory::Vehicle;
+
+    glm::vec3 pos = glm::vec3(0.0f);
+    float headingRad = 0.0f;
+    float turretYawRad = 0.0f;
+    float barrelPitchRad = 0.0f;
+    float recoilOffset = 0.0f;
+    float wheelRollRad = 0.0f;
+    float rotorSpinRad = 0.0f;
+    float weaponGlow = 0.0f;
+
+    float hp = 100.0f;
+    float maxHp = 100.0f;
+    float buildProgress = 1.0f; // < 1.0 drives construction clip-plane reveal
+    bool  isHulk = false;
+    float hulkTimer = 0.0f;
+    bool  deployed = false;
+    bool  selected = false;
+    bool  lowPower = false;
+    bool  repairing = false;
+
+    // Movement & Orders
+    std::vector<glm::vec2> path;
+    uint32_t targetEntityId = 0;
+    float fireTimer = 0.0f;
+    float rutTimer = 0.0f;
+
+    // Harvester state
+    float cargoCredits = 0.0f;
+    bool  returningToRefinery = false;
+};
+
+struct ActiveProjectile {
+    glm::vec3 pos;
+    glm::vec3 vel;
+    glm::vec3 targetPos;
+    Faction faction;
+    WeaponKind kind;
+    float damage;
+    float splashRadius;
+    float life;
+    bool  isNuke = false;
+};
+
+struct ActiveBeam {
+    glm::vec3 start;
+    glm::vec3 end;
+    glm::vec3 color;
+    float width = 0.22f;
+    float intensity = 7.0f;
+    float age = 0.0f;
+    float duration = 0.45f;
+    bool  isLightning = false; // jagged Tesla / Weather Storm arc
+};
+
+struct ActiveExplosion {
+    glm::vec3 pos;
+    glm::vec3 color;
+    float radius = 3.0f;
+    float age = 0.0f;
+    float duration = 1.2f;
+    bool  isNuke = false;
+};
+
+struct BuildQueueItem {
+    std::string defId;
+    float progress = 0.0f; // 0..1
+    float totalTime = 5.0f;
+    bool  readyToPlace = false;
+};
+
+struct PlayerEconomy {
+    Faction faction = Faction::Allies;
+    int credits = 10000;
+    int powerGenerated = 0;
+    int powerConsumed = 0;
+    bool lowPower = false;
+    glm::vec2 rallyPoint = glm::vec2(0.0f);
+
+    // 4 build tabs: 0=Building, 1=Defense, 2=Infantry, 3=Vehicle/Air
+    BuildQueueItem queues[4]{};
+    bool queueActive[4]{false, false, false, false};
+
+    // Superweapon readiness (0..1)
+    bool  hasSuperweapon = false;
+    float superweaponCharge = 0.0f;
+    float superweaponCooldown = 90.0f;
+};
+
+class SkirmishAI;
+
+class Simulation {
+public:
+    bool Init(SpatialAudioEngine* audio = nullptr);
+    void InitShowcaseBattle();
+    void InitSkirmish(Faction playerFaction);
+
+    void Tick(float dt);
+
+    // Player / AI Commands
+    uint32_t SpawnEntity(const std::string& defId, Faction faction, glm::vec2 xz, float headingRad, float buildProgress = 1.0f);
+    bool StartBuild(Faction faction, const std::string& defId);
+    bool PlaceBuilding(Faction faction, const std::string& defId, glm::vec2 xz);
+    void OrderMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
+    void OrderAttack(const std::vector<uint32_t>& ids, uint32_t targetId);
+    void OrderDeploy(const std::vector<uint32_t>& ids);
+    void ToggleRepair(uint32_t entityId);
+    void SellBuilding(uint32_t entityId);
+    bool FireSuperweapon(Faction faction, glm::vec2 targetXZ);
+
+    // Queries
+    void SelectInBox(const glm::vec2& screenMin, const glm::vec2& screenMax,
+                     const glm::mat4& viewProj, uint32_t width, uint32_t height, Faction playerFaction);
+    uint32_t PickEntityAtRay(const glm::vec3& rayOrig, const glm::vec3& rayDir) const;
+    bool RaycastTerrain(const glm::vec3& rayOrig, const glm::vec3& rayDir, glm::vec3& outHit) const;
+    std::vector<uint32_t> SelectedIds() const;
+    glm::vec2 HomeBasePos(Faction faction) const;
+
+    const RulesLoader& Rules() const { return rules_; }
+    BattlefieldMap& Map() { return map_; }
+    const BattlefieldMap& Map() const { return map_; }
+    const std::vector<Entity>& Entities() const { return entities_; }
+    const std::vector<ActiveProjectile>& Projectiles() const { return projectiles_; }
+    const std::vector<ActiveBeam>& Beams() const { return beams_; }
+    const std::vector<ActiveExplosion>& Explosions() const { return explosions_; }
+    const PlayerEconomy& Economy(Faction f) const { return players_[static_cast<int>(f) % 2]; }
+    PlayerEconomy& EconomyMut(Faction f) { return players_[static_cast<int>(f) % 2]; }
+
+    bool IsShowcaseMode() const { return showcaseMode_; }
+    float SimTime() const { return simTime_; }
+    int Winner() const { return winner_; } // -1=none, 0=Allies, 1=Soviet
+
+private:
+    void UpdatePowerAndQueues(float dt);
+    void UpdateEntities(float dt);
+    void UpdateProjectiles(float dt);
+    void UpdateEffects(float dt);
+    void ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos);
+    Entity* FindEntity(uint32_t id);
+
+    RulesLoader rules_;
+    BattlefieldMap map_;
+    SpatialAudioEngine* audio_ = nullptr;
+
+    std::vector<Entity> entities_;
+    std::vector<ActiveProjectile> projectiles_;
+    std::vector<ActiveBeam> beams_;
+    std::vector<ActiveExplosion> explosions_;
+    PlayerEconomy players_[2]{};
+
+    uint32_t nextEntityId_ = 1;
+    float simTime_ = 0.0f;
+    float showcaseWaveTimer_ = 0.0f;
+    float showcaseSuperTimer_ = 14.0f;
+    bool showcaseMode_ = true;
+    Faction playerFaction_ = Faction::Allies;
+    int winner_ = -1;
+};
+
+} // namespace ra2r

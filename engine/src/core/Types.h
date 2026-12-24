@@ -1,0 +1,161 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
+namespace ra2r {
+
+// 48-byte GPU vertex layout (matches GLSL VertexBuffer buffer_reference_align=16)
+struct alignas(16) Vertex {
+    glm::vec3 pos;      float u;
+    glm::vec3 normal;   float v;
+    glm::vec4 tangent;  // xyz = tangent, w = handedness (+1 / -1)
+};
+static_assert(sizeof(Vertex) == 48, "Vertex must be 48 bytes");
+
+// 3D VFX billboard/beam vertex
+struct VfxVertex {
+    glm::vec3 pos;
+    glm::vec2 uv;
+    glm::vec4 color; // HDR linear color + alpha (<0 = soft radial puff, >0 = plasma beam/arc)
+};
+
+// Instance flags
+constexpr uint32_t INST_FLAG_TERRAIN      = 1u << 0;
+constexpr uint32_t INST_FLAG_WATER        = 1u << 1;
+constexpr uint32_t INST_FLAG_ALPHA_MASK   = 1u << 2;
+constexpr uint32_t INST_FLAG_DOUBLE_SIDED = 1u << 3;
+constexpr uint32_t INST_FLAG_CAST_SHADOW  = 1u << 4;
+constexpr uint32_t INST_FLAG_GLASS        = 1u << 5;
+constexpr uint32_t INST_FLAG_SELECTED     = 1u << 6;
+constexpr uint32_t INST_FLAG_LOW_POWER    = 1u << 7;
+
+// 176-byte GPU instance descriptor (matches GLSL GpuInstance)
+struct alignas(16) GpuInstance {
+    uint64_t vertexAddr = 0;
+    uint64_t indexAddr  = 0;
+    uint32_t materialIdx = 0;
+    uint32_t flags = INST_FLAG_CAST_SHADOW;
+    uint32_t objectId = 0;
+    float    clipWorldY = -1000.0f; // > -900 enables bottom-up construction clip-plane reveal
+    glm::vec4 teamColor = glm::vec4(0.85f, 0.12f, 0.10f, 0.0f); // rgb = linear faction color, a = mask boost
+    glm::mat4 model = glm::mat4(1.0f);
+    glm::mat4 prevModel = glm::mat4(1.0f);
+};
+static_assert(sizeof(GpuInstance) == 176, "GpuInstance must be 176 bytes");
+
+// Material flags
+constexpr uint32_t MAT_FLAG_HAS_ALB   = 1u << 0;
+constexpr uint32_t MAT_FLAG_HAS_NRM   = 1u << 1;
+constexpr uint32_t MAT_FLAG_HAS_ORM   = 1u << 2;
+constexpr uint32_t MAT_FLAG_HAS_EMS   = 1u << 3;
+constexpr uint32_t MAT_FLAG_HAS_HCM   = 1u << 4;
+constexpr uint32_t MAT_FLAG_TERRAIN   = 1u << 5;
+constexpr uint32_t MAT_FLAG_GLASS     = 1u << 6;
+constexpr uint32_t MAT_FLAG_ALPHA_CUT = 1u << 7;
+
+// 96-byte GPU material descriptor (matches GLSL GpuMaterial)
+struct alignas(16) GpuMaterial {
+    glm::vec4 baseColorFactor = glm::vec4(1.0f);
+    glm::vec4 emissiveFactor  = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f); // rgb + intensity
+    glm::vec4 pbrParams       = glm::vec4(0.45f, 0.0f, 1.0f, 0.0f); // roughness, metallic, aoStrength, clearcoat
+    glm::uvec4 tex0           = glm::uvec4(0, 1, 2, 3); // alb, nrm, orm, ems
+    glm::uvec4 tex1           = glm::uvec4(3, 0, 0x3F800000u, 0x3F000000u); // hcm, flags, uvScale(floatbits), alphaCutoff(floatbits)
+    glm::vec4 extra           = glm::vec4(1.5f, 0.10f, 1.05f, 0.0f); // ior, glassF0, teamBoost, pad
+};
+static_assert(sizeof(GpuMaterial) == 96, "GpuMaterial must be 96 bytes");
+
+// 48-byte GPU dynamic emissive light (matches GLSL GpuLight)
+struct alignas(16) GpuLight {
+    glm::vec4 posRadius       = glm::vec4(0.0f, 5.0f, 0.0f, 25.0f);
+    glm::vec4 colorIntensity  = glm::vec4(0.3f, 0.75f, 1.0f, 18.0f);
+    glm::vec4 params          = glm::vec4(0.6f, 1.0f, 0.0f, 0.0f); // sourceRadius, castShadow, type, pad
+};
+static_assert(sizeof(GpuLight) == 48, "GpuLight must be 48 bytes");
+
+// Frame Uniform Buffer (matches GLSL FrameUBO std140)
+struct alignas(16) FrameUBO {
+    glm::mat4 view;
+    glm::mat4 proj;
+    glm::mat4 viewProj;
+    glm::mat4 invView;
+    glm::mat4 invProj;
+    glm::mat4 invViewProj;
+    glm::mat4 prevViewProj;
+    glm::vec4 cameraPosTime;      // xyz = camPos, w = time
+    glm::vec4 sunDirAngle;        // xyz = normalized sun dir, w = angular radius (rad)
+    glm::vec4 sunColorIntensity;  // rgb = color, w = intensity
+    glm::vec4 skyZenithExposure;  // rgb = zenith, w = exposure
+    glm::vec4 skyHorizonFog;      // rgb = horizon, w = fogDensity
+    glm::vec4 groundAmbient;      // rgb = ground bounce tint, w = ambientIntensity
+    glm::vec4 rtParams;           // x = rtxEnabled, y = splitEnabled, z = splitX, w = frameIdxFloat
+    glm::vec4 rtQuality;          // x = shadowRays, y = aoRays, z = aoRadius, w = giStrength
+    glm::vec4 waterParams;        // x = waterLevel, y = waveStrength, z = mirrorStrength, w = clarity
+    glm::vec4 resolutionParams;   // x = width, y = height, z = 1/w, w = 1/h
+    glm::vec4 lookParams;         // x = contrast, y = saturation, z = sharpen, w = bloomIntensity
+    glm::uvec4 counts;            // x = numLights, y = numInstances, z = frameIdx, w = todPreset
+    glm::uvec4 terrainTexIds;     // x = splatDecalTex, y = unused, z = unused, w = unused
+    glm::vec4  terrainBounds;     // x = minX, y = minZ, z = invSizeX, w = invSizeZ
+    glm::uvec4 terrainLayers[7];  // [0]=grass, [1]=dirt, [2]=shore_pebbles, [3]=cliff_rock, [4]=road_asphalt, [5]=base_concrete, [6]=ore_gold (xyz=alb,nrm,orm)
+};
+
+enum class GameMode {
+    Menu,
+    Showcase,
+    Skirmish,
+    AssetLab
+};
+
+enum class Faction {
+    Allies = 0,
+    Soviet = 1,
+    Neutral = 2
+};
+
+struct AppConfig {
+    uint32_t width = 1920;
+    uint32_t height = 1080;
+    uint32_t frames = 0;          // 0 = interactive until window closes
+    std::string scenePath = "";
+    std::string outDir = "";
+    std::string mode = "menu";    // menu | showcase | skirmish | scene
+    std::string faction = "allies"; // allies | soviet
+    bool headless = false;
+    bool turntable = false;
+    bool splitWipe = false;
+    bool benchmark = false;
+    bool validate = false;
+    bool rtxEnabled = true;
+    bool captureClean = false;    // hides HUD for clean marketing captures
+    bool forceHud = false;        // renders HUD even in headless capture
+    uint32_t todPreset = 1;       // 1 = Midday, 2 = Golden Dusk, 3 = Storm, 4 = Night
+    uint32_t warmupFrames = 8;
+    bool saveAllFrames = false;
+    uint32_t videoFrames = 0;     // --video-frames <N>: dump N deterministic sequential PNGs
+    uint32_t videoFps = 60;       // --fps 30|60: fixed sim/camera timestep for video capture
+    bool cinematicOrbit = false;  // --orbit: smooth cinematic camera orbit during showcase/video
+};
+
+struct PassTimingsMs {
+    double tlasBuildMs = 0.0;
+    double gbufferMs = 0.0;
+    double rtLightingMs = 0.0;
+    double denoiseMs = 0.0;
+    double vfxBloomCompositeMs = 0.0;
+    double totalGpuMs = 0.0;
+};
+
+struct EngineStats {
+    uint32_t blasCount = 0;
+    uint32_t tlasInstances = 0;
+    uint64_t totalBlasTriangles = 0;
+    uint64_t totalTlasTriangles = 0;
+    uint64_t blasOriginalBytes = 0;
+    uint64_t blasCompactedBytes = 0;
+    PassTimingsMs timings{};
+};
+
+} // namespace ra2r
