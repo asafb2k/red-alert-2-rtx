@@ -341,6 +341,20 @@ def bake_pbr_textures(
     return paths
 
 
+def _get_or_create_gltf_material_output_group() -> bpy.types.ShaderNodeTree:
+    """Create or reuse Blender's standard `glTF Material Output` node group with an `Occlusion` socket."""
+    ng = bpy.data.node_groups.get("glTF Material Output")
+    if ng is None:
+        ng = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+    has_occ = any(
+        getattr(item, "in_out", None) == "INPUT" and getattr(item, "name", None) == "Occlusion"
+        for item in ng.interface.items_tree
+    )
+    if not has_occ:
+        ng.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    return ng
+
+
 def build_baked_pbr_material(
     name: str,
     tex_paths: Dict[str, Path | str],
@@ -389,9 +403,15 @@ def build_baked_pbr_material(
 
     if n_orm is not None:
         sep = nt.nodes.new("ShaderNodeSeparateColor")
+        sep.name = "ORM_SEP"
         nt.links.new(n_orm.outputs["Color"], sep.inputs[0])
         nt.links.new(sep.outputs[1], bsdf.inputs["Roughness"])
         nt.links.new(sep.outputs[2], bsdf.inputs["Metallic"])
+        # Wire ORM.R -> glTF Material Output.Occlusion so glTF 2.0 export always writes occlusionTexture
+        gltf_out = nt.nodes.new("ShaderNodeGroup")
+        gltf_out.name = "glTF Material Output"
+        gltf_out.node_tree = _get_or_create_gltf_material_output_group()
+        nt.links.new(sep.outputs[0], gltf_out.inputs["Occlusion"])
 
     if n_nrm is not None:
         nm = nt.nodes.new("ShaderNodeNormalMap")

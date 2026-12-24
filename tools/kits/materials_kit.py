@@ -346,9 +346,9 @@ def build_smart_pbr_group(force_rebuild: bool = False) -> bpy.types.ShaderNodeTr
     rgh = b.mixf(chip_primer, rgh, gi.outputs["UnderRough"])
     met = b.mixf(chip_primer, met, gi.outputs["UnderMetal"])
 
-    # Layer B: Bare polished steel on tightest worn edges
+    # Layer B: Bare satin-steel on tightest worn edges (roughness >= 0.28 per ASSET_CONTRACT.md §14)
     col = b.mixc(chip_bare, col, gi.outputs["Bare"])
-    rgh = b.mixf(chip_bare, rgh, 0.22)
+    rgh = b.mixf(chip_bare, rgh, 0.28)
     met = b.mixf(chip_bare, met, 0.94)
 
     # Layer C: Crevice dark grime & exhaust soot
