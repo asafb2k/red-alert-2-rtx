@@ -503,23 +503,80 @@ def _aim_orbit_camera(cam: bpy.types.Object, center: Vector, radius: float, az_d
     cam.rotation_euler = (center - pos).to_track_quat("-Z", "Y").to_euler()
 
 
-def _override_materials(objs: Sequence[bpy.types.Object], mat: bpy.types.Material) -> Dict[str, List[Optional[bpy.types.Material]]]:
-    saved: Dict[str, List[Optional[bpy.types.Material]]] = {}
+def _override_materials(
+    objs: Sequence[bpy.types.Object],
+    mat: bpy.types.Material,
+    extra_mats: Sequence[bpy.types.Material] = (),
+) -> Dict[str, Tuple[List[Optional[bpy.types.Material]], np.ndarray]]:
+    """
+    Non-destructively override materials on mesh objects while preserving exact
+    per-polygon `material_index` assignments and material slot lists.
+
+    Never calls `ob.data.materials.clear()` on populated meshes (which in Blender 5.2
+    permanently zeroes every polygon's `material_index` to 0); instead swaps slot
+    entries in place and snapshots the full `material_index` array for guaranteed
+    lossless restore in `_restore_materials()`.
+    """
+    saved: Dict[str, Tuple[List[Optional[bpy.types.Material]], np.ndarray]] = {}
+    seen_meshes = set()
     for ob in objs:
-        if ob.type != "MESH":
+        if ob.type != "MESH" or ob.data is None:
             continue
-        saved[ob.name] = list(ob.data.materials)
-        ob.data.materials.clear()
-        ob.data.materials.append(mat)
+        me = ob.data
+        if me.name in seen_meshes:
+            continue
+        seen_meshes.add(me.name)
+
+        orig_mats = list(me.materials)
+        n_polys = len(me.polygons)
+        poly_idx = np.empty(n_polys, dtype=np.int32)
+        if n_polys > 0:
+            me.polygons.foreach_get("material_index", poly_idx)
+        saved[ob.name] = (orig_mats, poly_idx)
+
+        if len(me.materials) == 0:
+            me.materials.append(mat)
+        else:
+            for slot_i in range(len(me.materials)):
+                me.materials[slot_i] = mat
+        for em in extra_mats:
+            me.materials.append(em)
     return saved
 
 
-def _restore_materials(objs: Sequence[bpy.types.Object], saved: Dict[str, List[Optional[bpy.types.Material]]]) -> None:
+def _restore_materials(
+    objs: Sequence[bpy.types.Object],
+    saved: Dict[str, Any],
+) -> None:
+    """Restore original material slots and exact per-polygon `material_index` arrays."""
+    seen_meshes = set()
     for ob in objs:
-        if ob.name in saved:
-            ob.data.materials.clear()
-            for m in saved[ob.name]:
-                ob.data.materials.append(m)
+        if ob.type != "MESH" or ob.data is None or ob.name not in saved:
+            continue
+        me = ob.data
+        if me.name in seen_meshes:
+            continue
+        seen_meshes.add(me.name)
+
+        entry = saved[ob.name]
+        if isinstance(entry, tuple) and len(entry) == 2:
+            orig_mats, poly_idx = entry
+        else:
+            # Backward-compatible with legacy callers passing a plain List[Material]
+            orig_mats, poly_idx = list(entry), None
+
+        # Trim any extra slots appended during override (e.g. wireframe line material)
+        while len(me.materials) > len(orig_mats):
+            me.materials.pop()
+        for slot_i, m in enumerate(orig_mats):
+            if slot_i < len(me.materials):
+                me.materials[slot_i] = m
+            else:
+                me.materials.append(m)
+
+        if poly_idx is not None and len(poly_idx) == len(me.polygons) and len(poly_idx) > 0:
+            me.polygons.foreach_set("material_index", poly_idx)
+        me.update()
 
 
 def render_beauty_studio(
@@ -599,19 +656,16 @@ def render_wireframe_on_shaded(
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
 
-    saved: Dict[str, List[Optional[bpy.types.Material]]] = {}
+    saved = _override_materials(objs, base_m, extra_mats=(line_m,))
     added_mods: List[Tuple[bpy.types.Object, str]] = []
     for ob in objs:
-        if ob.type != "MESH":
+        if ob.type != "MESH" or ob.data is None:
             continue
-        saved[ob.name] = list(ob.data.materials)
-        ob.data.materials.clear()
-        ob.data.materials.append(base_m)
-        ob.data.materials.append(line_m)
+        line_slot = max(1, len(ob.data.materials) - 1)
         mod = ob.modifiers.new(name="_RA2_TMP_WIRE", type="WIREFRAME")
         mod.thickness = wire_thickness
         mod.use_replace = False
-        mod.material_offset = 1
+        mod.material_offset = line_slot
         added_mods.append((ob, mod.name))
 
     try:
