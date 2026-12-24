@@ -82,6 +82,8 @@ def measure(crop, th0, th1):
     n = obj.sum()
     r = {}
     r['object_px'] = int(n)
+    r['p50_L'] = float(np.percentile(L[body], 50)) if body.any() else 0.0
+    r['p50_L_all'] = float(np.percentile(L[obj], 50)) if obj.any() else 0.0
     r['p90_L'] = float(np.percentile(L[body], 90))
     r['p90_luma_minus_ground'] = float(np.percentile(luma[body], 90) - gl)
     r['pct_brighter_ground+15'] = 100 * float((luma[body] > gl + 15).mean())
@@ -130,6 +132,18 @@ def main():
     ]
     for name, ok in checks:
         print(('PASS ' if ok else 'FAIL ') + name)
+    dp50 = R['p50_L'] - S['p50_L']
+    dp50_all = R['p50_L_all'] - S['p50_L_all']
+    if dp50 > 0.15 or dp50_all > 0.15:
+        print(
+            f"WARN p50_L over-brightened vs stock (body {R['p50_L']:.2f} vs {S['p50_L']:.2f}, delta {dp50:+.2f}; "
+            f"all {R['p50_L_all']:.2f} vs {S['p50_L_all']:.2f}, delta {dp50_all:+.2f} > +0.15)"
+        )
+    else:
+        print(
+            f"INFO p50_L vs stock OK (body {R['p50_L']:.2f} vs {S['p50_L']:.2f}, delta {dp50:+.2f}; "
+            f"all {R['p50_L_all']:.2f} vs {S['p50_L_all']:.2f}, delta {dp50_all:+.2f})"
+        )
     if len(sys.argv) > 6:
         rows = []
         for bx in (sb, rb):

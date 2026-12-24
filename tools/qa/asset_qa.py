@@ -24,9 +24,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,6 +40,13 @@ from PIL import Image
 from pygltflib import GLTF2
 
 DEFAULT_MANIFEST_PATH = Path(__file__).resolve().parents[2] / "production" / "manifest.csv"
+DEFAULT_CATALOG_PATH = Path(os.environ.get("RA2R_DATA", r"D:\RA2-Graphics")) / "ra2_extracted" / "ra2_catalog.json"
+
+BUILDING_CLASSES = {"building", "defense", "tech", "superweapon", "landmark", "civ_building", "hero_building"}
+DAMAGE_STATE_CLASSES = BUILDING_CLASSES | {
+    "vehicle_light", "vehicle_mbt", "vehicle_heavy", "naval", "capital_naval",
+    "aircraft", "capital_air", "hero_vehicle", "vehicle",
+}
 
 # Binding LOD0 triangle & texture budgets per bible/ASSET_CONTRACT.md §7 & production/manifest.csv
 DEFAULT_CLASS_BUDGETS: Dict[str, Dict[str, Any]] = {
@@ -440,6 +449,249 @@ def inspect_sibling_lods(glb_path: Path, lod0_tris: int) -> Tuple[Dict[str, Any]
     return lods_report, warnings
 
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_envelope_foundation(
+    mrow: Dict[str, str],
+    asset_class: str,
+    bbox_meters: Sequence[float],
+    catalog_path: Optional[Path],
+) -> Tuple[Dict[str, Any], List[str], List[str]]:
+    """Compare GLB horizontal footprint (X, Z in glTF Y-up) against rules.ini/art.ini Foundation (1 cell = 5.0m)."""
+    errors: List[str] = []
+    warnings: List[str] = []
+    if asset_class not in BUILDING_CLASSES or not mrow:
+        return {"checked": False}, errors, warnings
+
+    ra2_id = (mrow.get("ra2_internal_id") or "").strip().upper()
+    if not ra2_id or not catalog_path or not catalog_path.is_file():
+        return {"checked": False, "ra2_internal_id": ra2_id}, errors, warnings
+
+    try:
+        cat = json.loads(catalog_path.read_text(encoding="utf-8"))
+        entry = cat.get("entries", {}).get(ra2_id)
+    except Exception:
+        entry = None
+    if not entry:
+        return {"checked": False, "ra2_internal_id": ra2_id}, errors, warnings
+
+    fnd_str = (entry.get("foundation") or "").strip()
+    m = re.match(r"^(\d+)\s*[xX]\s*(\d+)$", fnd_str)
+    if not m:
+        return {"checked": False, "ra2_internal_id": ra2_id, "foundation": fnd_str}, errors, warnings
+
+    cells_w, cells_h = int(m.group(1)), int(m.group(2))
+    exp_a, exp_b = cells_w * 5.0, cells_h * 5.0
+    # glTF is Y-up: X = bbox[0], Y(height) = bbox[1], Z = bbox[2]
+    act_x, act_y, act_z = float(bbox_meters[0]), float(bbox_meters[1]), float(bbox_meters[2])
+
+    # Match orientation minimizing max relative error across (X, Z) vs (exp_a, exp_b) or (exp_b, exp_a)
+    err_direct = max(abs(act_x - exp_a) / exp_a, abs(act_z - exp_b) / exp_b)
+    err_swap = max(abs(act_x - exp_b) / exp_b, abs(act_z - exp_a) / exp_a)
+    if err_swap < err_direct:
+        exp_x, exp_z = exp_b, exp_a
+    else:
+        exp_x, exp_z = exp_a, exp_b
+
+    pct_x = (act_x - exp_x) / exp_x * 100.0
+    pct_z = (act_z - exp_z) / exp_z * 100.0
+    max_abs_pct = max(abs(pct_x), abs(pct_z))
+
+    info: Dict[str, Any] = {
+        "checked": True,
+        "ra2_internal_id": ra2_id,
+        "foundation_cells": f"{cells_w}x{cells_h}",
+        "expected_xz_m": [round(exp_x, 3), round(exp_z, 3)],
+        "actual_xz_m": [round(act_x, 3), round(act_z, 3)],
+        "actual_height_y_m": round(act_y, 3),
+        "delta_pct_xz": [round(pct_x, 2), round(pct_z, 2)],
+        "max_abs_delta_pct": round(max_abs_pct, 2),
+        "status": "OK",
+    }
+    if max_abs_pct > 8.0:
+        info["status"] = "FAIL"
+        errors.append(
+            f"Building footprint {act_x:.2f}x{act_z:.2f}m deviates {max_abs_pct:.1f}% (> 8%) "
+            f"from RA2 {ra2_id} Foundation={cells_w}x{cells_h} ({exp_x:.1f}x{exp_z:.1f}m)"
+        )
+    elif max_abs_pct > 5.0:
+        info["status"] = "WARN"
+        warnings.append(
+            f"Building footprint {act_x:.2f}x{act_z:.2f}m deviates {max_abs_pct:.1f}% (> 5%) "
+            f"from RA2 {ra2_id} Foundation={cells_w}x{cells_h} ({exp_x:.1f}x{exp_z:.1f}m)"
+        )
+    return info, errors, warnings
+
+
+def _inspect_aux_glb_raw_boxes(glb_path: Path) -> Tuple[Optional[int], Optional[float]]:
+    """Return (triangle_count, raw_box_face_ratio) for a _D or _HULK GLB."""
+    tris = _count_glb_tris(glb_path)
+    try:
+        loaded = trimesh.load(str(glb_path), force="scene", process=False)
+        if isinstance(loaded, trimesh.Trimesh):
+            meshes = [loaded]
+        elif isinstance(loaded, trimesh.Scene):
+            meshes = [g for g in loaded.geometry.values() if isinstance(g, trimesh.Trimesh)]
+        else:
+            meshes = []
+        tot_faces = 0
+        rb_faces = 0
+        for m in meshes:
+            if len(m.faces) == 0:
+                continue
+            tot_faces += int(len(m.faces))
+            _, _, rbf = _detect_raw_boxes_fast(m)
+            rb_faces += rbf
+        if tris is None:
+            tris = tot_faces
+        ratio = round(rb_faces / tot_faces, 4) if tot_faces > 0 else 0.0
+        return tris, ratio
+    except Exception:
+        return tris, None
+
+
+def inspect_damage_states(
+    glb_path: Path,
+    renders_dir: Optional[Path],
+    asset_class: str,
+    require_damage: bool,
+) -> Tuple[Dict[str, Any], List[str], List[str]]:
+    """Verify _D and _HULK GLBs (presence, tri counts, raw-box ratio) and 4K damage renders."""
+    errors: List[str] = []
+    warnings: List[str] = []
+    export_dir = glb_path.parent
+    all_glbs = sorted(export_dir.glob("*.glb"))
+
+    d_glb: Optional[Path] = None
+    hulk_glb: Optional[Path] = None
+    for p in all_glbs:
+        low = p.stem.lower()
+        if p == glb_path:
+            continue
+        if "hulk" in low and hulk_glb is None:
+            hulk_glb = p
+        elif (low.endswith("_d") or "damaged" in low) and not low.endswith("_d2") and d_glb is None:
+            d_glb = p
+
+    report: Dict[str, Any] = {
+        "required": require_damage,
+        "damaged_glb": {"present": False},
+        "hulk_glb": {"present": False},
+        "renders": {},
+    }
+
+    if d_glb is not None:
+        tris, rb = _inspect_aux_glb_raw_boxes(d_glb)
+        report["damaged_glb"] = {
+            "present": True,
+            "path": str(d_glb),
+            "triangles": tris,
+            "raw_box_face_ratio": rb,
+        }
+        if rb is not None and rb > 0.15:
+            warnings.append(f"Damaged GLB ({d_glb.name}) raw-box face ratio {rb*100:.1f}% > 15%")
+    elif require_damage:
+        errors.append(f"Missing damaged state GLB (*_D.glb / *damaged*.glb) in {export_dir}")
+
+    if hulk_glb is not None:
+        tris, rb = _inspect_aux_glb_raw_boxes(hulk_glb)
+        report["hulk_glb"] = {
+            "present": True,
+            "path": str(hulk_glb),
+            "triangles": tris,
+            "raw_box_face_ratio": rb,
+        }
+        if asset_class in BUILDING_CLASSES and tris is not None and tris < 25000:
+            warnings.append(f"Building _HULK GLB ({hulk_glb.name}) has {tris:,} tris (< 25,000 recommended detail floor)")
+        if rb is not None and rb > 0.15:
+            warnings.append(f"Hulk GLB ({hulk_glb.name}) raw-box face ratio {rb*100:.1f}% > 15%")
+    elif require_damage:
+        errors.append(f"Missing wreck/hulk GLB (*_HULK.glb) in {export_dir}")
+
+    # Inspect damage/hulk renders in review/damaged/ and review/
+    dmg_render_files: List[Path] = []
+    if renders_dir and renders_dir.is_dir():
+        dmg_sub = renders_dir / "damaged"
+        if dmg_sub.is_dir():
+            dmg_render_files.extend(sorted(dmg_sub.glob("*.png")))
+        for p in sorted(renders_dir.glob("*.png")):
+            low = p.stem.lower()
+            if ("damaged" in low or "hulk" in low or low.endswith("_d") or "_d_" in low) and p not in dmg_render_files:
+                dmg_render_files.append(p)
+
+    has_dmg_img = False
+    has_hulk_img = False
+    for p in dmg_render_files:
+        with Image.open(p) as im:
+            w, h = im.size
+        rel_key = str(p.relative_to(renders_dir)) if renders_dir else p.name
+        is_4k = (w >= 3840 and h >= 2160)
+        report["renders"][rel_key] = {"resolution": [w, h], "is_4k": is_4k}
+        low = p.stem.lower()
+        if "damaged" in low or low.endswith("_d") or "_d_" in low:
+            has_dmg_img = True
+        if "hulk" in low:
+            has_hulk_img = True
+        if not is_4k:
+            errors.append(f"Damage/hulk render '{rel_key}' resolution {w}x{h} < required native 4K (3840x2160)")
+
+    if require_damage and renders_dir and renders_dir.is_dir():
+        if not has_dmg_img:
+            errors.append(f"Missing 4K damaged state render in {renders_dir} or {renders_dir / 'damaged'}")
+        if not has_hulk_img:
+            errors.append(f"Missing 4K hulk state render in {renders_dir} or {renders_dir / 'damaged'}")
+
+    return report, errors, warnings
+
+
+def inspect_gate_artifacts(renders_dir: Optional[Path]) -> Tuple[Dict[str, Any], List[str], List[str]]:
+    """Verify gamecam_vs_original.png & first_glance_strip.png presence and anti-duplicate SHA-256."""
+    errors: List[str] = []
+    warnings: List[str] = []
+    if not renders_dir or not renders_dir.is_dir():
+        return {"checked": False}, errors, warnings
+
+    gc_p = renders_dir / "gamecam_vs_original.png"
+    fg_p = renders_dir / "first_glance_strip.png"
+    cmp_p = renders_dir / "05_compare_2000_vs_2026_4k.png"
+
+    def _file_info(p: Path) -> Dict[str, Any]:
+        if not p.is_file():
+            return {"present": False}
+        with Image.open(p) as im:
+            w, h = im.size
+        return {"present": True, "resolution": [w, h], "sha256": _sha256_file(p)}
+
+    gc_info = _file_info(gc_p)
+    fg_info = _file_info(fg_p)
+    cmp_info = _file_info(cmp_p)
+
+    duplicate = False
+    if not gc_info["present"]:
+        warnings.append(f"Missing parity gate render: {gc_p.name} in {renders_dir}")
+    if not fg_info["present"]:
+        warnings.append(f"Missing first-glance strip: {fg_p.name} in {renders_dir}")
+
+    if gc_info["present"] and cmp_info["present"] and gc_info["sha256"] == cmp_info["sha256"]:
+        duplicate = True
+        errors.append(
+            "Duplicate gate artifact: gamecam_vs_original.png has identical SHA-256 to 05_compare_2000_vs_2026_4k.png"
+        )
+
+    return {
+        "checked": True,
+        "gamecam_vs_original": gc_info,
+        "first_glance_strip": fg_info,
+        "duplicate_compare_sha256": duplicate,
+    }, errors, warnings
+
+
 CANONICAL_REVIEW_STILLS = (
     "02_wireframe_4k.png",
     "03_clay_4k.png",
@@ -482,6 +734,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--asset-class", default="vehicle_mbt", choices=sorted(DEFAULT_CLASS_BUDGETS.keys()))
     parser.add_argument("--hero", action="store_true", help="Enforce 4096 hero texture resolution")
     parser.add_argument("--manifest", default="", help="Optional manifest.csv (auto-discovers production/manifest.csv)")
+    parser.add_argument("--catalog", default="", help="Optional ra2_catalog.json (auto-discovers D:\\RA2-Graphics\\ra2_extracted\\ra2_catalog.json)")
+    parser.add_argument("--skip-envelope", action="store_true", help="Skip RA2 foundation footprint check")
+    parser.add_argument("--skip-damage", action="store_true", help="Skip _D/_HULK damage state validation")
     parser.add_argument("--min-tris", type=int, default=None)
     parser.add_argument("--max-tris", type=int, default=None)
     parser.add_argument("--max-non-manifold", type=int, default=0)
@@ -613,6 +868,39 @@ def main(argv: Optional[List[str]] = None) -> int:
     errors.extend(ren_errs)
     warnings.extend(ren_warns)
 
+    # 6. Envelope vs rules.ini/art.ini foundation check (buildings)
+    catalog_path = Path(args.catalog) if args.catalog else (DEFAULT_CATALOG_PATH if DEFAULT_CATALOG_PATH.is_file() else None)
+    if args.skip_envelope or "bbox_meters" not in geom:
+        envelope_report = {"checked": False}
+    else:
+        envelope_report, env_errs, env_warns = inspect_envelope_foundation(
+            mrow=mrow,
+            asset_class=asset_class,
+            bbox_meters=geom["bbox_meters"],
+            catalog_path=catalog_path,
+        )
+        errors.extend(env_errs)
+        warnings.extend(env_warns)
+
+    # 7. Damage states (_D and _HULK GLBs + 4K damage renders)
+    require_damage = (not args.skip_damage) and bool(mrow) and (asset_class in DAMAGE_STATE_CLASSES)
+    if args.skip_damage:
+        damage_report = {"required": False, "skipped": True}
+    else:
+        damage_report, dmg_errs, dmg_warns = inspect_damage_states(
+            glb_path=glb_path,
+            renders_dir=renders_dir,
+            asset_class=asset_class,
+            require_damage=require_damage,
+        )
+        errors.extend(dmg_errs)
+        warnings.extend(dmg_warns)
+
+    # 8. Gate artifact presence & anti-duplicate SHA-256 check
+    gate_report, gate_errs, gate_warns = inspect_gate_artifacts(renders_dir)
+    errors.extend(gate_errs)
+    warnings.extend(gate_warns)
+
     hcm_info = tex_report.get("hcm", {})
     team_mask_summary = {
         "coverage_pct": hcm_info.get("coverage_pct", 0.0),
@@ -622,7 +910,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     passed = len(errors) == 0
     report = {
-        "schema_version": 2,
+        "schema_version": 3,
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "element": args.element or glb_path.stem,
         "asset_class": asset_class,
@@ -636,7 +924,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             "max_raw_box_ratio": args.max_raw_box_ratio,
         },
         "geometry": geom,
+        "envelope": envelope_report,
         "lods": lods_report,
+        "damage_states": damage_report,
+        "gate_artifacts": gate_report,
         "team_mask": team_mask_summary,
         "sockets": {
             "required": required_nodes,
