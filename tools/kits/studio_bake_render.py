@@ -258,7 +258,8 @@ def bake_pbr_textures(
     bpy.context.view_layer.objects.active = mesh_objs[0]
 
     def _run_bake(bake_type: str, cs: str, smp: int, **kw: Any) -> np.ndarray:
-        img = bpy.data.images.new(f"_bk_{bake_type}", size, size, alpha=False, float_buffer=False)
+        use_float = bake_type in ("NORMAL", "AO")
+        img = bpy.data.images.new(f"_bk_{bake_type}", size, size, alpha=False, float_buffer=use_float)
         img.colorspace_settings.name = cs
         _set_bake_target_all(img, mesh_objs)
         scene.cycles.samples = int(smp)
