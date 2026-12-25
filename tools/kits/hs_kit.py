@@ -372,6 +372,7 @@ class Geo:
         nv = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
         bmesh.ops.translate(bm, vec=vec, verts=nv)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        _bevel_sharp(bm, bevel, segments=seg)
         _assign_mat(bm, mat)
         if cap_mat is not None:
             ax = {"x": 0, "y": 1, "z": 2}[axis]
@@ -379,7 +380,6 @@ class Geo:
             for fc in bm.faces:
                 if abs(fc.normal[ax]) > 0.9:
                     fc.material_index = cmi
-        _bevel_sharp(bm, bevel, segments=seg)
         self.add_bm(bm, M)
 
     def loft(
@@ -407,8 +407,8 @@ class Geo:
             bm.faces.new(rings[-1])
         bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-        _assign_mat(bm, mat)
         _bevel_sharp(bm, bevel, segments=seg, min_angle_deg=min_angle_deg)
+        _assign_mat(bm, mat)
         self.add_bm(bm, M)
 
     def cyl(
@@ -438,9 +438,9 @@ class Geo:
             radius2=r if r1 is None else r1,
             depth=d.length,
         )
-        _assign_mat(bm, mat)
         if bevel > 0.0:
             _bevel_sharp(bm, bevel, segments=seg, min_angle_deg=45.0)
+        _assign_mat(bm, mat)
         m = T((v0 + v1) * 0.5) @ align_z(d)
         if M is not None:
             m = M @ m
