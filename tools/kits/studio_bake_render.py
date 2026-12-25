@@ -773,9 +773,19 @@ def render_turntable(
 
 def _draw_label(draw: Any, xy: Tuple[int, int], text: str, pad: int = 12) -> None:
     from PIL import ImageFont
-    try:
-        font = ImageFont.truetype("arialbd.ttf", 36)
-    except Exception:
+    font = None
+    for cand in (
+        r"D:\RA2-Graphics\cache\fetchcontent\imgui-src\misc\fonts\Roboto-Medium.ttf",
+        r"D:\RA2-Graphics\cache\fetchcontent\imgui-src\misc\fonts\Karla-Regular.ttf",
+        r"D:\RA2-Graphics\cache\fetchcontent\imgui-src\misc\fonts\DroidSans.ttf",
+    ):
+        if Path(cand).exists():
+            try:
+                font = ImageFont.truetype(cand, 36)
+                break
+            except Exception:
+                pass
+    if font is None:
         font = ImageFont.load_default()
     bbox = draw.textbbox((0, 0), text, font=font)
     tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
