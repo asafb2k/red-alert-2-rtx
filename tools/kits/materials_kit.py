@@ -41,52 +41,52 @@ FACTION_PREVIEW_RGB: Dict[str, Tuple[float, float, float]] = {
 PRESETS: Dict[str, Dict[str, Any]] = {
     # --- Soviet Armor & Industrial ---
     "soviet_steel": dict(
-        Base=(0.115, 0.138, 0.088), Rough=0.46, Metal=0.18,
-        Under=(0.11, 0.038, 0.024), UnderRough=0.62, UnderMetal=0.05,
+        Base=(0.115, 0.138, 0.088), Rough=0.46, Metal=0.0,
+        Under=(0.11, 0.038, 0.024), UnderRough=0.62, UnderMetal=0.0,
         Bare=(0.52, 0.50, 0.48), Chip=1.15, Dust=0.62, Mud=0.85, Grime=1.05, Soot=0.40,
         MicroBump=0.16, MicroScale=34.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.0, Trans=0.0,
     ),
     "soviet_era": dict(
-        Base=(0.088, 0.106, 0.070), Rough=0.52, Metal=0.12,
-        Under=(0.10, 0.035, 0.022), UnderRough=0.64, UnderMetal=0.05,
+        Base=(0.088, 0.106, 0.070), Rough=0.52, Metal=0.0,
+        Under=(0.10, 0.035, 0.022), UnderRough=0.64, UnderMetal=0.0,
         Bare=(0.50, 0.48, 0.46), Chip=1.35, Dust=0.68, Mud=0.65, Grime=1.10, Soot=0.35,
         MicroBump=0.22, MicroScale=28.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.0, Trans=0.0,
     ),
     "team_paint": dict(
-        Base=(TEAM_BASE_ALBEDO,) * 3, Rough=0.40, Metal=0.10,
-        Under=(0.11, 0.038, 0.024), UnderRough=0.60, UnderMetal=0.05,
+        Base=(TEAM_BASE_ALBEDO,) * 3, Rough=0.42, Metal=0.0,
+        Under=(0.11, 0.038, 0.024), UnderRough=0.60, UnderMetal=0.0,
         Bare=(0.54, 0.52, 0.50), Chip=0.65, Dust=0.38, Mud=0.45, Grime=0.65, Soot=0.25,
-        MicroBump=0.12, MicroScale=32.0, Team=1.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.08, Trans=0.0,
+        MicroBump=0.12, MicroScale=32.0, Team=1.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.0, Trans=0.0,
     ),
     # --- Allied High-Tech Armor ---
     "allied_steel": dict(
-        Base=(0.24, 0.27, 0.30), Rough=0.34, Metal=0.62,
-        Under=(0.14, 0.15, 0.17), UnderRough=0.48, UnderMetal=0.40,
+        Base=(0.36, 0.39, 0.43), Rough=0.36, Metal=1.0,
+        Under=(0.24, 0.25, 0.28), UnderRough=0.48, UnderMetal=1.0,
         Bare=(0.64, 0.65, 0.67), Chip=0.75, Dust=0.42, Mud=0.55, Grime=0.72, Soot=0.20,
-        MicroBump=0.11, MicroScale=48.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.12, Trans=0.0,
+        MicroBump=0.11, MicroScale=48.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.0, Trans=0.0,
     ),
     "allied_cobalt": dict(
-        Base=(0.048, 0.135, 0.34), Rough=0.32, Metal=0.48,
-        Under=(0.28, 0.30, 0.34), UnderRough=0.42, UnderMetal=0.80,
+        Base=(0.048, 0.135, 0.34), Rough=0.40, Metal=0.0,
+        Under=(0.28, 0.30, 0.34), UnderRough=0.42, UnderMetal=1.0,
         Bare=(0.66, 0.68, 0.70), Chip=0.70, Dust=0.35, Mud=0.40, Grime=0.60, Soot=0.15,
-        MicroBump=0.09, MicroScale=52.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.18, Trans=0.0,
+        MicroBump=0.09, MicroScale=52.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.0, Trans=0.0,
     ),
     # --- Shared Metals, Rubber, Optics ---
     "gunmetal": dict(
-        Base=(0.042, 0.045, 0.050), Rough=0.36, Metal=0.82,
-        Under=(0.38, 0.37, 0.35), UnderRough=0.28, UnderMetal=0.95,
+        Base=(0.12, 0.13, 0.145), Rough=0.38, Metal=1.0,
+        Under=(0.38, 0.37, 0.35), UnderRough=0.30, UnderMetal=1.0,
         Bare=(0.56, 0.55, 0.53), Chip=0.85, Dust=0.45, Mud=0.55, Grime=0.80, Soot=0.60,
         MicroBump=0.14, MicroScale=44.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.0, Trans=0.0,
     ),
     "bare_steel": dict(
-        Base=(0.38, 0.37, 0.35), Rough=0.32, Metal=0.92,
-        Under=(0.18, 0.09, 0.04), UnderRough=0.78, UnderMetal=0.35,
+        Base=(0.38, 0.37, 0.35), Rough=0.34, Metal=1.0,
+        Under=(0.18, 0.09, 0.04), UnderRough=0.78, UnderMetal=0.0,
         Bare=(0.68, 0.67, 0.65), Chip=0.60, Dust=0.40, Mud=0.60, Grime=0.75, Soot=0.30,
         MicroBump=0.15, MicroScale=50.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.0, Trans=0.0,
     ),
     "weld_steel": dict(
-        Base=(0.18, 0.16, 0.14), Rough=0.48, Metal=0.78,
-        Under=(0.14, 0.06, 0.03), UnderRough=0.72, UnderMetal=0.40,
+        Base=(0.24, 0.22, 0.20), Rough=0.48, Metal=1.0,
+        Under=(0.14, 0.06, 0.03), UnderRough=0.72, UnderMetal=0.0,
         Bare=(0.48, 0.46, 0.44), Chip=0.90, Dust=0.45, Mud=0.40, Grime=0.95, Soot=0.50,
         MicroBump=0.32, MicroScale=60.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.0, Trans=0.0,
     ),
@@ -97,8 +97,8 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         MicroBump=0.20, MicroScale=42.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.0, Trans=0.0,
     ),
     "optic_glass": dict(
-        Base=(0.015, 0.068, 0.072), Rough=0.08, Metal=0.05,
-        Under=(0.015, 0.068, 0.072), UnderRough=0.12, UnderMetal=0.05,
+        Base=(0.015, 0.068, 0.072), Rough=0.08, Metal=0.0,
+        Under=(0.015, 0.068, 0.072), UnderRough=0.12, UnderMetal=0.0,
         Bare=(0.04, 0.12, 0.13), Chip=0.0, Dust=0.18, Mud=0.0, Grime=0.15, Soot=0.0,
         MicroBump=0.01, MicroScale=20.0, Team=0.0, Emit=(0.02, 0.16, 0.18), EmitStr=0.25, Coat=0.85, Trans=0.15,
     ),
@@ -110,8 +110,8 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         MicroBump=0.34, MicroScale=22.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.0, Trans=0.0,
     ),
     "aged_copper": dict(
-        Base=(0.56, 0.24, 0.11), Rough=0.34, Metal=0.94,
-        Under=(0.14, 0.34, 0.26), UnderRough=0.76, UnderMetal=0.15,  # verdigris patina in crevices
+        Base=(0.56, 0.24, 0.11), Rough=0.34, Metal=1.0,
+        Under=(0.14, 0.34, 0.26), UnderRough=0.76, UnderMetal=0.0,  # verdigris patina in crevices
         Bare=(0.76, 0.40, 0.22), Chip=0.80, Dust=0.30, Mud=0.20, Grime=0.95, Soot=0.25,
         MicroBump=0.16, MicroScale=38.0, Team=0.0, Emit=(0.0, 0.0, 0.0), EmitStr=0.0, Coat=0.0, Trans=0.0,
     ),
@@ -344,32 +344,35 @@ def build_smart_pbr_group(force_rebuild: bool = False) -> bpy.types.ShaderNodeTr
     # Layer A: Primer chipping
     col = b.mixc(chip_primer, col, gi.outputs["Under"])
     rgh = b.mixf(chip_primer, rgh, gi.outputs["UnderRough"])
-    met = b.mixf(chip_primer, met, gi.outputs["UnderMetal"])
+    met = b.mixf(b.smooth(chip_primer, 0.42, 0.58), met, gi.outputs["UnderMetal"])
 
     # Layer B: Bare satin-steel on tightest worn edges (roughness >= 0.28 per ASSET_CONTRACT.md §14)
     col = b.mixc(chip_bare, col, gi.outputs["Bare"])
     rgh = b.mixf(chip_bare, rgh, 0.28)
-    met = b.mixf(chip_bare, met, 0.94)
+    met = b.mixf(b.smooth(chip_bare, 0.42, 0.58), met, 1.0)
 
-    # Layer C: Crevice dark grime & exhaust soot
+    # Layer C: Crevice dark grime & exhaust soot (dielectric; only flips met where opaque)
     grime_col = (0.032, 0.028, 0.024, 1.0)
     soot_mask = b.mul(crevice, b.mul(gi.outputs["Soot"], b.smooth(n_macro, 0.45, 0.82)), clamp=True)
     dark_mask = b.add(grime_mask, soot_mask, clamp=True)
     col = b.mixc(b.mul(dark_mask, 0.72, clamp=True), col, grime_col)
     rgh = b.mixf(dark_mask, rgh, 0.88)
-    met = b.mixf(dark_mask, met, 0.08)
+    met = b.mixf(b.smooth(dark_mask, 0.48, 0.64), met, 0.0)
 
-    # Layer D: Horizontal settled dust
+    # Layer D: Horizontal settled dust (dielectric)
     dust_col = (0.34, 0.28, 0.20, 1.0)
     col = b.mixc(b.mul(dust_mask, 0.58, clamp=True), col, dust_col)
     rgh = b.mixf(dust_mask, rgh, 0.94)
-    met = b.mixf(dust_mask, met, 0.0)
+    met = b.mixf(b.smooth(dust_mask, 0.48, 0.64), met, 0.0)
 
-    # Layer E: Lower hull dried mud
+    # Layer E: Lower hull dried mud (dielectric)
     mud_col = (0.14, 0.095, 0.058, 1.0)
     col = b.mixc(b.mul(mud_mask, 0.78, clamp=True), col, mud_col)
     rgh = b.mixf(mud_mask, rgh, 0.96)
-    met = b.mixf(mud_mask, met, 0.0)
+    met = b.mixf(b.smooth(mud_mask, 0.48, 0.64), met, 0.0)
+
+    # Enforce physically-based binary metallicity (< 5% in 0.10-0.90 per ASSET_CONTRACT.md §14)
+    met = b.smooth(met, 0.44, 0.56)
 
     # Micro-normal bump (cast pitting / brushed grain / mud crust + chip step height!)
     bump_h = b.add(b.mul(n_fine, 0.65), b.mul(mud_mask, 0.45))
