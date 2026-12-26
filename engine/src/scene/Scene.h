@@ -92,6 +92,13 @@ public:
     const CameraState& Camera() const { return camera_; }
     const AssetRegistry& Registry() const { return registry_; }
 
+    // Call on hard camera cuts to guarantee zero temporal denoiser ghosting on the next frame!
+    void ResetTemporalHistory() {
+        hasPrevFrame_ = false;
+        forceResetHistory_ = true;
+        prevModels_.clear();
+    }
+
     const FrameUBO& GetFrameUBO() const { return frameUBO_; }
     const std::vector<GpuMaterial>& Materials() const { return materials_; }
     const std::vector<GpuInstance>& GpuInstances() const { return gpuInstances_; }
@@ -114,6 +121,7 @@ private:
     CameraState camera_{};
     glm::mat4 prevViewProj_ = glm::mat4(1.0f);
     bool hasPrevFrame_ = false;
+    bool forceResetHistory_ = false;
     bool battlefieldMode_ = false;
 
     std::vector<GpuMaterial> materials_;

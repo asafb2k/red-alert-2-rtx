@@ -42,6 +42,8 @@ struct HudInputState {
     Faction requestSkirmishFaction = Faction::Allies;
     bool requestDemoStorm = false;
     bool requestDemoNuke = false;
+    bool requestDemoChrono = false;
+    bool requestDemoIron = false;
     bool requestQuit = false;
     bool requestScreenshot = false;
     bool attackMoveMode = false;

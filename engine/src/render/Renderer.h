@@ -32,6 +32,10 @@ public:
     // Save current rendered LDR frame (RGBA8) directly to PNG on disk
     bool SaveScreenshotPNG(const std::string& outPath);
 
+    // Fast raw RGBA8 GPU->CPU readback (width*height*4 bytes) for real-time FFmpeg rawvideo piping!
+    const void* ReadbackMappedRGBA();
+    bool ReadbackRGBA(void* dstRgba);
+
     uint32_t Width() const { return width_; }
     uint32_t Height() const { return height_; }
 

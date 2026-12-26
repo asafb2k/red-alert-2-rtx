@@ -63,13 +63,16 @@ bool IsSingleAssetDirectory(const std::filesystem::path& dir) {
 std::string FindCompanionTexture(const std::filesystem::path& dir, const std::string& stemPrefix, const std::string& suffix) {
     static const char* kExts[] = {".ktx2", ".dds", ".png", ".jpg", ".tga"};
     std::string baseStem = StripAssetVariantSuffix(stemPrefix);
-    std::vector<std::filesystem::path> searchDirs = {dir};
+    // Prefer 2k/ companion PNGs when present (4x faster CPU decode while keeping full 1024px+ GPU sharpness),
+    // and check variants_tex/ for dedicated _D / _HULK PBR atlases!
+    std::vector<std::filesystem::path> searchDirs;
     if (std::filesystem::exists(dir / "variants_tex") && std::filesystem::is_directory(dir / "variants_tex")) {
         searchDirs.push_back(dir / "variants_tex");
     }
     if (std::filesystem::exists(dir / "2k") && std::filesystem::is_directory(dir / "2k")) {
         searchDirs.push_back(dir / "2k");
     }
+    searchDirs.push_back(dir);
 
     // 1. Exact variant stem FIRST (e.g. all_gi_D_alb.png, sov_conyard_HULK_alb.png in dir or variants_tex/)
     if (ToLowerAscii(stemPrefix) != ToLowerAscii(baseStem)) {
@@ -230,9 +233,26 @@ bool AssetLoader::LoadGLTF(const std::string& path,
     uint32_t compEmsId = compEms.empty() ? TextureManager::TEX_BLACK  : texMgr.LoadTexture(compEms, true);
     uint32_t compHcmId = compHcm.empty() ? TextureManager::TEX_BLACK  : texMgr.LoadTexture(compHcm, false);
 
-    // Only upload embedded GLTF images when companion PBR maps are missing (avoids 4x duplicate VRAM!)
+    // Detect multi-4K texture-set GLBs (e.g. sov_refinery, all_chrono_miner, sov_tesla_tank, sov_barracks, sov_v3)
+    int distinctBaseTexSources = 0;
+    {
+        std::vector<int> seenSrc;
+        for (const auto& gm : gltf.materials) {
+            int ti = gm.pbrMetallicRoughness.baseColorTexture.index;
+            if (ti >= 0 && ti < static_cast<int>(gltf.textures.size())) {
+                int src = gltf.textures[ti].source;
+                if (src >= 0 && std::find(seenSrc.begin(), seenSrc.end(), src) == seenSrc.end()) {
+                    seenSrc.push_back(src);
+                }
+            }
+        }
+        distinctBaseTexSources = static_cast<int>(seenSrc.size());
+    }
+    bool isMultiSetGlb = (distinctBaseTexSources > 1);
+
+    // Upload embedded GLTF images whenever this is a multi-set GLB OR companion PBR maps are missing
     std::vector<uint32_t> embeddedTexIds(gltf.images.size(), TextureManager::TEX_WHITE);
-    bool useCompanionsOnly = !compAlb.empty() && !compNrm.empty() && !compOrm.empty();
+    bool useCompanionsOnly = !isMultiSetGlb && !compAlb.empty() && !compNrm.empty() && !compOrm.empty();
     if (!useCompanionsOnly) {
         for (size_t i = 0; i < gltf.images.size(); ++i) {
             const auto& img = gltf.images[i];
@@ -249,11 +269,11 @@ bool AssetLoader::LoadGLTF(const std::string& path,
                     }
                     ptr = rgba.data();
                 }
-                std::string nm = img.name;
-                std::transform(nm.begin(), nm.end(), nm.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                std::string nm = ToLowerAscii(img.name);
                 bool isSrgb = (nm.find("nrm") == std::string::npos && nm.find("normal") == std::string::npos &&
                                nm.find("orm") == std::string::npos && nm.find("rough") == std::string::npos &&
-                               nm.find("metal") == std::string::npos && nm.find("hcm") == std::string::npos);
+                               nm.find("metal") == std::string::npos && nm.find("hcm") == std::string::npos &&
+                               nm.find("hgt") == std::string::npos);
                 embeddedTexIds[i] = texMgr.CreateTextureRGBA8(stem + "_img" + std::to_string(i),
                                                               static_cast<uint32_t>(img.width),
                                                               static_cast<uint32_t>(img.height),
@@ -262,7 +282,7 @@ bool AssetLoader::LoadGLTF(const std::string& path,
         }
     }
 
-    // Build GPU materials
+    // Build GPU materials (preserving GLASS BLEND RT reflections and multi-4K PBR texture sets!)
     std::vector<uint32_t> matMap(std::max<size_t>(1, gltf.materials.size()), 0);
     if (gltf.materials.empty()) {
         GpuMaterial m{};
@@ -287,7 +307,7 @@ bool AssetLoader::LoadGLTF(const std::string& path,
             m.pbrParams.x = static_cast<float>(pbr.roughnessFactor);
             m.pbrParams.y = static_cast<float>(pbr.metallicFactor);
             m.pbrParams.z = 1.0f;
-            m.pbrParams.w = 0.25f; // subtle armor clearcoat sheen
+            m.pbrParams.w = 0.25f;
 
             if (gm.emissiveFactor.size() == 3) {
                 float eMax = std::max({static_cast<float>(gm.emissiveFactor[0]),
@@ -297,39 +317,77 @@ bool AssetLoader::LoadGLTF(const std::string& path,
                                              eMax > 0.01f ? 2.2f : 0.0f);
             }
 
-            uint32_t albId = compAlbId;
-            uint32_t nrmId = compNrmId;
-            uint32_t ormId = compOrmId;
-            uint32_t emsId = compEmsId;
-            uint32_t hcmId = compHcmId;
+            std::string matNameLow = ToLowerAscii(gm.name);
+            bool isGlass = (gm.alphaMode == "BLEND") || (matNameLow.find("glass") != std::string::npos && pbr.baseColorTexture.index < 0);
+            bool hasOwnAnyTex = (pbr.baseColorTexture.index >= 0 || gm.normalTexture.index >= 0 ||
+                                 pbr.metallicRoughnessTexture.index >= 0 || gm.emissiveTexture.index >= 0);
+
+            uint32_t albId = TextureManager::TEX_WHITE;
+            uint32_t nrmId = TextureManager::TEX_NORMAL;
+            uint32_t ormId = TextureManager::TEX_ORM;
+            uint32_t emsId = TextureManager::TEX_BLACK;
+            uint32_t hcmId = TextureManager::TEX_BLACK;
             uint32_t flags = 0;
 
-            auto getTex = [&](int texIdx, uint32_t fallback, uint32_t flagBit) -> uint32_t {
-                if (!useCompanionsOnly && texIdx >= 0 && texIdx < static_cast<int>(gltf.textures.size())) {
-                    int src = gltf.textures[texIdx].source;
-                    if (src >= 0 && src < static_cast<int>(embeddedTexIds.size())) {
-                        flags |= flagBit;
-                        return embeddedTexIds[src];
+            if (isGlass) {
+                // Pristine reflective hardware-RT glass: NEVER slap opaque body albedo or HCM onto glass!
+                m.pbrParams.x = std::clamp(m.pbrParams.x, 0.02f, 0.14f);
+                m.pbrParams.y = 0.0f;
+                m.pbrParams.w = 1.0f;
+                flags |= MAT_FLAG_GLASS;
+            } else if (isMultiSetGlb || (!useCompanionsOnly && hasOwnAnyTex)) {
+                auto getEmb = [&](int texIdx, uint32_t fallback, uint32_t flagBit) -> uint32_t {
+                    if (texIdx >= 0 && texIdx < static_cast<int>(gltf.textures.size())) {
+                        int src = gltf.textures[texIdx].source;
+                        if (src >= 0 && src < static_cast<int>(embeddedTexIds.size())) {
+                            flags |= flagBit;
+                            return embeddedTexIds[src];
+                        }
+                    }
+                    return fallback;
+                };
+                albId = getEmb(pbr.baseColorTexture.index, TextureManager::TEX_WHITE,  MAT_FLAG_HAS_ALB);
+                nrmId = getEmb(gm.normalTexture.index,     TextureManager::TEX_NORMAL, MAT_FLAG_HAS_NRM);
+                ormId = getEmb(pbr.metallicRoughnessTexture.index, TextureManager::TEX_ORM, MAT_FLAG_HAS_ORM);
+                emsId = getEmb(gm.emissiveTexture.index,   TextureManager::TEX_BLACK,  MAT_FLAG_HAS_EMS);
+
+                // Match per-material companion _hcm texture (e.g. all_chrono_miner_HULL_CAB_hcm.png or baseStem_hcm.png)
+                if (pbr.baseColorTexture.index >= 0 && pbr.baseColorTexture.index < static_cast<int>(gltf.textures.size())) {
+                    int src = gltf.textures[pbr.baseColorTexture.index].source;
+                    if (src >= 0 && src < static_cast<int>(gltf.images.size())) {
+                        std::string imgName = gltf.images[src].name;
+                        std::string imgLow = ToLowerAscii(imgName);
+                        std::string matPrefix = imgName;
+                        if (imgLow.size() > 4 && imgLow.compare(imgLow.size() - 4, 4, "_alb") == 0) {
+                            matPrefix = imgName.substr(0, imgName.size() - 4);
+                        }
+                        std::string matHcm = FindCompanionTexture(dir, matPrefix, "_hcm");
+                        if (!matHcm.empty()) {
+                            hcmId = texMgr.LoadTexture(matHcm, false);
+                            flags |= MAT_FLAG_HAS_HCM;
+                        } else if (!compHcm.empty() && ToLowerAscii(matPrefix) == ToLowerAscii(StripAssetVariantSuffix(stem))) {
+                            hcmId = compHcmId;
+                            flags |= MAT_FLAG_HAS_HCM;
+                        }
                     }
                 }
-                return fallback;
-            };
-
-            albId = getTex(pbr.baseColorTexture.index, compAlbId, MAT_FLAG_HAS_ALB);
-            nrmId = getTex(gm.normalTexture.index, compNrmId, MAT_FLAG_HAS_NRM);
-            ormId = getTex(pbr.metallicRoughnessTexture.index, compOrmId, MAT_FLAG_HAS_ORM);
-            emsId = getTex(gm.emissiveTexture.index, compEmsId, MAT_FLAG_HAS_EMS);
-
-            if (!compAlb.empty()) flags |= MAT_FLAG_HAS_ALB;
-            if (!compNrm.empty()) flags |= MAT_FLAG_HAS_NRM;
-            if (!compOrm.empty()) flags |= MAT_FLAG_HAS_ORM;
-            if (!compEms.empty()) {
-                flags |= MAT_FLAG_HAS_EMS;
-                if (m.emissiveFactor.a <= 0.01f) m.emissiveFactor = glm::vec4(1.0f, 1.0f, 1.0f, 2.2f);
+            } else if (hasOwnAnyTex || distinctBaseTexSources == 0) {
+                // Single-atlas hero/prop GLB using clean companion 4K PBR maps
+                albId = compAlbId;
+                nrmId = compNrmId;
+                ormId = compOrmId;
+                emsId = compEmsId;
+                hcmId = compHcmId;
+                if (!compAlb.empty()) flags |= MAT_FLAG_HAS_ALB;
+                if (!compNrm.empty()) flags |= MAT_FLAG_HAS_NRM;
+                if (!compOrm.empty()) flags |= MAT_FLAG_HAS_ORM;
+                if (!compEms.empty()) {
+                    flags |= MAT_FLAG_HAS_EMS;
+                    if (m.emissiveFactor.a <= 0.01f) m.emissiveFactor = glm::vec4(1.0f, 1.0f, 1.0f, 2.2f);
+                }
+                if (!compHcm.empty()) flags |= MAT_FLAG_HAS_HCM;
             }
-            if (!compHcm.empty()) flags |= MAT_FLAG_HAS_HCM;
             if (gm.alphaMode == "MASK") flags |= MAT_FLAG_ALPHA_CUT;
-            if (gm.alphaMode == "BLEND") flags |= MAT_FLAG_GLASS;
 
             m.tex0 = {albId, nrmId, ormId, emsId};
             m.tex1 = {hcmId, flags, FloatBits(1.0f), FloatBits(static_cast<float>(gm.alphaCutoff))};

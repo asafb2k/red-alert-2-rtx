@@ -35,6 +35,7 @@ struct Entity {
     bool  selected = false;
     bool  lowPower = false;
     bool  repairing = false;
+    float ironCurtainTimer = 0.0f; // > 0 = Soviet Iron Curtain invulnerability shield active!
 
     // Movement & Orders
     std::vector<glm::vec2> path;
@@ -104,6 +105,13 @@ struct PlayerEconomy {
     float superweaponCooldown = 90.0f;
 };
 
+enum class SuperweaponKind {
+    LightningStorm = 0, // Allied Weather Control (F7)
+    Nuke           = 1, // Soviet Nuclear Silo (F8)
+    Chronosphere   = 2, // Allied Chronosphere Warp (F9)
+    IronCurtain    = 3  // Soviet Iron Curtain Shield (F10)
+};
+
 class SkirmishAI;
 
 class Simulation {
@@ -127,6 +135,7 @@ public:
     void SellBuilding(uint32_t entityId);
     bool FireSuperweapon(Faction faction, glm::vec2 targetXZ);
     void TriggerDemoSuperweapon(Faction faction, glm::vec2 targetXZ);
+    void TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ);
 
     // Queries
     void SelectInBox(const glm::vec2& screenMin, const glm::vec2& screenMax,

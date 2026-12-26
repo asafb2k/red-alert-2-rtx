@@ -88,44 +88,55 @@ void Simulation::InitShowcaseBattle() {
         players_[f].superweaponCharge = 0.85f;
     }
 
-    // ---- ALLIED WEST BANK BASE (clean 4-quadrant Wave 0+1+2 concrete apron layout — ZERO overlaps!) ----
-    SpawnEntity("all_conyard",         Faction::Allies, {-46.5f, -13.5f}, 0.0f);
+    // ---- ALLIED WEST BANK BASE (100% REAL GOLD-STAMPED WAVE 0-2 + ALL SUPERWEAPONS — ZERO PROXIES, ZERO OVERLAPS!) ----
+    SpawnEntity("all_conyard",         Faction::Allies, {-46.5f, -13.0f}, 0.0f);
     SpawnEntity("all_war_factory",     Faction::Allies, {-28.5f, -12.5f}, 0.0f);
-    SpawnEntity("all_power_plant",     Faction::Allies, {-53.5f,  10.5f}, 0.0f);
-    SpawnEntity("all_barracks",        Faction::Allies, {-51.0f,  21.5f}, 0.0f);
-    SpawnEntity("all_refinery",        Faction::Allies, {-34.5f,  14.0f}, 0.0f);
+    SpawnEntity("all_weather_control", Faction::Allies, {-46.5f, -26.5f}, 0.0f);
+    SpawnEntity("all_chronosphere",    Faction::Allies, {-29.5f, -25.0f}, 0.0f);
+    SpawnEntity("all_power_plant",     Faction::Allies, {-55.5f,  10.5f}, 0.0f);
+    SpawnEntity("all_power_plant",     Faction::Allies, {-55.5f,  23.5f}, 0.0f);
+    SpawnEntity("all_barracks",        Faction::Allies, {-34.5f,  25.5f}, 0.0f);
+    SpawnEntity("all_refinery",        Faction::Allies, {-34.5f,  13.5f}, 0.0f);
 
-    // Allied Riverbank Defenses (Prism Towers chaining across the central bridge!)
+    // Allied Riverbank Defenses (Prism Towers + #1 Record 9.30/10 Patriot SAMs!)
     SpawnEntity("all_prism_tower",     Faction::Allies, {-15.5f,  -8.8f}, 0.0f);
     SpawnEntity("all_prism_tower",     Faction::Allies, {-15.5f,   8.8f}, 0.0f);
+    SpawnEntity("all_patriot",         Faction::Allies, {-16.5f, -16.2f}, 0.0f);
+    SpawnEntity("all_patriot",         Faction::Allies, {-16.5f,  15.8f}, 0.0f);
 
     // Allied Forces assaulting the river bridge (facing EAST = +PI/2)
-    SpawnEntity("all_chrono_miner",    Faction::Allies, {-30.0f,  28.5f},  0.4f);
+    SpawnEntity("all_chrono_miner",    Faction::Allies, {-31.5f,  34.5f},  0.4f);
     SpawnEntity("all_grizzly",         Faction::Allies, {-10.5f,  -2.0f},  kPi * 0.5f);
     SpawnEntity("all_grizzly",         Faction::Allies, {-12.0f,   2.2f},  kPi * 0.5f);
-    SpawnEntity("all_prism_tank",      Faction::Allies, {-19.5f,  -1.4f},  kPi * 0.5f);
+    SpawnEntity("all_prism_tank",      Faction::Allies, {-19.5f,  -1.6f},  kPi * 0.5f);
+    SpawnEntity("all_mirage",          Faction::Allies, {-19.5f,   2.4f},  kPi * 0.5f);
     uint32_t giDeployedId = SpawnEntity("all_gi", Faction::Allies, {-14.0f, 4.8f}, kPi * 0.5f);
     if (Entity* gi = FindEntity(giDeployedId)) gi->deployed = true; // Real all_gi_D.glb sandbag bunker!
     SpawnEntity("all_gi",              Faction::Allies, {-13.0f,   6.2f},  kPi * 0.5f);
 
-    // ---- SOVIET EAST BANK BASE (mirror 4-quadrant Wave 0+1+2 concrete apron layout — ZERO overlaps!) ----
-    SpawnEntity("sov_conyard",         Faction::Soviet, { 46.5f,  13.5f}, kPi);
+    // ---- SOVIET EAST BANK BASE (100% REAL GOLD-STAMPED WAVE 0-2 + ALL SUPERWEAPONS — ZERO PROXIES, ZERO OVERLAPS!) ----
+    SpawnEntity("sov_conyard",         Faction::Soviet, { 46.5f,  13.0f}, kPi);
     SpawnEntity("sov_war_factory",     Faction::Soviet, { 28.5f,  12.5f}, kPi);
-    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 52.5f, -10.5f}, kPi);
-    SpawnEntity("sov_barracks",        Faction::Soviet, { 50.5f, -21.5f}, kPi);
-    SpawnEntity("sov_refinery",        Faction::Soviet, { 34.5f, -14.0f}, kPi);
+    SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 46.5f,  26.5f}, kPi);
+    SpawnEntity("sov_iron_curtain",    Faction::Soviet, { 29.5f,  25.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.0f, -10.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.0f, -22.5f}, kPi);
+    SpawnEntity("sov_barracks",        Faction::Soviet, { 34.5f, -26.0f}, kPi);
+    SpawnEntity("sov_refinery",        Faction::Soviet, { 34.5f, -13.5f}, kPi);
 
-    // Soviet Riverbank Defenses (Tesla Coils crackling across the river!)
+    // Soviet Riverbank Defenses (Tesla Coils + Sentry Guns!)
     SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 15.5f,   8.8f}, kPi);
     SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 15.5f,  -8.8f}, kPi);
+    SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f,  15.8f}, kPi);
+    SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f, -16.2f}, kPi);
 
     // Soviet Armored Spearhead + Kirov Airship (facing WEST = -PI/2)
-    SpawnEntity("sov_war_miner",       Faction::Soviet, { 30.0f, -28.5f}, -0.8f);
+    SpawnEntity("sov_war_miner",       Faction::Soviet, { 31.5f, -34.5f}, -0.8f);
     SpawnEntity("sov_rhino",           Faction::Soviet, { 10.5f,   1.8f}, -kPi * 0.5f);
-    SpawnEntity("sov_apocalypse",      Faction::Soviet, { 16.5f,  -1.8f}, -kPi * 0.5f);
-    SpawnEntity("sov_apocalypse",      Faction::Soviet, { 22.5f,   1.5f}, -kPi * 0.5f);
-    SpawnEntity("sov_conscript",       Faction::Soviet, { 13.5f,  -5.2f}, -kPi * 0.5f);
-    SpawnEntity("sov_conscript",       Faction::Soviet, { 12.8f,  -6.4f}, -kPi * 0.5f);
+    SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 15.8f,  -2.0f}, -kPi * 0.5f);
+    SpawnEntity("sov_apocalypse",      Faction::Soviet, { 21.5f,   1.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_conscript",       Faction::Soviet, { 13.5f,  -5.0f}, -kPi * 0.5f);
+    SpawnEntity("sov_conscript",       Faction::Soviet, { 12.8f,  -6.3f}, -kPi * 0.5f);
     SpawnEntity("sov_kirov",           Faction::Soviet, {  8.5f,  -4.5f}, -kPi * 0.5f);
 
     // Seed battle-worn bridge approach decals & dramatic initial FX so frame 1 already pops!
@@ -174,35 +185,46 @@ void Simulation::InitSkirmish(Faction playerFaction) {
         players_[f].rallyPoint = (f == 0) ? glm::vec2(-20.0f, 0.0f) : glm::vec2(20.0f, 0.0f);
     }
 
-    // Allied West Base (full Wave 0+1+2 real hero base — ZERO overlaps!)
-    SpawnEntity("all_conyard",      Faction::Allies, {-46.5f, -13.5f}, 0.0f);
-    SpawnEntity("all_war_factory",  Faction::Allies, {-28.5f, -12.5f}, 0.0f);
-    SpawnEntity("all_power_plant",  Faction::Allies, {-53.5f,  10.5f}, 0.0f);
-    SpawnEntity("all_barracks",     Faction::Allies, {-51.0f,  21.5f}, 0.0f);
-    SpawnEntity("all_refinery",     Faction::Allies, {-34.5f,  14.0f}, 0.0f);
-    SpawnEntity("all_prism_tower",  Faction::Allies, {-16.0f,  -8.8f}, 0.0f);
-    SpawnEntity("all_prism_tower",  Faction::Allies, {-16.0f,   8.8f}, 0.0f);
-    SpawnEntity("all_chrono_miner", Faction::Allies, {-30.5f,  27.5f}, 0.4f);
-    SpawnEntity("all_grizzly",      Faction::Allies, {-23.0f,  -2.2f}, kPi * 0.5f);
-    SpawnEntity("all_grizzly",      Faction::Allies, {-23.0f,   2.2f}, kPi * 0.5f);
-    SpawnEntity("all_prism_tank",   Faction::Allies, {-33.0f,   0.0f}, kPi * 0.5f);
+    // Allied West Base (full 27-Gold real hero base + Superweapons + Patriots — GREEN POWER, ZERO OVERLAPS!)
+    SpawnEntity("all_conyard",         Faction::Allies, {-46.5f, -13.0f}, 0.0f);
+    SpawnEntity("all_war_factory",     Faction::Allies, {-28.5f, -12.5f}, 0.0f);
+    SpawnEntity("all_weather_control", Faction::Allies, {-46.5f, -26.5f}, 0.0f);
+    SpawnEntity("all_chronosphere",    Faction::Allies, {-29.5f, -25.0f}, 0.0f);
+    SpawnEntity("all_power_plant",     Faction::Allies, {-55.5f,  10.5f}, 0.0f);
+    SpawnEntity("all_power_plant",     Faction::Allies, {-55.5f,  23.5f}, 0.0f);
+    SpawnEntity("all_barracks",        Faction::Allies, {-34.5f,  25.5f}, 0.0f);
+    SpawnEntity("all_refinery",        Faction::Allies, {-34.5f,  13.5f}, 0.0f);
+    SpawnEntity("all_prism_tower",     Faction::Allies, {-16.0f,  -8.8f}, 0.0f);
+    SpawnEntity("all_prism_tower",     Faction::Allies, {-16.0f,   8.8f}, 0.0f);
+    SpawnEntity("all_patriot",         Faction::Allies, {-16.5f, -16.2f}, 0.0f);
+    SpawnEntity("all_patriot",         Faction::Allies, {-16.5f,  15.8f}, 0.0f);
+    SpawnEntity("all_chrono_miner",    Faction::Allies, {-31.5f,  34.5f}, 0.4f);
+    SpawnEntity("all_grizzly",         Faction::Allies, {-23.0f,  -2.2f}, kPi * 0.5f);
+    SpawnEntity("all_prism_tank",      Faction::Allies, {-23.0f,   2.2f}, kPi * 0.5f);
+    SpawnEntity("all_mirage",          Faction::Allies, {-33.0f,   0.0f}, kPi * 0.5f);
     uint32_t skGiId = SpawnEntity("all_gi", Faction::Allies, {-19.0f, 4.8f}, kPi * 0.5f);
     if (Entity* gi = FindEntity(skGiId)) gi->deployed = true; // Sandbag bunker at bridgehead
-    SpawnEntity("all_gi",           Faction::Allies, {-19.5f,  -4.8f}, kPi * 0.5f);
+    SpawnEntity("all_gi",              Faction::Allies, {-19.5f,  -4.8f}, kPi * 0.5f);
 
-    // Soviet East Base (full Wave 0+1+2 real hero base — ZERO overlaps!)
-    SpawnEntity("sov_conyard",       Faction::Soviet, { 46.5f,  13.5f}, kPi);
-    SpawnEntity("sov_war_factory",   Faction::Soviet, { 28.5f,  12.5f}, kPi);
-    SpawnEntity("sov_tesla_reactor", Faction::Soviet, { 52.5f, -10.5f}, kPi);
-    SpawnEntity("sov_barracks",      Faction::Soviet, { 50.5f, -21.5f}, kPi);
-    SpawnEntity("sov_refinery",      Faction::Soviet, { 34.5f, -14.0f}, kPi);
-    SpawnEntity("sov_tesla_coil",    Faction::Soviet, { 16.0f,   8.8f}, kPi);
-    SpawnEntity("sov_tesla_coil",    Faction::Soviet, { 16.0f,  -8.8f}, kPi);
-    SpawnEntity("sov_war_miner",     Faction::Soviet, { 30.5f, -27.5f}, -0.8f);
-    SpawnEntity("sov_rhino",         Faction::Soviet, { 23.0f,  -2.2f}, -kPi * 0.5f);
-    SpawnEntity("sov_apocalypse",    Faction::Soviet, { 23.0f,   2.2f}, -kPi * 0.5f);
-    SpawnEntity("sov_kirov",         Faction::Soviet, { 31.0f,   0.0f}, -kPi * 0.5f);
-    SpawnEntity("sov_conscript",     Faction::Soviet, { 19.0f,  -4.8f}, -kPi * 0.5f);
+    // Soviet East Base (full 27-Gold real hero base + Superweapons + Tesla Tank — GREEN POWER, ZERO OVERLAPS!)
+    SpawnEntity("sov_conyard",         Faction::Soviet, { 46.5f,  13.0f}, kPi);
+    SpawnEntity("sov_war_factory",     Faction::Soviet, { 28.5f,  12.5f}, kPi);
+    SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 46.5f,  26.5f}, kPi);
+    SpawnEntity("sov_iron_curtain",    Faction::Soviet, { 29.5f,  25.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.0f, -10.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.0f, -22.5f}, kPi);
+    SpawnEntity("sov_barracks",        Faction::Soviet, { 34.5f, -26.0f}, kPi);
+    SpawnEntity("sov_refinery",        Faction::Soviet, { 34.5f, -13.5f}, kPi);
+    SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 16.0f,   8.8f}, kPi);
+    SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 16.0f,  -8.8f}, kPi);
+    SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f,  15.8f}, kPi);
+    SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f, -16.2f}, kPi);
+    SpawnEntity("sov_war_miner",       Faction::Soviet, { 31.5f, -34.5f}, -0.8f);
+    SpawnEntity("sov_rhino",           Faction::Soviet, { 23.0f,  -2.2f}, -kPi * 0.5f);
+    SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 23.0f,   2.2f}, -kPi * 0.5f);
+    SpawnEntity("sov_apocalypse",      Faction::Soviet, { 33.0f,   0.0f}, -kPi * 0.5f);
+    SpawnEntity("sov_kirov",           Faction::Soviet, { 31.0f,  -6.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_conscript",       Faction::Soviet, { 19.0f,  -4.8f}, -kPi * 0.5f);
 
     RA2R_INFO("Simulation: Skirmish initialized (Player=%s, $10,000 credits)",
               playerFaction == Faction::Allies ? "Allies" : "Soviet");
@@ -377,9 +399,13 @@ bool Simulation::FireSuperweapon(Faction faction, glm::vec2 targetXZ) {
 }
 
 void Simulation::TriggerDemoSuperweapon(Faction faction, glm::vec2 targetXZ) {
+    TriggerSuperweapon(faction == Faction::Allies ? SuperweaponKind::LightningStorm : SuperweaponKind::Nuke, targetXZ);
+}
+
+void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
     float ty = BattlefieldMap::HeightAt(targetXZ.x, targetXZ.y);
 
-    if (faction == Faction::Allies) {
+    if (kind == SuperweaponKind::LightningStorm) {
         // Weather Control Lightning Storm: 9 massive branching sky-to-ground electric bolts + storm flashes!
         for (int k = 0; k < 9; ++k) {
             float ang = float(k) * 0.7854f;
@@ -398,7 +424,7 @@ void Simulation::TriggerDemoSuperweapon(Faction faction, glm::vec2 targetXZ) {
             }
         }
         if (audio_) audio_->PlaySfx(SfxType::TeslaArc, {targetXZ.x, ty, targetXZ.y}, 0.95f);
-    } else {
+    } else if (kind == SuperweaponKind::Nuke) {
         // Soviet Tactical Nuclear Missile Strike!
         glm::vec3 start = {targetXZ.x, ty + 52.0f, targetXZ.y};
         ActiveProjectile nuke{};
@@ -412,6 +438,64 @@ void Simulation::TriggerDemoSuperweapon(Faction faction, glm::vec2 targetXZ) {
         nuke.life = 3.0f;
         nuke.isNuke = true;
         projectiles_.push_back(nuke);
+    } else if (kind == SuperweaponKind::Chronosphere) {
+        // Allied Chronosphere Warp: teleport up to 4 selected (or nearest Allied) armored vehicles with Chrono-rift VFX!
+        std::vector<Entity*> toWarp;
+        for (auto& e : entities_) {
+            if (!e.isHulk && e.faction == Faction::Allies && e.category == UnitCategory::Vehicle && e.selected) {
+                toWarp.push_back(&e);
+            }
+        }
+        if (toWarp.empty()) {
+            for (auto& e : entities_) {
+                if (!e.isHulk && e.faction == Faction::Allies && e.category == UnitCategory::Vehicle) {
+                    toWarp.push_back(&e);
+                    if (toWarp.size() >= 3) break;
+                }
+            }
+        }
+        for (size_t i = 0; i < toWarp.size() && i < 4; ++i) {
+            Entity* e = toWarp[i];
+            glm::vec3 oldP = e->pos;
+            float ang = float(i) * 1.5708f;
+            float rad = (toWarp.size() == 1) ? 0.0f : 3.4f;
+            float nx = std::clamp(targetXZ.x + std::cos(ang) * rad, -66.0f, 66.0f);
+            float nz = std::clamp(targetXZ.y + std::sin(ang) * rad, -66.0f, 66.0f);
+            if (BattlefieldMap::IsInRiver(nx, nz)) nx = (nx >= 0.0f) ? 14.0f : -14.0f;
+            e->pos = {nx, BattlefieldMap::HeightAt(nx, nz), nz};
+            e->path.clear();
+            beams_.push_back({oldP + glm::vec3(0, 1.8f, 0), e->pos + glm::vec3(0, 1.8f, 0),
+                              {0.22f, 0.78f, 1.0f}, 0.45f, 10.5f, 0.0f, 0.90f, false});
+            beams_.push_back({e->pos + glm::vec3(0, 22.0f, 0), e->pos,
+                              {0.40f, 0.90f, 1.0f}, 0.55f, 12.0f, 0.0f, 0.85f, true});
+            explosions_.push_back({e->pos + glm::vec3(0, 1.2f, 0), {0.25f, 0.82f, 1.0f}, 2.8f, 0.0f, 0.95f, false});
+        }
+        if (audio_) audio_->PlaySfx(SfxType::PrismBeam, {targetXZ.x, ty, targetXZ.y}, 0.90f);
+    } else if (kind == SuperweaponKind::IronCurtain) {
+        // Soviet Iron Curtain: 15-second invulnerability shield on Soviet armor/buildings around targetXZ!
+        int shielded = 0;
+        for (auto& e : entities_) {
+            if (e.isHulk || e.faction != Faction::Soviet || e.category == UnitCategory::Infantry) continue;
+            if (glm::length(glm::vec2(e.pos.x - targetXZ.x, e.pos.z - targetXZ.y)) < 14.0f) {
+                e.ironCurtainTimer = 15.0f;
+                beams_.push_back({e.pos + glm::vec3(0, 18.0f, 0), e.pos + glm::vec3(0, 1.0f, 0),
+                                  {0.92f, 0.12f, 0.14f}, 0.38f, 9.0f, 0.0f, 0.85f, true});
+                shielded++;
+            }
+        }
+        // Fallback: shield Soviet frontline armor if clicked on empty terrain
+        if (shielded == 0) {
+            for (auto& e : entities_) {
+                if (!e.isHulk && e.faction == Faction::Soviet && e.category == UnitCategory::Vehicle) {
+                    e.ironCurtainTimer = 15.0f;
+                    beams_.push_back({e.pos + glm::vec3(0, 18.0f, 0), e.pos + glm::vec3(0, 1.0f, 0),
+                                      {0.92f, 0.12f, 0.14f}, 0.38f, 9.0f, 0.0f, 0.85f, true});
+                    if (++shielded >= 3) break;
+                }
+            }
+        }
+        explosions_.push_back({{targetXZ.x, ty + 1.5f, targetXZ.y}, {0.95f, 0.10f, 0.12f}, 3.4f, 0.0f, 1.05f, false});
+        if (audio_) audio_->PlaySfx(SfxType::TeslaArc, {targetXZ.x, ty, targetXZ.y}, 0.85f);
     }
 }
 
@@ -474,6 +558,11 @@ void Simulation::UpdatePowerAndQueues(float dt) {
 
 void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos) {
     if (target.isHulk) return;
+    // Soviet Iron Curtain invulnerability shield blocks 100% of damage!
+    if (target.ironCurtainTimer > 0.0f) {
+        explosions_.push_back({hitPos, {0.95f, 0.14f, 0.16f}, 1.2f, 0.0f, 0.35f, false});
+        return;
+    }
     // Deployed G.I. sandbag emplacement grants 40% armor cover reduction!
     float effDmg = target.deployed ? (dmg * 0.60f) : dmg;
     target.hp -= effDmg;
@@ -525,11 +614,13 @@ void Simulation::UpdateEntities(float dt) {
         // Low power shuts down Prism Towers & Tesla Coils!
         e.lowPower = (econ.lowPower && def->powerDelta < -50 && def->category == UnitCategory::Defense);
 
-        // Decay recoil & weapon glow; spin aircraft rotors/radars
-        e.recoilOffset = std::max(0.0f, e.recoilOffset - dt * 2.4f);
-        e.weaponGlow   = std::max(0.0f, e.weaponGlow - dt * 1.8f);
-        if (def->category == UnitCategory::Aircraft || e.defId == "all_weather_control") {
-            e.rotorSpinRad += dt * 11.0f;
+        // Decay recoil, weapon glow & Iron Curtain shield; spin aircraft rotors/radars/chronosphere
+        e.recoilOffset     = std::max(0.0f, e.recoilOffset - dt * 2.4f);
+        e.weaponGlow       = std::max(0.0f, e.weaponGlow - dt * 1.8f);
+        e.ironCurtainTimer = std::max(0.0f, e.ironCurtainTimer - dt);
+        if (def->category == UnitCategory::Aircraft || e.defId == "all_weather_control" ||
+            e.defId == "all_chronosphere" || e.defId == "sov_iron_curtain" || e.defId == "all_conyard") {
+            e.rotorSpinRad += dt * (def->category == UnitCategory::Aircraft ? 11.0f : 2.2f);
         }
         e.fireTimer = std::max(0.0f, e.fireTimer - dt);
 

@@ -855,10 +855,10 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
         }
     }
 
-    // Place 3D Golden Ore crystal clusters on the 4 ore fields (clear of expanded base pads!)
+    // Place 3D Golden Ore crystal clusters on the 4 ore fields (clear of expanded base + superweapon pads!)
     if (oreModel >= 0) {
         float minY = models_[oreModel].boundsMin.y;
-        const glm::vec2 oreCenters[4] = {{-32.0f, -33.0f}, {-30.0f, 33.0f}, {32.0f, -33.0f}, {30.0f, 33.0f}};
+        const glm::vec2 oreCenters[4] = {{-34.0f, -39.0f}, {-32.0f, 39.0f}, {34.0f, -39.0f}, {32.0f, 39.0f}};
         for (const auto& oc : oreCenters) {
             for (int k = 0; k < 7; ++k) {
                 float a = nextR() * 2.0f * kPi;
@@ -879,7 +879,7 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
     // Place 3D Violet Gem crystal clusters on the 2 mineral-stained gem pockets
     if (gemModel >= 0) {
         float minY = models_[gemModel].boundsMin.y;
-        const glm::vec2 gemCenters[2] = {{-17.0f, -22.0f}, {17.0f, 22.0f}};
+        const glm::vec2 gemCenters[2] = {{-16.0f, -26.0f}, {16.0f, 26.0f}};
         for (const auto& gc : gemCenters) {
             for (int k = 0; k < 9; ++k) {
                 float a = nextR() * 2.0f * kPi;

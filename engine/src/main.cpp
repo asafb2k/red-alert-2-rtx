@@ -200,15 +200,15 @@ int main(int argc, char** argv) {
         if (startMode == ra2r::GameMode::Skirmish) {
             sim.InitSkirmish(startFaction);
             ai.Reset(startFaction == ra2r::Faction::Allies ? ra2r::Faction::Soviet : ra2r::Faction::Allies);
-            float baseCenterX = (startFaction == ra2r::Faction::Allies) ? -34.5f : 34.5f;
+            float baseCenterX = (startFaction == ra2r::Faction::Allies) ? -36.5f : 36.5f;
             scene.Camera().target = {baseCenterX, 1.5f, 0.0f};
-            scene.Camera().distance = 56.0f;
+            scene.Camera().distance = 66.0f;
             scene.Camera().pitchDeg = 44.0f;
             scene.Camera().yawDeg   = (startFaction == ra2r::Faction::Allies) ? -14.0f : 14.0f;
         } else {
             sim.InitShowcaseBattle();
             scene.Camera().target   = {0.0f, 1.8f, 0.0f};
-            scene.Camera().distance = 56.0f;
+            scene.Camera().distance = 58.0f;
             scene.Camera().pitchDeg = 38.0f;
             scene.Camera().yawDeg   = 0.0f;
         }
@@ -461,8 +461,10 @@ int main(int argc, char** argv) {
         else if (key == GLFW_KEY_A && !c->sim->SelectedIds().empty()) {
             c->hudState->attackMoveMode = !c->hudState->attackMoveMode;
         }
-        else if (key == GLFW_KEY_F7) { c->hudState->requestDemoStorm = true; }
-        else if (key == GLFW_KEY_F8) { c->hudState->requestDemoNuke = true; }
+        else if (key == GLFW_KEY_F7)  { c->hudState->requestDemoStorm  = true; }
+        else if (key == GLFW_KEY_F8)  { c->hudState->requestDemoNuke   = true; }
+        else if (key == GLFW_KEY_F9)  { c->hudState->requestDemoChrono = true; }
+        else if (key == GLFW_KEY_F10) { c->hudState->requestDemoIron   = true; }
         else if (key == GLFW_KEY_H || key == GLFW_KEY_SPACE) {
             glm::vec2 hb = c->sim->HomeBasePos(c->hudState->playerFaction);
             c->scene->Camera().target.x = hb.x;
@@ -599,26 +601,18 @@ int main(int argc, char** argv) {
             scene.Camera().pitchDeg = 46.0f;
         }
 
-        if (hudState.requestDemoStorm) {
-            hudState.requestDemoStorm = false;
+        auto resolveSuperTarget = [&]() -> glm::vec2 {
             double mx = 0, my = 0; glfwGetCursorPos(window, &mx, &my);
             int fbW = 1, fbH = 1; glfwGetFramebufferSize(window, &fbW, &fbH);
             glm::vec3 rO, rD, hitP;
             scene.Camera().ScreenToRay(float(mx), float(my), uint32_t(fbW), uint32_t(fbH), rO, rD);
-            glm::vec2 tgt = sim.RaycastTerrain(rO, rD, hitP) ? glm::vec2(hitP.x, hitP.z)
-                                                             : glm::vec2(scene.Camera().target.x, scene.Camera().target.z);
-            sim.TriggerDemoSuperweapon(ra2r::Faction::Allies, tgt);
-        }
-        if (hudState.requestDemoNuke) {
-            hudState.requestDemoNuke = false;
-            double mx = 0, my = 0; glfwGetCursorPos(window, &mx, &my);
-            int fbW = 1, fbH = 1; glfwGetFramebufferSize(window, &fbW, &fbH);
-            glm::vec3 rO, rD, hitP;
-            scene.Camera().ScreenToRay(float(mx), float(my), uint32_t(fbW), uint32_t(fbH), rO, rD);
-            glm::vec2 tgt = sim.RaycastTerrain(rO, rD, hitP) ? glm::vec2(hitP.x, hitP.z)
-                                                             : glm::vec2(scene.Camera().target.x, scene.Camera().target.z);
-            sim.TriggerDemoSuperweapon(ra2r::Faction::Soviet, tgt);
-        }
+            return sim.RaycastTerrain(rO, rD, hitP) ? glm::vec2(hitP.x, hitP.z)
+                                                    : glm::vec2(scene.Camera().target.x, scene.Camera().target.z);
+        };
+        if (hudState.requestDemoStorm)  { hudState.requestDemoStorm  = false; sim.TriggerSuperweapon(ra2r::SuperweaponKind::LightningStorm, resolveSuperTarget()); }
+        if (hudState.requestDemoNuke)   { hudState.requestDemoNuke   = false; sim.TriggerSuperweapon(ra2r::SuperweaponKind::Nuke,           resolveSuperTarget()); }
+        if (hudState.requestDemoChrono) { hudState.requestDemoChrono = false; sim.TriggerSuperweapon(ra2r::SuperweaponKind::Chronosphere,   resolveSuperTarget()); }
+        if (hudState.requestDemoIron)   { hudState.requestDemoIron   = false; sim.TriggerSuperweapon(ra2r::SuperweaponKind::IronCurtain,    resolveSuperTarget()); }
 
         // RTS Camera WASD + Arrow keys + Q/E + split slider (D deploys G.I.s when selected!)
         if (!hud.WantCaptureKeyboard()) {

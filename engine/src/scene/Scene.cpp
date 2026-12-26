@@ -363,9 +363,11 @@ void Scene::PopulateFrameUBO(float timeSec, uint32_t frameIdx, uint32_t width, u
     frameUBO_.waterParams       = glm::vec4(waterLevel_, 1.0f, 0.92f, 1.30f);
     frameUBO_.resolutionParams  = glm::vec4(float(width), float(height), 1.0f / float(width), 1.0f / float(height));
     frameUBO_.lookParams        = glm::vec4(1.06f, 1.08f, 0.28f, 0.24f);
+    uint32_t effFrameIdx = forceResetHistory_ ? 0u : frameIdx;
+    forceResetHistory_ = false;
     frameUBO_.counts            = glm::uvec4(activeLightCount,
                                              static_cast<uint32_t>(gpuInstances_.size()),
-                                             frameIdx,
+                                             effFrameIdx,
                                              todPreset);
 
     if (battlefieldMode_) {
@@ -601,6 +603,11 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         glm::vec4 teamCol = (e.faction == Faction::Allies)
             ? glm::vec4(0.06f, 0.28f, 0.92f, 1.0f)
             : glm::vec4(0.86f, 0.06f, 0.05f, 1.0f);
+        if (e.ironCurtainTimer > 0.0f) {
+            // Iconic gleaming dark-obsidian / crimson Iron Curtain invulnerability field!
+            float pulse = 0.70f + 0.30f * std::sin(timeSec * 10.0f);
+            teamCol = glm::vec4(0.95f * pulse, 0.04f, 0.06f, 1.0f);
+        }
         if (e.isHulk) {
             // Preserve real sculpted _HULK.glb charred PBR atlas (only darken fallback proxies!)
             teamCol = (ae->hulkModelIdx >= 0)
@@ -657,6 +664,10 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {0, 0, 1});
             } else if (u.find("CRANE") != std::string::npos && !e.isHulk && !e.lowPower) {
                 loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * 0.45f + float(e.id)) * 0.35f, {0, 1, 0});
+            } else if ((u.find("RADAR") != std::string::npos || u.find("DISH") != std::string::npos ||
+                        u.find("CHRONO") != std::string::npos || u.find("RING") != std::string::npos) &&
+                       !e.isHulk && !e.lowPower && e.category == UnitCategory::Building) {
+                loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {0, 1, 0});
             } else if (u.find("SCOOP") != std::string::npos && !e.isHulk) {
                 loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * 2.2f + float(e.id)) * 0.12f, {0, 0, 1});
             } else if (u.find("CRYSTAL") != std::string::npos && !e.isHulk && !e.lowPower && e.category == UnitCategory::Vehicle) {
@@ -677,7 +688,7 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             }
         }
 
-        // Dynamic RT lights on Tesla Coils, Prism Towers, and damaged/hulk fires
+        // Dynamic RT lights on Tesla Coils, Prism Towers, Chronosphere, Iron Curtain & shielded units!
         if (!e.isHulk && !e.lowPower && e.buildProgress >= 0.99f && gpuLights_.size() < 28) {
             if (e.defId == "sov_tesla_coil") {
                 float p = 0.85f + 0.35f * std::sin(timeSec * 7.0f + float(e.id));
@@ -689,6 +700,22 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 gpuLights_.push_back({{e.pos.x, e.pos.y + 7.8f, e.pos.z, 30.0f},
                                       {1.0f, 0.88f, 0.48f, (24.0f + e.weaponGlow * 28.0f) * p},
                                       {0.7f, 1.0f, 0.0f, 0.0f}});
+            } else if (e.defId == "all_chronosphere") {
+                float p = 0.85f + 0.25f * std::sin(timeSec * 5.0f);
+                gpuLights_.push_back({{e.pos.x, e.pos.y + 6.5f, e.pos.z, 26.0f},
+                                      {0.20f, 0.75f, 1.0f, 22.0f * p},
+                                      {1.0f, 1.0f, 0.0f, 0.0f}});
+            } else if (e.defId == "sov_iron_curtain") {
+                float p = 0.85f + 0.25f * std::sin(timeSec * 4.5f);
+                gpuLights_.push_back({{e.pos.x, e.pos.y + 7.0f, e.pos.z, 26.0f},
+                                      {0.95f, 0.12f, 0.14f, 20.0f * p},
+                                      {1.0f, 1.0f, 0.0f, 0.0f}});
+            } else if (e.ironCurtainTimer > 0.0f) {
+                float p = 0.75f + 0.25f * std::sin(timeSec * 12.0f);
+                gpuLights_.push_back({{e.pos.x, e.pos.y + 2.4f, e.pos.z, 16.0f},
+                                      {0.96f, 0.10f, 0.14f, 24.0f * p},
+                                      {0.8f, 1.0f, 0.0f, 0.0f}});
+                AppendRadialPuff(vfxVertices_, e.pos + glm::vec3(0, 1.6f, 0), 2.8f, glm::vec3(1.6f, 0.12f, 0.16f), 0.28f * p, camPos);
             }
         }
 

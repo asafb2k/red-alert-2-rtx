@@ -54,9 +54,11 @@ uint32_t TextureManager::CreateTextureRGBA8(const std::string& /*debugName*/, ui
     uint32_t w = width, h = height;
     std::vector<uint8_t> downsampled;
     const uint8_t* srcPtr = rgbaPixels;
-    // Cap uncompressed RGBA8 uploads at 2048px (4x less VRAM so 20+ hero assets fit effortlessly alongside Blender!)
+    // Keep the 7 4K PBR terrain sets crisp at 2048px; cap 30+ unit/building uncompressed RGBA8 maps at 1024px
+    // so all 35+ Gold-Stamped multi-material assets + _D/_HULK stay comfortably under 2.5 GB VRAM alongside Blender!
     // Compressed KTX2/DDS BC7 textures always upload at native 4096x4096.
-    while (w > 2048 && h > 2048) {
+    uint32_t maxDim = (textures_.size() < 28) ? 2048u : 1024u;
+    while (w > maxDim && h > maxDim) {
         uint32_t nw = w / 2, nh = h / 2;
         std::vector<uint8_t> nextBuf(static_cast<size_t>(nw) * nh * 4);
         for (uint32_t y = 0; y < nh; ++y) {

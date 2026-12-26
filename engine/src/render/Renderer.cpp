@@ -1321,7 +1321,7 @@ bool Renderer::RenderFrame(const Scene& scene, AccelStructManager& accelMgr, Pas
     return true;
 }
 
-bool Renderer::SaveScreenshotPNG(const std::string& outPath) {
+const void* Renderer::ReadbackMappedRGBA() {
     vkDeviceWaitIdle(ctx_->Device());
 
     ctx_->ImmediateSubmit([&](VkCommandBuffer cmd) {
@@ -1334,6 +1334,20 @@ bool Renderer::SaveScreenshotPNG(const std::string& outPath) {
 
     vmaInvalidateAllocation(ctx_->Allocator(), readbackBuffer_.allocation, 0,
                             static_cast<VkDeviceSize>(width_) * height_ * 4);
+    return readbackBuffer_.allocInfo.pMappedData;
+}
+
+bool Renderer::ReadbackRGBA(void* dstRgba) {
+    if (!dstRgba) return false;
+    const void* mapped = ReadbackMappedRGBA();
+    if (!mapped) return false;
+    std::memcpy(dstRgba, mapped, static_cast<size_t>(width_) * height_ * 4);
+    return true;
+}
+
+bool Renderer::SaveScreenshotPNG(const std::string& outPath) {
+    const void* pixels = ReadbackMappedRGBA();
+    if (!pixels) return false;
 
     std::filesystem::path p(outPath);
     if (p.has_parent_path()) {
@@ -1344,7 +1358,7 @@ bool Renderer::SaveScreenshotPNG(const std::string& outPath) {
                             static_cast<int>(width_),
                             static_cast<int>(height_),
                             4,
-                            readbackBuffer_.allocInfo.pMappedData,
+                            pixels,
                             static_cast<int>(width_ * 4));
     if (!ok) {
         RA2R_ERROR("stbi_write_png failed: %s", outPath.c_str());
