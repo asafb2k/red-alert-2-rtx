@@ -1,0 +1,68 @@
+name: PR Maintainer Review Notice
+
+on:
+  pull_request_target:
+    types: [opened, ready_for_review]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  notify-maintainer:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure needs-maintainer-review label & post greeting
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+
+            // Ensure label exists
+            try {
+              await github.rest.issues.createLabel({
+                owner,
+                repo,
+                name: 'needs-maintainer-review',
+                color: 'd93f0b',
+                description: 'Awaiting exclusive review & approval by @asafb2k'
+              });
+            } catch (e) {
+              // Label already exists
+            }
+
+            await github.rest.issues.addLabels({
+              owner,
+              repo,
+              issue_number: pr.number,
+              labels: ['needs-maintainer-review']
+            });
+
+            // Request @asafb2k review if contributor is not @asafb2k
+            if (pr.user.login.toLowerCase() !== 'asafb2k') {
+              try {
+                await github.rest.pulls.requestReviewers({
+                  owner,
+                  repo,
+                  pull_number: pr.number,
+                  reviewers: ['asafb2k']
+                });
+              } catch (e) {
+                core.info(`Reviewer request skipped: ${e.message}`);
+              }
+
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: pr.number,
+                body: [
+                  `Thanks for contributing to **Red Alert 2: RTX**, @${pr.user.login}!`,
+                  '',
+                  '- Only **@asafb2k** approves and merges Pull Requests on this repository.',
+                  '- Your PR has been tagged `needs-maintainer-review` and queued for **@asafb2k** (who is automatically notified by Deus when open PRs arrive).',
+                  '- Please double-check that the **Clean-Room IP Attestation** and verification steps in the PR description are filled out.'
+                ].join('\n')
+              });
+            }

@@ -1,0 +1,142 @@
+# Red Alert 2: RTX — 4K Hardware Ray-Traced Remake (Work in Progress)
+
+> **Status: Active Work in Progress (Early Alpha) — Contributors Welcome!**
+>
+> This repository is being shared openly while under active development so engine programmers, Vulkan/RT graphics engineers, RTS gameplay devs, 3D artists, and Red Alert 2 fans can follow progress, test builds, and contribute.
+>
+> **Pull Request Governance:** All pull requests are welcomed, reviewed, and **approved/merged exclusively by the project maintainer ([@asafb2k](https://github.com/asafb2k))**. See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
+
+---
+
+## Vision
+
+Rebuild the timeless silhouette, readability, and feel of **Command & Conquer: Red Alert 2 (2000)** from scratch for **2026 native 4K (`3840×2160`) real-time Hardware Ray Tracing**:
+
+- **100% Original Clean-Room IP:** Every line of C++20/GLSL engine code, every 3D mesh, every 4K PBR texture set, and every sound effect is authored from scratch or sourced from verified CC0 / MIT / Apache-2.0 / SIL OFL works. **Zero EA / Westwood binaries, sprites, voxels, palettes, audio, or config files are shipped or accepted in this repository.**
+- **Faithful to 2000 Red Alert 2:** Same iconic silhouettes, unit footprints, faction color discipline (Allied Cobalt Blue vs. Soviet Blood Crimson), and instant RTS readability — elevated to modern high-poly hard-surface craft, physically based materials, and real hardware ray tracing.
+- **Native C++20 + Vulkan 1.3 Hardware Ray Tracing (`ra2r.exe`):** Compacted hardware BLAS + per-frame dynamic TLAS, `VK_KHR_ray_query` soft shadows, RTAO, rough-aware GGX specular reflections, 1-bounce RTGI, Fresnel RT water reflections/refraction, temporal + À-Trous denoising, AgX filmic tonemapping, and real-time `RTX OFF | RTX ON` split-screen comparison.
+
+---
+
+## Visual Progress Showcase
+
+### Live In-Engine 4K Vulkan 1.3 Hardware Ray Tracing (`ra2r.exe`)
+
+*In-engine real-time 4K (`3840×2160`) Vulkan 1.3 Hardware RT capture — `9.28M` TLAS triangles, `688` live instances, `1,108` compacted BLASes, `0` Vulkan validation errors, `99.2 FPS` peak / `47.2 FPS` avg on RTX 4090:*
+
+![In-Engine Real-Time 4K Vulkan 1.3 Hardware RT Battle Showcase](docs/media/engine_rt_clash.jpg)
+
+### Gold-Stamped 4K PBR + RT Hero Assets *(Offline Cycles OptiX Asset Renders)*
+
+Every hero asset passes a strict automated + visual Gold Standard pipeline (`>= 8.5 / 10` across all 6 AAA rubric axes, `11/11` first-glance RTS readability, `0/0` schema-v3 QA, 4 LODs + `_D` damaged + `_HULK` wreck states, 16-bit tangent normals & height maps, strict binary metallicity, and verified RT glass/metal separation).
+
+| Allied Patriot Missile System (`9.30 / 10`) | Soviet Iron Curtain Device (`9.23 / 10`) | Soviet Rhino Heavy Tank (`9.22 / 10`) |
+| :---: | :---: | :---: |
+| ![Allied Patriot Missile System — Offline Cycles OptiX 4K render](docs/media/asset_all_patriot.jpg) | ![Soviet Iron Curtain Device — Offline Cycles OptiX 4K render](docs/media/asset_sov_iron_curtain.jpg) | ![Soviet Rhino Heavy Tank — Offline Cycles OptiX 4K render](docs/media/asset_sov_rhino.jpg) |
+
+---
+
+## Current Project Status
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| **Native Vulkan 1.3 RT Engine (`engine/`)** | **Working Alpha** | 4K deferred + `VK_KHR_ray_query` RT shadows/RTAO/reflections/RTGI/water, temporal + À-Trous denoiser, 5-mip bloom, AgX, interactive RTS camera, `--validate`, `--benchmark`, `--battle-reel`. |
+| **RTS Simulation & AI (`engine/src/sim/`)** | **Early Alpha** | Core tick loop, pathfinding, rules loader, skirmish AI, combat VFX, procedural audio (`miniaudio`), Dear ImGui HUD overlay. Needs much deeper RA2 mechanics, polish, and multiplayer netcode! |
+| **Wave 0–2 Core Hero Assets (`production/manifest.csv`)** | **32 / 32 Gold-Stamped (100%)** | All 4 Superweapons, both Construction Yards, Power Plants, Barracks, War Factories, Ore Refineries, core MBTs (Grizzly, Rhino, Prism, Mirage, Apocalypse, Tesla Tank), Miners, Allied MCV, Kirov, Tesla Coil, Prism Tower, Patriot, Pillbox, Grand Cannon, G.I. (+ Deployed Bunker), Conscript, and Temperate River Pack locked. |
+| **Wave 2–7 Extended Roster (`production/manifest.csv`)** | **In Active Production** | 20+ additional units/structures/naval/aircraft currently in build & review (`sov_nuclear_reactor`, `sov_sentry_gun`, `all_air_command`, `sov_v3`, `all_harrier`, `all_destroyer`, `sov_dreadnought`, `all_battle_lab`, `sov_battle_lab`, `sov_tesla_trooper`, `all_rocketeer`, and more). |
+| **Cross-Platform (Linux / macOS Vulkan)** | **Help Wanted** | Currently builds on Windows MSVC x64; Linux/Vulkan port is a high-value contribution target. |
+
+See [production/manifest.csv](production/manifest.csv) for the full 149-element production roster and Gold Stamp scores.
+
+---
+
+## Repository Structure
+
+```text
+red-alert-2-rtx/
+├── bible/                     # Art direction, faction bibles & strict PBR/RT asset contracts
+│   ├── STYLE_BIBLE.md         # Master visual rules, RTS readability, biomes & anti-patterns
+│   ├── ASSET_CONTRACT.md      # Technical GLB/PBR/LOD/socket/QA & 6-axis Gold Standard rubric
+│   ├── FACTION_ALLIED.md      # Allied Cobalt palette, NATO hardware language & markings
+│   └── FACTION_SOVIET.md      # Soviet Crimson/olive-grey palette, heavy industrial & K07 rules
+├── engine/                    # Native C++20 / Vulkan 1.3 Hardware Ray-Tracing engine (ra2r)
+│   ├── CMakeLists.txt         # CMake + FetchContent (GLFW, Volk, VMA, GLM, tinygltf, ImGui, etc.)
+│   ├── shaders/               # GLSL 4.60 + VK_KHR_ray_query SPIR-V 1.6 shaders
+│   ├── scenes/                # JSON showcase & self-test scenes
+│   └── src/                   # render/, scene/, sim/, ui/, audio/, core/
+├── production/
+│   └── manifest.csv           # Master 149-asset production tracker (Waves 0–7)
+├── tools/                     # Asset QA, first-glance RTS readability, Blender kits & publishing
+│   ├── qa/asset_qa.py         # Schema-v3 automated GLB/PBR/socket/LOD validator
+│   ├── qa/first_glance_check.py # Automated RTS readability & team-color dominance gate
+│   ├── kits/                  # Reusable procedural hard-surface, track & PBR baking kits
+│   └── gpuq/gpuq.py           # Local GPU Cycles queue coordinator
+├── docs/media/                # Lightweight README preview stills (100% original renders)
+├── CONTRIBUTING.md            # Contributor workflow, PR policy & clean-room IP rules
+└── NOTICE.md                  # Legal notice & third-party open-source attributions
+```
+
+> **Note on Heavy Binary Assets:** Full 4K `.glb` models, 16-bit PBR texture packs, and 4K60 video renders are intentionally excluded from Git (see [.gitignore](.gitignore)) to keep clones fast. The engine includes a built-in procedural fallback generator (`ProceduralAssets.cpp`) and `engine/scenes/self_test_showcase.json` so you can build and run the live Vulkan 1.3 RT renderer immediately after cloning!
+
+---
+
+## Building & Running Locally
+
+### Prerequisites (Windows x64)
+
+- **GPU:** Hardware Ray Tracing capable GPU (Vulkan 1.3 + `VK_KHR_ray_query` + `VK_KHR_acceleration_structure` — e.g. NVIDIA RTX 20/30/40/50 series, AMD RX 6000/7000/9000 series, or Intel Arc)
+- **Compiler:** Visual Studio 2022 (MSVC x64) + **CMake >= 3.24** + **Ninja**
+- **SDK:** **Vulkan SDK >= 1.3** (with `glslc` in `VULKAN_SDK/Bin`)
+- **Optional (for 3D Asset QA/Pipeline):** Python 3.10+ (`pillow`, `numpy`, `scipy`) and Blender 5.2+
+
+### Build (`ra2r.exe`)
+
+```powershell
+# From a Visual Studio 2022 x64 Native Tools Command Prompt / PowerShell:
+cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/engine
+```
+
+All C++ dependencies (`glfw`, `volk`, `VulkanMemoryAllocator`, `glm`, `tinygltf`, `meshoptimizer`, `nlohmann_json`, `miniaudio`, `imgui`) are fetched automatically via CMake `FetchContent`.
+
+### Run & Validate
+
+```powershell
+# Launch interactive 4K Vulkan 1.3 RT showcase:
+.\build\engine\ra2r.exe --scene engine/scenes/self_test_showcase.json
+
+# Headless 4K validation + GPU benchmark pass (0 Vulkan validation errors required):
+.\build\engine\ra2r.exe --scene engine/scenes/self_test_showcase.json --width 3840 --height 2160 --frames 32 --out build/captures --benchmark --validate
+```
+
+### Interactive Controls
+
+- `WASD` — Pan RTS camera | `Right / Middle Drag` — Orbit | `Scroll` — Zoom | `Q / E` — Yaw
+- `R` — Toggle Hardware RTX ON/OFF | `V` — Toggle `RTX OFF | RTX ON` Split-Screen Wipe (`[` / `]` to slide)
+- `1–4` — Time-of-day presets (Midday, Golden Dusk, Overcast Storm, Moonlit Night)
+- `Space` — Pause simulation | `F12` — Save 4K PNG screenshot
+
+---
+
+## How You Can Help Right Now
+
+We'd love help across any of these tracks — open an Issue to claim an item or discuss your approach before diving in:
+
+1. **Vulkan 1.3 / Hardware RT Rendering (`engine/src/render/`, `engine/shaders/`):**
+   - Multi-bounce RTGI / ReSTIR DI & GI, DLSS / FSR / XeSS upscaling integration, GPU-driven culling, improved denoiser stability, shadow/reflection quality, and volumetric superweapon VFX (Lightning Storm, Nuke, Chrono Warp).
+2. **Cross-Platform Engine Support (`engine/CMakeLists.txt`, `VulkanContext.cpp`):**
+   - Linux (X11/Wayland) and macOS/MoltenVK build targets + GitHub Actions CI build checks.
+3. **Faithful Red Alert 2 Gameplay & Simulation (`engine/src/sim/`, `engine/src/ui/`):**
+   - Unit production queues, Ore/Gem harvesting economy, power grid states, tech tree, garrisonable buildings, superweapon timers, authentic RA2 sidebar HUD, skirmish AI, and deterministic lockstep multiplayer.
+4. **3D Assets & Procedural Art Kits (`tools/`, `bible/`):**
+   - Blender procedural modeling/PBR scripts for Wave 3–7 units, buildings, naval vessels, civilian structures, and landmarks following [bible/STYLE_BIBLE.md](bible/STYLE_BIBLE.md) and [bible/ASSET_CONTRACT.md](bible/ASSET_CONTRACT.md).
+5. **Original Audio & Maps:**
+   - Original CC0/MIT sound effects, original RTS skirmish map layouts, and testing/bug reports across diverse GPUs (NVIDIA, AMD, Intel).
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) for our clean-room IP rules, QA checklist, and maintainer-approval PR workflow.
+
+---
+
+## Legal & Clean-Room Notice
+
+This is an **unofficial, non-commercial, fan-made open-source technical remake project** built entirely from scratch. *Command & Conquer* and *Red Alert 2* are trademarks of Electronic Arts Inc. This project is not affiliated with, endorsed by, or sponsored by Electronic Arts Inc., and contains **no copyrighted game assets, binaries, or proprietary files** from the original game. See [NOTICE.md](NOTICE.md) for full details and third-party attributions.
