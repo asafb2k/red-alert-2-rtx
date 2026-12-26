@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 DEFAULT_DB_PATH = os.environ.get("RA2R_GPUQ_DB", r"D:\RA2-Graphics\cache\gpuq.db")
 
 KIND_LIMITS: Dict[str, int] = {
-    "cycles": 2,
+    "cycles": 3,
     "gen3d": 1,
     "engine": 1,
 }
