@@ -115,6 +115,13 @@ enum class Faction {
     Neutral = 2
 };
 
+struct BattleAudioEvent {
+    float t = 0.0f;
+    std::string type;
+    glm::vec3 pos = glm::vec3(0.0f);
+    float intensity = 1.0f;
+};
+
 struct AppConfig {
     uint32_t width = 1920;
     uint32_t height = 1080;
@@ -137,6 +144,7 @@ struct AppConfig {
     uint32_t videoFrames = 0;     // --video-frames <N>: dump N deterministic sequential PNGs
     uint32_t videoFps = 60;       // --fps 30|60: fixed sim/camera timestep for video capture
     bool cinematicOrbit = false;  // --orbit: smooth cinematic camera orbit during showcase/video
+    bool battleReel = false;      // --battle-reel: 35.5s scripted 5-act viral battle showcase + NVENC pipe
 };
 
 struct PassTimingsMs {

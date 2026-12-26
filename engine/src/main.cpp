@@ -49,6 +49,7 @@ void PrintUsage() {
         "  --video-frames <N>      Dump N sequential frames (frame_0000.png..) for FFmpeg NVENC video\n"
         "  --fps <30|60>           Fixed simulation/camera FPS for --video-frames (default: 60)\n"
         "  --orbit                 Smooth cinematic camera orbit sweep during showcase/video\n"
+        "  --battle-reel           35.5s 5-act scripted viral battle showcase (direct 4K60 NVENC pipe + events JSON)\n"
         "  --benchmark             Measure & print detailed per-pass GPU timings + FPS\n"
         "  --validate              Enable VK_LAYER_KHRONOS_validation\n"
         "  --rtx <0|1>             Start with hardware RT on (1) or off (0)\n"
@@ -83,6 +84,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--video-frames") { cfg.videoFrames = static_cast<uint32_t>(std::stoul(nextVal())); cfg.saveAllFrames = true; cfg.captureClean = true; cfg.headless = true; }
         else if (a == "--fps")          { cfg.videoFps = std::clamp<uint32_t>(static_cast<uint32_t>(std::stoul(nextVal())), 15u, 120u); }
         else if (a == "--orbit")        { cfg.cinematicOrbit = true; }
+        else if (a == "--battle-reel")  { cfg.battleReel = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -124,6 +126,67 @@ struct InteractiveContext {
     bool draggingOrbit = false;
     double lastMouseX = 0.0, lastMouseY = 0.0;
 };
+
+int EvalBattleReelCamera(float tSec, ra2r::CameraState& cam) {
+    auto smooth01 = [](float x) {
+        x = std::clamp(x, 0.0f, 1.0f);
+        return x * x * (3.0f - 2.0f * x);
+    };
+    auto lerpV3 = [](glm::vec3 a, glm::vec3 b, float u) { return a + (b - a) * u; };
+    auto lerpF  = [](float a, float b, float u) { return a + (b - a) * u; };
+
+    cam.fovDeg = 39.0f;
+
+    if (tSec < 4.5f) {
+        // ACT 1 (0.0 - 4.5s): Clear hero close-up on massive 14-tank Soviet column + low-gliding Kirovs -> pull-back reveal!
+        float u = smooth01(tSec / 4.5f);
+        cam.target   = lerpV3({28.0f, 3.0f,  0.0f}, {13.0f, 2.2f,  0.0f}, u);
+        cam.distance = lerpF(24.5f, 40.0f, u);
+        cam.pitchDeg = lerpF(26.0f, 33.5f, u);
+        cam.yawDeg   = lerpF( 22.0f, -10.0f, u);
+        return 0;
+    } else if (tSec < 9.0f) {
+        // ACT 2 (4.5 - 9.0s): Hard Cut -> Allied Defense Line (Prism Towers, Patriot 9.30/10, Grizzlies, Chronosphere) opens fire!
+        float u = smooth01((tSec - 4.5f) / 4.5f);
+        cam.target   = lerpV3({-17.5f, 2.8f, -1.8f}, {-13.5f, 2.5f,  0.2f}, u);
+        cam.distance = lerpF(27.5f, 36.5f, u);
+        cam.pitchDeg = lerpF(28.5f, 33.5f, u);
+        cam.yawDeg   = lerpF( 26.0f,  14.0f, u);
+        return 1;
+    } else if (tSec < 21.5f) {
+        // ACT 3 (9.0 - 21.5s): Hard Cut -> Chaotic Bridge Clash -> Sweeping Track West with Iron Curtain & Chronosphere!
+        if (tSec < 15.5f) {
+            float u = smooth01((tSec - 9.0f) / 6.5f);
+            cam.target   = lerpV3({ 1.5f, 2.0f,  0.0f}, {-1.5f, 2.0f,  0.0f}, u);
+            cam.distance = lerpF(35.0f, 42.5f, u);
+            cam.pitchDeg = lerpF(34.0f, 37.5f, u);
+            cam.yawDeg   = lerpF(-15.0f,  16.0f, u);
+        } else {
+            float u = smooth01((tSec - 15.5f) / 6.0f);
+            cam.target   = lerpV3({-1.5f, 2.0f,  0.0f}, {-12.5f, 2.2f, -0.8f}, u);
+            cam.distance = lerpF(42.5f, 34.5f, u);
+            cam.pitchDeg = lerpF(37.5f, 33.5f, u);
+            cam.yawDeg   = lerpF( 16.0f,   8.0f, u);
+        }
+        return 2;
+    } else if (tSec < 32.0f) {
+        // ACT 4 (21.5 - 32.0s): Hard Cut -> Allied Base Breach + Kirov Bombing + Building _D/_HULK + Weather Lightning Storm!
+        float u = smooth01((tSec - 21.5f) / 10.5f);
+        cam.target   = lerpV3({-25.5f, 3.2f, -4.5f}, {-20.5f, 3.2f,  0.5f}, u);
+        cam.distance = lerpF(36.0f, 46.0f, u);
+        cam.pitchDeg = lerpF(32.5f, 36.5f, u);
+        cam.yawDeg   = lerpF( 20.0f,  -8.0f, u);
+        return 3;
+    } else {
+        // ACT 5 (32.0 - 35.5s): Hard Cut -> Majestic Wide Pull-Back Hero Finale over cratered smoking 4K RT battlefield!
+        float u = smooth01((tSec - 32.0f) / 3.5f);
+        cam.target   = lerpV3({-5.0f, 2.0f,  0.0f}, {-2.0f, 2.0f,  0.0f}, u);
+        cam.distance = lerpF(45.0f, 64.0f, u);
+        cam.pitchDeg = lerpF(36.0f, 42.5f, u);
+        cam.yawDeg   = lerpF(-10.0f,   6.0f, u);
+        return 4;
+    }
+}
 
 } // namespace
 
@@ -205,6 +268,9 @@ int main(int argc, char** argv) {
             scene.Camera().distance = 66.0f;
             scene.Camera().pitchDeg = 44.0f;
             scene.Camera().yawDeg   = (startFaction == ra2r::Faction::Allies) ? -14.0f : 14.0f;
+        } else if (cfg.battleReel) {
+            sim.InitBattleReel();
+            EvalBattleReelCamera(0.0f, scene.Camera());
         } else {
             sim.InitShowcaseBattle();
             scene.Camera().target   = {0.0f, 1.8f, 0.0f};
@@ -234,6 +300,225 @@ int main(int argc, char** argv) {
               accelMgr.TotalBlasOriginalBytes() > 0
                   ? (1.0 - double(accelMgr.TotalBlasCompactedBytes()) / double(accelMgr.TotalBlasOriginalBytes())) * 100.0
                   : 0.0);
+
+    // =========================================================================
+    // SCRIPTED 35.5s 5-ACT VIRAL BATTLE REEL MODE (Direct 4K60 NVENC Pipe!)
+    // =========================================================================
+    if (cfg.battleReel) {
+        std::string outDir = cfg.outDir.empty() ? "battle_showcase" : cfg.outDir;
+        std::filesystem::create_directories(outDir);
+
+        const uint32_t fps = std::max(cfg.videoFps, 30u);
+        const float fixedDt = 1.0f / float(fps);
+        const float durationSec = 35.5f;
+        const uint32_t totalVideoFrames = static_cast<uint32_t>(std::round(durationSec * float(fps)));
+
+        std::vector<ra2r::BattleAudioEvent> battleEvents;
+        sim.SetEventLog(&battleEvents);
+        nlohmann::json camTrackJson = nlohmann::json::array();
+
+        std::string rawVideoPath = outDir + "/raw_4k60_video.mp4";
+        const char* envFf = std::getenv("FFMPEG_EXE");
+        std::string ffExe = (envFf && envFf[0] != '\0') ? std::string(envFf) : std::string("ffmpeg");
+        std::ostringstream ffCmd;
+        ffCmd << ffExe
+              << " -y -hide_banner -loglevel warning"
+              << " -f image2pipe -vcodec bmp -r " << fps << " -i -"
+              << " -c:v h264_nvenc -preset p6 -rc vbr -cq 17 -b:v 45M -maxrate 65M -bufsize 90M"
+              << " -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709"
+              << " -movflags +faststart " << rawVideoPath;
+
+        // Constant 122-byte BITMAPV4HEADER (BI_BITFIELDS RGBA8, top-down) -> ZERO channel swizzle, ZERO copy!
+        uint8_t bmpHdr[122]{};
+        auto putU16 = [&](size_t off, uint16_t v) { std::memcpy(bmpHdr + off, &v, 2); };
+        auto putU32 = [&](size_t off, uint32_t v) { std::memcpy(bmpHdr + off, &v, 4); };
+        auto putI32 = [&](size_t off, int32_t  v) { std::memcpy(bmpHdr + off, &v, 4); };
+        const uint32_t imgBytes = cfg.width * cfg.height * 4u;
+        bmpHdr[0] = 'B'; bmpHdr[1] = 'M';
+        putU32(2, 122u + imgBytes);
+        putU32(10, 122u);
+        putU32(14, 108u); // BITMAPV4HEADER size
+        putI32(18, static_cast<int32_t>(cfg.width));
+        putI32(22, -static_cast<int32_t>(cfg.height)); // top-down scanlines
+        putU16(26, 1u);
+        putU16(28, 32u);  // 32 bpp
+        putU32(30, 3u);   // BI_BITFIELDS
+        putU32(34, imgBytes);
+        putI32(38, 2835);
+        putI32(42, 2835);
+        putU32(54, 0x000000FFu); // Red mask
+        putU32(58, 0x0000FF00u); // Green mask
+        putU32(62, 0x00FF0000u); // Blue mask
+        putU32(66, 0xFF000000u); // Alpha mask
+        putU32(70, 0x73524742u); // 'sRGB'
+
+        RA2R_INFO("BattleReel: Launching FFmpeg NVENC pipe (%ux%u @ %u fps, %u frames -> %s)",
+                  cfg.width, cfg.height, fps, totalVideoFrames, rawVideoPath.c_str());
+        FILE* ffPipe = _popen(ffCmd.str().c_str(), "wb");
+        if (!ffPipe) {
+            RA2R_ERROR("BattleReel: Failed to launch FFmpeg pipe!");
+            return 1;
+        }
+
+        const size_t frameByteCount = static_cast<size_t>(cfg.width) * cfg.height * 4u;
+        ra2r::PassTimingsMs sumT{}, minT{1e9, 1e9, 1e9, 1e9, 1e9, 1e9};
+        uint32_t timedCount = 0;
+
+        auto warmCut = [&](float tSec, uint32_t baseFrameIdx, int warmCount) {
+            scene.ResetTemporalHistory();
+            for (int w = 0; w < warmCount; ++w) {
+                scene.SyncFromSimulation(sim, 1.0f + tSec, baseFrameIdx + static_cast<uint32_t>(w),
+                                         cfg.width, cfg.height, cfg.rtxEnabled, false, 0.5f,
+                                         activeTod, accelMgr, texMgr);
+                ra2r::PassTimingsMs wt{};
+                renderer.RenderFrame(scene, accelMgr, wt, nullptr);
+            }
+        };
+
+        auto wallStart = std::chrono::steady_clock::now();
+        int prevAct = -1;
+        uint32_t renderCounter = 0;
+
+        const uint32_t kf1Frame = static_cast<uint32_t>(std::round(1.60f * float(fps)));
+        const uint32_t kf2Frame = static_cast<uint32_t>(std::round(6.20f * float(fps)));
+        const uint32_t kf3Frame = static_cast<uint32_t>(std::round(13.50f * float(fps)));
+        const uint32_t kf4Frame = static_cast<uint32_t>(std::round(26.80f * float(fps)));
+
+        for (uint32_t vf = 0; vf < totalVideoFrames; ++vf) {
+            float tSec = float(vf) * fixedDt;
+            sim.Tick(fixedDt);
+
+            int act = EvalBattleReelCamera(tSec, scene.Camera());
+            if (act != prevAct) {
+                if (prevAct >= 0) {
+                    battleEvents.push_back({tSec, "camera_cut", scene.Camera().target, 1.0f});
+                }
+                warmCut(tSec, renderCounter, (prevAct < 0) ? 8 : 4);
+                renderCounter += (prevAct < 0) ? 8u : 4u;
+                prevAct = act;
+            }
+
+            if (vf % std::max(1u, fps / 10u) == 0) {
+                glm::vec3 eye = scene.Camera().EyePosition();
+                camTrackJson.push_back({
+                    {"t", tSec},
+                    {"eye", {eye.x, eye.y, eye.z}},
+                    {"yaw_deg", scene.Camera().yawDeg},
+                    {"act", act}
+                });
+            }
+
+            scene.SyncFromSimulation(sim, 1.0f + tSec, renderCounter++, cfg.width, cfg.height,
+                                     cfg.rtxEnabled, false, 0.5f, activeTod, accelMgr, texMgr);
+
+            ra2r::PassTimingsMs t{};
+            if (!renderer.RenderFrame(scene, accelMgr, t, nullptr)) {
+                RA2R_ERROR("BattleReel: RenderFrame failed at frame %u", vf);
+                break;
+            }
+
+            if (vf >= 4 && t.totalGpuMs > 0.0) {
+                sumT.tlasBuildMs         += t.tlasBuildMs;
+                sumT.gbufferMs           += t.gbufferMs;
+                sumT.rtLightingMs        += t.rtLightingMs;
+                sumT.denoiseMs           += t.denoiseMs;
+                sumT.vfxBloomCompositeMs += t.vfxBloomCompositeMs;
+                sumT.totalGpuMs          += t.totalGpuMs;
+                minT.totalGpuMs           = std::min(minT.totalGpuMs, t.totalGpuMs);
+                timedCount++;
+            }
+
+            const void* rgba = renderer.ReadbackMappedRGBA();
+            if (!rgba || fwrite(bmpHdr, 1, sizeof(bmpHdr), ffPipe) != sizeof(bmpHdr) ||
+                fwrite(rgba, 1, frameByteCount, ffPipe) != frameByteCount) {
+                RA2R_ERROR("BattleReel: Failed writing frame %u to FFmpeg pipe!", vf);
+                break;
+            }
+
+            if (vf == kf1Frame) renderer.SaveScreenshotPNG(outDir + "/kf_01_advance.png");
+            if (vf == kf2Frame) renderer.SaveScreenshotPNG(outDir + "/kf_02_volley.png");
+            if (vf == kf3Frame) renderer.SaveScreenshotPNG(outDir + "/kf_03_clash.png");
+            if (vf == kf4Frame) renderer.SaveScreenshotPNG(outDir + "/kf_04_breach.png");
+
+            if ((vf + 1) % (fps * 5) == 0 || vf + 1 == totalVideoFrames) {
+                double elap = std::chrono::duration<double>(std::chrono::steady_clock::now() - wallStart).count();
+                RA2R_INFO("BattleReel Progress: %u / %u frames (%.1fs / %.1fs) | wall %.1fs | entities %zu",
+                          vf + 1, totalVideoFrames, tSec, durationSec, elap, sim.Entities().size());
+            }
+        }
+
+        vkDeviceWaitIdle(ctx.Device());
+        int ffRc = _pclose(ffPipe);
+        double wallSec = std::chrono::duration<double>(std::chrono::steady_clock::now() - wallStart).count();
+
+        // Export exact frame-synced battle_events.json for procedural 48 kHz audio synthesis!
+        nlohmann::json evArr = nlohmann::json::array();
+        for (const auto& ev : battleEvents) {
+            evArr.push_back({
+                {"t", ev.t},
+                {"type", ev.type},
+                {"pos", {ev.pos.x, ev.pos.y, ev.pos.z}},
+                {"intensity", ev.intensity}
+            });
+        }
+        nlohmann::json timelineJson;
+        timelineJson["duration_sec"] = durationSec;
+        timelineJson["fps"] = fps;
+        timelineJson["width"] = cfg.width;
+        timelineJson["height"] = cfg.height;
+        timelineJson["camera_track"] = camTrackJson;
+        timelineJson["events"] = evArr;
+        {
+            std::ofstream ef(outDir + "/battle_events.json");
+            if (ef.is_open()) ef << timelineJson.dump(2);
+        }
+
+        double avgGpuMs = (timedCount > 0) ? (sumT.totalGpuMs / timedCount) : 0.0;
+        double avgFps   = (avgGpuMs > 0.001) ? (1000.0 / avgGpuMs) : 0.0;
+        double peakFps  = (minT.totalGpuMs > 0.001 && minT.totalGpuMs < 1e8) ? (1000.0 / minT.totalGpuMs) : 0.0;
+
+        RA2R_INFO("================ BATTLE REEL 4K60 CAPTURE COMPLETE ================");
+        RA2R_INFO("  GPU: %s | %ux%u @ %u fps (%u frames) | wall %.2fs | ffmpeg exit=%d",
+                  ctx.GpuName().c_str(), cfg.width, cfg.height, fps, totalVideoFrames, wallSec, ffRc);
+        RA2R_INFO("  Real-Time GPU FPS: avg %.1f FPS (%.2f ms) | peak %.1f FPS (%.2f ms)",
+                  avgFps, avgGpuMs, peakFps, minT.totalGpuMs);
+        RA2R_INFO("  Logged Audio Events: %zu | Validation Errors: %u",
+                  battleEvents.size(), ctx.ValidationErrorCount());
+        RA2R_INFO("===================================================================");
+
+        nlohmann::json bj;
+        bj["gpu"] = ctx.GpuName();
+        bj["mode"] = "battle_reel";
+        bj["width"] = cfg.width;
+        bj["height"] = cfg.height;
+        bj["fps"] = fps;
+        bj["frames"] = totalVideoFrames;
+        bj["duration_sec"] = durationSec;
+        bj["wall_sec"] = wallSec;
+        bj["ffmpeg_exit"] = ffRc;
+        bj["avg_gpu_fps"] = avgFps;
+        bj["peak_gpu_fps"] = peakFps;
+        bj["avg_gpu_ms"] = avgGpuMs;
+        bj["peak_gpu_ms"] = minT.totalGpuMs;
+        bj["tlas_instances"] = accelMgr.LastTlasInstances();
+        bj["tlas_triangles"] = accelMgr.LastTlasTriangles();
+        bj["blas_count"] = accelMgr.BlasCount();
+        bj["events_logged"] = battleEvents.size();
+        bj["validation_errors"] = ctx.ValidationErrorCount();
+        {
+            std::ofstream bf(outDir + "/benchmark_battle_reel.json");
+            if (bf.is_open()) bf << bj.dump(2);
+        }
+
+        uint32_t valErrs = ctx.ValidationErrorCount();
+        hud.Shutdown();
+        renderer.Shutdown();
+        texMgr.Shutdown();
+        accelMgr.Shutdown();
+        ctx.Shutdown();
+        audio.Shutdown();
+        return (valErrs == 0 && ffRc == 0) ? 0 : 2;
+    }
 
     // =========================================================================
     // HEADLESS / SCRIPTED 4K CAPTURE & BENCHMARK MODE

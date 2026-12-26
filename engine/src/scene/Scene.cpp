@@ -41,16 +41,18 @@ void AppendQuad(std::vector<VfxVertex>& out,
 void AppendLightningArc(std::vector<VfxVertex>& out, const glm::vec3& start, const glm::vec3& end,
                         const glm::vec3& color, float intensity, float width,
                         const glm::vec3& camPos, uint32_t seedBase) {
-    const int segs = 16;
+    const float span = glm::length(end - start);
+    const int segs = (span > 24.0f) ? 26 : 18;
+    const float jitterAmp = std::clamp(span * 0.065f, 1.1f, 2.8f);
     glm::vec3 prevP = start;
     for (int i = 1; i <= segs; ++i) {
         float f = float(i) / float(segs);
         glm::vec3 p = glm::mix(start, end, f);
         if (i < segs) {
             float env = std::sin(f * 3.14159265f);
-            float jx = (Hash1(seedBase * 131u + i * 17u + 1u) - 0.5f) * 1.4f * env;
-            float jy = (Hash1(seedBase * 131u + i * 17u + 2u) - 0.5f) * 1.1f * env + 0.55f * env;
-            float jz = (Hash1(seedBase * 131u + i * 17u + 3u) - 0.5f) * 1.4f * env;
+            float jx = (Hash1(seedBase * 131u + i * 17u + 1u) - 0.5f) * jitterAmp * env;
+            float jy = (Hash1(seedBase * 131u + i * 17u + 2u) - 0.5f) * (jitterAmp * 0.65f) * env + 0.35f * env;
+            float jz = (Hash1(seedBase * 131u + i * 17u + 3u) - 0.5f) * jitterAmp * env;
             p += glm::vec3(jx, jy, jz);
         }
         glm::vec3 segDir = glm::normalize(p - prevP);
@@ -58,28 +60,28 @@ void AppendLightningArc(std::vector<VfxVertex>& out, const glm::vec3& start, con
         glm::vec3 right = glm::normalize(glm::cross(segDir, glm::normalize(camPos - mid))) * width;
         float v0 = float(i - 1) / float(segs);
         float v1 = float(i) / float(segs);
-        glm::vec4 col(color * intensity, 1.0f);
+        glm::vec4 col(color * intensity, 0.72f);
         AppendQuad(out, prevP - right, prevP + right, p + right, p - right,
                    {0, v0}, {1, v0}, {1, v1}, {0, v1}, col);
 
-        // Emit 2 dramatic forked secondary lightning branches mid-arc!
-        if ((i == 4 || i == 9) && width > 0.12f) {
+        // Emit crisp forked secondary lightning branches mid-arc!
+        if ((i == segs / 3 || i == (segs * 2) / 3) && width > 0.09f) {
             glm::vec3 branchPrev = p;
             glm::vec3 mainDir = glm::normalize(end - start);
             glm::vec3 side = glm::normalize(glm::cross(mainDir, glm::vec3(0, 1, 0)) + glm::vec3(0.01f, 0.0f, 0.01f));
-            float sign = (i == 4) ? 1.0f : -1.0f;
-            glm::vec3 bDir = glm::normalize(mainDir * 0.55f + side * (0.75f * sign) + glm::vec3(0.0f, -0.35f, 0.0f));
-            float bLen = glm::length(end - start) * 0.24f;
-            for (int bs = 1; bs <= 4; ++bs) {
-                float bf = float(bs) / 4.0f;
+            float sign = (i == segs / 3) ? 1.0f : -1.0f;
+            glm::vec3 bDir = glm::normalize(mainDir * 0.55f + side * (0.80f * sign) + glm::vec3(0.0f, -0.40f, 0.0f));
+            float bLen = span * 0.22f;
+            for (int bs = 1; bs <= 5; ++bs) {
+                float bf = float(bs) / 5.0f;
                 glm::vec3 bp = p + bDir * (bLen * bf) + glm::vec3(
-                    (Hash1(seedBase * 193u + i * 29u + bs * 7u + 1u) - 0.5f) * 0.9f * bf,
-                    (Hash1(seedBase * 193u + i * 29u + bs * 7u + 2u) - 0.5f) * 0.7f * bf,
-                    (Hash1(seedBase * 193u + i * 29u + bs * 7u + 3u) - 0.5f) * 0.9f * bf);
+                    (Hash1(seedBase * 193u + i * 29u + bs * 7u + 1u) - 0.5f) * 1.05f * bf,
+                    (Hash1(seedBase * 193u + i * 29u + bs * 7u + 2u) - 0.5f) * 0.75f * bf,
+                    (Hash1(seedBase * 193u + i * 29u + bs * 7u + 3u) - 0.5f) * 1.05f * bf);
                 glm::vec3 bSegDir = glm::normalize(bp - branchPrev);
                 glm::vec3 bMid = (branchPrev + bp) * 0.5f;
-                glm::vec3 bRight = glm::normalize(glm::cross(bSegDir, glm::normalize(camPos - bMid))) * (width * 0.48f * (1.1f - bf * 0.6f));
-                glm::vec4 bCol(color * (intensity * 0.72f * (1.0f - bf * 0.35f)), 1.0f);
+                glm::vec3 bRight = glm::normalize(glm::cross(bSegDir, glm::normalize(camPos - bMid))) * (width * 0.42f * (1.05f - bf * 0.65f));
+                glm::vec4 bCol(color * (intensity * 0.68f * (1.0f - bf * 0.35f)), 0.65f);
                 AppendQuad(out, branchPrev - bRight, branchPrev + bRight, bp + bRight, bp - bRight,
                            {0, 0}, {1, 0}, {1, 1}, {0, 1}, bCol);
                 branchPrev = bp;
@@ -719,33 +721,56 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             }
         }
 
-        // Damaged (<50% HP) & Wreck smoldering smoke/fire plumes!
+        // Punchy Cannon / Rocket Muzzle Flash Flare + brief dynamic RT light right on firing!
+        if (!e.isHulk && e.weaponGlow > 0.72f && def->weapon != WeaponKind::None) {
+            float mf = (e.weaponGlow - 0.72f) / 0.28f;
+            glm::vec3 mPos = e.pos + glm::vec3(std::sin(e.turretYawRad) * 2.1f, def->height * 0.78f, std::cos(e.turretYawRad) * 2.1f);
+            if (def->weapon == WeaponKind::Cannon || def->weapon == WeaponKind::DualCannon || def->weapon == WeaponKind::Rocket) {
+                AppendRadialPuff(vfxVertices_, mPos, (def->weapon == WeaponKind::DualCannon ? 1.55f : 1.15f) * mf,
+                                 glm::vec3(3.6f, 2.2f, 0.65f), 0.85f * mf, camPos);
+                if (gpuLights_.size() < 30) {
+                    gpuLights_.push_back({{mPos.x, mPos.y + 0.4f, mPos.z, 14.0f},
+                                          {1.0f, 0.68f, 0.22f, 22.0f * mf},
+                                          {0.5f, 1.0f, 0.0f, 0.0f}});
+                }
+            }
+        }
+
+        // Damaged (<50% HP) & Wreck towering dark smoke + flickering flame plumes!
         if (e.isHulk || (e.hp < e.maxHp * 0.5f && e.buildProgress >= 0.99f)) {
-            for (int k = 0; k < 3; ++k) {
-                float ph = std::fmod(timeSec * 0.45f + float(k) / 3.0f + float(e.id) * 0.17f, 1.0f);
-                glm::vec3 sp = e.pos + glm::vec3(std::sin(ph * 5.0f + k) * 0.4f, 1.2f + ph * 4.2f, std::cos(ph * 4.0f + k) * 0.4f);
-                glm::vec3 col = (ph < 0.30f) ? glm::vec3(2.4f, 0.85f, 0.18f) : glm::vec3(0.08f, 0.07f, 0.07f);
-                AppendRadialPuff(vfxVertices_, sp, 0.75f + ph * 1.3f, col, std::sin(ph * 3.14159f) * 0.55f, camPos);
+            int plumeN = (e.category == UnitCategory::Building || e.category == UnitCategory::Defense) ? 6 : 4;
+            float riseH = (e.category == UnitCategory::Building) ? 8.2f : 5.6f;
+            for (int k = 0; k < plumeN; ++k) {
+                float ph = std::fmod(timeSec * 0.36f + float(k) / float(plumeN) + float(e.id) * 0.19f, 1.0f);
+                glm::vec3 sp = e.pos + glm::vec3(
+                    std::sin(ph * 5.0f + float(k)) * (0.45f + ph * 0.85f),
+                    1.0f + ph * riseH,
+                    std::cos(ph * 4.2f + float(k)) * (0.45f + ph * 0.85f));
+                glm::vec3 col = (ph < 0.22f)
+                    ? glm::vec3(3.0f, 0.90f, 0.16f)
+                    : glm::mix(glm::vec3(0.14f, 0.06f, 0.03f), glm::vec3(0.025f, 0.024f, 0.022f), std::clamp((ph - 0.22f) * 2.5f, 0.0f, 1.0f));
+                float sz = (0.85f + ph * 1.95f) * (e.category == UnitCategory::Building ? 1.35f : 1.0f);
+                AppendRadialPuff(vfxVertices_, sp, sz, col, std::sin(ph * 3.14159f) * 0.86f, camPos);
             }
         }
     }
 
-    // 3. Active Combat Beams (Branching Tesla Arcs, Dual-Core Prismatic Prism Lasers, Weather Storm Bolts!) + Dynamic RT Lights
+    // 3. Active Combat Beams (Razor-Sharp Branching Tesla Arcs, Surgical Dual-Core Prism Lasers, Weather Storm Bolts!)
     for (size_t bi = 0; bi < sim.Beams().size(); ++bi) {
         const auto& b = sim.Beams()[bi];
         float fade = std::clamp(1.0f - b.age / std::max(b.duration, 0.05f), 0.0f, 1.0f);
         if (b.isLightning) {
             uint32_t seed = static_cast<uint32_t>(timeSec * 22.0f) + static_cast<uint32_t>(bi * 137);
-            AppendLightningArc(vfxVertices_, b.start, b.end, b.color, b.intensity * fade, b.width, camPos, seed);
-            // White-hot electric core inside lightning bolt
-            AppendLightningArc(vfxVertices_, b.start, b.end, glm::vec3(0.85f, 0.95f, 1.0f), b.intensity * 1.15f * fade, b.width * 0.35f, camPos, seed);
+            float boltW = std::min(b.width, 0.19f);
+            AppendLightningArc(vfxVertices_, b.start, b.end, b.color, b.intensity * 0.88f * fade, boltW, camPos, seed);
+            AppendLightningArc(vfxVertices_, b.start, b.end, glm::vec3(0.92f, 0.97f, 1.0f), b.intensity * 1.25f * fade, boltW * 0.30f, camPos, seed);
         } else {
-            // Outer prismatic refraction sheath + blazing white-gold laser core!
-            AppendBeamShaft(vfxVertices_, b.start, b.end, b.color, b.intensity * 0.70f * fade, b.width * 1.45f, camPos);
-            AppendBeamShaft(vfxVertices_, b.start, b.end, glm::vec3(1.0f, 0.98f, 0.90f), b.intensity * 1.35f * fade, b.width * 0.45f, camPos);
-            // Impact flare puff for crisp specular water/armor reflection
-            if (b.width >= 0.15f) {
-                AppendRadialPuff(vfxVertices_, b.end, b.width * 4.5f * fade, b.color * (b.intensity * 0.55f), 0.65f * fade, camPos);
+            // Surgical prismatic laser sheath + blazing hairline white-gold core!
+            float beamW = std::min(b.width, 0.16f);
+            AppendBeamShaft(vfxVertices_, b.start, b.end, b.color, b.intensity * 0.65f * fade, beamW * 1.30f, camPos);
+            AppendBeamShaft(vfxVertices_, b.start, b.end, glm::vec3(1.0f, 0.98f, 0.90f), b.intensity * 1.35f * fade, beamW * 0.36f, camPos);
+            if (b.width >= 0.12f) {
+                AppendRadialPuff(vfxVertices_, b.end, beamW * 5.2f * fade, b.color * (b.intensity * 0.55f), 0.68f * fade, camPos);
             }
         }
         if (gpuLights_.size() < 32) {
@@ -756,54 +781,81 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         }
     }
 
-    // 4. Active Projectiles (Glowing cannon shells, V3 rockets, Kirov tumbling bombs, Tactical Nuke ICBM!)
+    // 4. Active Projectiles (Glowing cannon shells, arcing Patriot/V3 rockets with smoke trails, Kirov bombs, Nuke!)
     for (const auto& p : sim.Projectiles()) {
         bool isBomb = (p.kind == WeaponKind::Bomb);
-        float len = p.isNuke ? 6.5f : (isBomb ? 2.2f : 1.6f);
-        float wid = p.isNuke ? 0.60f : (isBomb ? 0.28f : 0.16f);
-        glm::vec3 tail = p.pos - glm::normalize(p.vel) * len;
-        glm::vec3 col = p.isNuke ? glm::vec3(1.0f, 0.65f, 0.15f) : (isBomb ? glm::vec3(1.0f, 0.55f, 0.18f) : glm::vec3(1.0f, 0.80f, 0.30f));
-        AppendBeamShaft(vfxVertices_, tail, p.pos, col, p.isNuke ? 14.0f : 6.0f, wid, camPos);
-        if (isBomb || p.isNuke) {
-            AppendRadialPuff(vfxVertices_, tail, isBomb ? 0.65f : 1.6f, glm::vec3(0.14f, 0.12f, 0.11f), 0.48f, camPos);
+        bool isRocket = (p.kind == WeaponKind::Rocket && !p.isNuke);
+        float len = p.isNuke ? 6.5f : (isRocket ? 2.6f : (isBomb ? 2.2f : 1.8f));
+        float wid = p.isNuke ? 0.60f : (isRocket ? 0.22f : (isBomb ? 0.28f : 0.17f));
+        glm::vec3 dir = glm::normalize(p.vel);
+        glm::vec3 tail = p.pos - dir * len;
+        glm::vec3 col = p.isNuke ? glm::vec3(1.0f, 0.65f, 0.15f)
+                      : (isRocket ? glm::vec3(1.0f, 0.86f, 0.42f)
+                      : (isBomb ? glm::vec3(1.0f, 0.55f, 0.18f) : glm::vec3(1.0f, 0.84f, 0.35f)));
+        AppendBeamShaft(vfxVertices_, tail, p.pos, col, p.isNuke ? 14.0f : (isRocket ? 9.5f : 6.8f), wid, camPos);
+        if (isRocket) {
+            // Crisp Patriot SAM / V3 Rocket curling white-gray exhaust smoke trail!
+            for (int k = 0; k < 5; ++k) {
+                float dist = len * 0.75f + float(k) * 1.15f;
+                glm::vec3 sp = p.pos - dir * dist + glm::vec3(0.0f, float(k) * 0.08f, 0.0f);
+                AppendRadialPuff(vfxVertices_, sp, 0.32f + float(k) * 0.16f, glm::vec3(0.55f, 0.54f, 0.52f), 0.48f - float(k) * 0.07f, camPos);
+            }
+        } else if (isBomb || p.isNuke) {
+            AppendRadialPuff(vfxVertices_, tail, isBomb ? 0.75f : 1.6f, glm::vec3(0.14f, 0.12f, 0.11f), 0.52f, camPos);
         }
     }
 
-    // 5. Active Explosions: Tight Crisp Fireball Core + Contrasting Volumetric Smoke + Sharp Sparks!
+    // 5. Active Explosions: Blinding Flash + Fireball Core + Towering Dark Smoke + Tumbling Charred Debris + Sparks!
     for (size_t ei = 0; ei < sim.Explosions().size(); ++ei) {
         const auto& ex = sim.Explosions()[ei];
         float t = std::clamp(ex.age / std::max(ex.duration, 0.1f), 0.0f, 1.0f);
         float invT = 1.0f - t;
 
-        // Compact bright core (~45% tighter so bridge tanks stay razor-sharp!)
-        float coreRad = ex.radius * (ex.isNuke ? 0.90f : 0.42f) * (0.35f + 0.65f * std::sqrt(t));
-        float coreAlpha = invT * invT * (ex.isNuke ? 0.85f : 0.72f);
-        glm::vec3 fireCol = glm::mix(ex.color * (ex.isNuke ? 8.0f : 2.8f), glm::vec3(0.45f, 0.16f, 0.05f), std::pow(t, 0.55f));
-        AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0.0f, 0.35f + t * coreRad * 0.6f, 0.0f), coreRad, fireCol, coreAlpha, camPos);
+        // Blinding initial flash + fiery orange fireball core
+        float coreRad = ex.radius * (ex.isNuke ? 0.92f : 0.52f) * (0.35f + 0.70f * std::sqrt(t));
+        float coreAlpha = invT * invT * (ex.isNuke ? 0.88f : 0.80f);
+        glm::vec3 hotColor = (t < 0.18f) ? glm::vec3(4.5f, 3.4f, 1.6f) : ex.color * (ex.isNuke ? 8.0f : 3.2f);
+        glm::vec3 fireCol = glm::mix(hotColor, glm::vec3(0.45f, 0.14f, 0.04f), std::pow(t, 0.55f));
+        AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0.0f, 0.38f + t * coreRad * 0.7f, 0.0f), coreRad, fireCol, coreAlpha, camPos);
 
-        // Contrasting dark charcoal volumetric smoke puffs billowing above/around the core
-        int smokeCount = ex.isNuke ? 5 : 3;
+        // Towering dark charcoal volumetric smoke plume billowing high above the blast!
+        int smokeCount = ex.isNuke ? 7 : 6;
         for (int k = 0; k < smokeCount; ++k) {
-            float ang = float(k) * 2.094f + float(ei) * 1.37f;
-            float spread = coreRad * (0.45f + 0.75f * t);
-            glm::vec3 off(std::cos(ang) * spread, coreRad * (0.55f + 1.35f * t) + float(k) * 0.25f, std::sin(ang) * spread);
-            float smokeRad = coreRad * (0.65f + 0.85f * t);
-            float smokeAlpha = std::sin(std::clamp(t * 1.15f, 0.0f, 1.0f) * 3.14159f) * 0.58f;
-            glm::vec3 smokeCol = glm::mix(glm::vec3(0.22f, 0.11f, 0.05f), glm::vec3(0.06f, 0.058f, 0.055f), std::clamp(t * 1.8f, 0.0f, 1.0f));
+            float ang = float(k) * 1.0472f + float(ei) * 1.37f;
+            float spread = coreRad * (0.35f + 0.85f * t) * (0.55f + 0.45f * Hash1(uint32_t(ei * 31 + k)));
+            glm::vec3 off(std::cos(ang) * spread, coreRad * (0.50f + 1.95f * t) + float(k) * 0.38f, std::sin(ang) * spread);
+            float smokeRad = coreRad * (0.72f + 1.15f * t);
+            float smokeAlpha = std::sin(std::clamp(t * 1.08f, 0.0f, 1.0f) * 3.14159f) * 0.86f;
+            glm::vec3 smokeCol = glm::mix(glm::vec3(0.18f, 0.08f, 0.03f), glm::vec3(0.025f, 0.024f, 0.022f), std::clamp(t * 1.85f, 0.0f, 1.0f));
             AppendRadialPuff(vfxVertices_, ex.pos + off, smokeRad, smokeCol, smokeAlpha, camPos);
         }
 
+        // Flying charred 3D-style debris chunks arcing out parabolically with gravity!
+        if (t < 0.85f) {
+            float dtDeb = ex.age;
+            for (int d = 0; d < 8; ++d) {
+                float a = float(d) * 0.7854f + float(ei) * 1.73f;
+                float spdH = (3.5f + 4.8f * Hash1(uint32_t(ei * 53 + d * 7))) * (ex.isNuke ? 2.2f : 1.0f);
+                float spdV = 5.5f + 5.0f * Hash1(uint32_t(ei * 71 + d * 11));
+                float yOff = std::max(0.15f, spdV * dtDeb - 4.9f * dtDeb * dtDeb);
+                glm::vec3 dp = ex.pos + glm::vec3(std::cos(a) * spdH * dtDeb, yOff, std::sin(a) * spdH * dtDeb);
+                float chunkSz = (0.18f + 0.16f * Hash1(uint32_t(ei * 19 + d))) * (1.0f - t * 0.5f);
+                glm::vec3 dCol = (d % 3 == 0 && t < 0.45f) ? glm::vec3(1.8f, 0.65f, 0.15f) : glm::vec3(0.06f, 0.055f, 0.05f);
+                AppendRadialPuff(vfxVertices_, dp, chunkSz, dCol, 0.90f * (1.0f - t * 0.6f), camPos);
+            }
+        }
+
         // Sharp ballistic sparks radiating outward from the blast core
-        if (t < 0.65f) {
-            float sparkFade = 1.0f - (t / 0.65f);
-            for (int s = 0; s < 5; ++s) {
-                float a = float(s) * 1.2566f + float(ei) * 2.11f;
-                float elev = 0.45f + 0.45f * std::sin(float(s) * 2.3f + float(ei));
+        if (t < 0.68f) {
+            float sparkFade = 1.0f - (t / 0.68f);
+            for (int s = 0; s < 7; ++s) {
+                float a = float(s) * 0.8976f + float(ei) * 2.11f;
+                float elev = 0.40f + 0.50f * std::sin(float(s) * 2.3f + float(ei));
                 glm::vec3 dir = glm::normalize(glm::vec3(std::cos(a), elev, std::sin(a)));
-                float dist = coreRad * (0.6f + 2.4f * t);
+                float dist = coreRad * (0.6f + 2.8f * t);
                 glm::vec3 p0 = ex.pos + dir * dist;
-                glm::vec3 p1 = p0 + dir * (0.55f * sparkFade + 0.18f) - glm::vec3(0.0f, 1.4f * t * t, 0.0f);
-                AppendBeamShaft(vfxVertices_, p0, p1, glm::vec3(1.0f, 0.80f, 0.35f), 4.2f * sparkFade, 0.045f, camPos);
+                glm::vec3 p1 = p0 + dir * (0.62f * sparkFade + 0.18f) - glm::vec3(0.0f, 1.8f * t * t, 0.0f);
+                AppendBeamShaft(vfxVertices_, p0, p1, glm::vec3(1.0f, 0.82f, 0.36f), 4.8f * sparkFade, 0.052f, camPos);
             }
         }
 

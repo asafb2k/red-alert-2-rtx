@@ -118,8 +118,10 @@ class Simulation {
 public:
     bool Init(SpatialAudioEngine* audio = nullptr);
     void InitShowcaseBattle();
+    void InitBattleReel();
     void InitSkirmish(Faction playerFaction);
 
+    void SetEventLog(std::vector<BattleAudioEvent>* log) { eventLog_ = log; }
     void Tick(float dt);
 
     // Player / AI Commands
@@ -164,12 +166,15 @@ private:
     void UpdateEntities(float dt);
     void UpdateProjectiles(float dt);
     void UpdateEffects(float dt);
+    void UpdateBattleReelDirector(float prevTime, float curTime);
+    void LogEvent(const std::string& type, const glm::vec3& pos, float intensity = 1.0f);
     void ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos);
     Entity* FindEntity(uint32_t id);
 
     RulesLoader rules_;
     BattlefieldMap map_;
     SpatialAudioEngine* audio_ = nullptr;
+    std::vector<BattleAudioEvent>* eventLog_ = nullptr;
 
     std::vector<Entity> entities_;
     std::vector<ActiveProjectile> projectiles_;
@@ -182,6 +187,7 @@ private:
     float showcaseWaveTimer_ = 0.0f;
     float showcaseSuperTimer_ = 14.0f;
     bool showcaseMode_ = true;
+    bool battleReelMode_ = false;
     Faction playerFaction_ = Faction::Allies;
     int winner_ = -1;
 };

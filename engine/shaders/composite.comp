@@ -118,9 +118,9 @@ void main() {
             hdr = mix(hdr, fogCol, fogFactor);
         }
 
-        // Composite 3D Volumetric VFX (Tesla lightning arcs, Prism beams, fire/smoke)
+        // Composite 3D Volumetric VFX (Tesla lightning arcs, Prism beams, dark war smoke, fireballs)
         vec4 vfx = texelFetch(vfxTex, px, 0);
-        hdr = hdr * (1.0 - clamp(vfx.a * 0.45, 0.0, 0.85)) + vfx.rgb;
+        hdr = hdr * (1.0 - clamp(vfx.a * 0.82, 0.0, 0.88)) + vfx.rgb;
 
         imageStore(outHDR, px, vec4(max(hdr, vec3(0.0)), 1.0));
         return;

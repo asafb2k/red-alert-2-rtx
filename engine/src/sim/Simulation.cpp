@@ -166,6 +166,323 @@ void Simulation::InitShowcaseBattle() {
     RA2R_INFO("Simulation: 4K RTX Battle Showcase initialized (%zu live entities)", entities_.size());
 }
 
+void Simulation::LogEvent(const std::string& type, const glm::vec3& pos, float intensity) {
+    if (eventLog_) {
+        eventLog_->push_back({simTime_, type, pos, intensity});
+    }
+}
+
+void Simulation::InitBattleReel() {
+    entities_.clear();
+    projectiles_.clear();
+    beams_.clear();
+    explosions_.clear();
+    map_.Init();
+    nextEntityId_ = 1;
+    simTime_ = 0.0f;
+    showcaseWaveTimer_ = 0.0f;
+    showcaseSuperTimer_ = 999.0f;
+    showcaseMode_ = false;
+    battleReelMode_ = true;
+    winner_ = -1;
+
+    for (int f = 0; f < 2; ++f) {
+        players_[f] = {};
+        players_[f].faction = (f == 0) ? Faction::Allies : Faction::Soviet;
+        players_[f].credits = 25000;
+        players_[f].rallyPoint = (f == 0) ? glm::vec2(-16.0f, 0.0f) : glm::vec2(16.0f, 0.0f);
+        players_[f].superweaponCharge = 1.0f;
+    }
+
+    // ---- ALLIED WEST BANK BASE (100% Real Gold-Stamped GLBs, ZERO Proxies, ZERO Overlaps) ----
+    SpawnEntity("all_conyard",         Faction::Allies, {-46.5f, -13.0f}, 0.0f);
+    SpawnEntity("all_war_factory",     Faction::Allies, {-28.5f, -12.5f}, 0.0f);
+    SpawnEntity("all_weather_control", Faction::Allies, {-46.5f, -26.5f}, 0.0f);
+    SpawnEntity("all_chronosphere",    Faction::Allies, {-29.5f, -25.0f}, 0.0f);
+    SpawnEntity("all_power_plant",     Faction::Allies, {-55.5f,  10.5f}, 0.0f);
+    SpawnEntity("all_power_plant",     Faction::Allies, {-55.5f,  23.5f}, 0.0f);
+    SpawnEntity("all_barracks",        Faction::Allies, {-34.5f,  25.5f}, 0.0f);
+    SpawnEntity("all_refinery",        Faction::Allies, {-34.5f,  13.5f}, 0.0f);
+    SpawnEntity("all_chrono_miner",    Faction::Allies, {-31.5f,  34.5f}, 0.4f);
+
+    // Allied Riverbank Defense Wall (Prism Towers + #1 Record 9.30/10 Patriot SAMs + Pillboxes + Deployed GI!)
+    SpawnEntity("all_prism_tower",     Faction::Allies, {-15.5f,  -8.8f}, 0.0f);
+    SpawnEntity("all_prism_tower",     Faction::Allies, {-15.5f,   8.8f}, 0.0f);
+    SpawnEntity("all_patriot",         Faction::Allies, {-16.5f, -16.2f}, 0.0f);
+    SpawnEntity("all_patriot",         Faction::Allies, {-16.5f,  15.8f}, 0.0f);
+    SpawnEntity("all_pillbox",         Faction::Allies, {-13.5f,  -5.6f}, kPi * 0.5f);
+    uint32_t giDep = SpawnEntity("all_gi", Faction::Allies, {-13.8f, 5.4f}, kPi * 0.5f);
+    if (Entity* gi = FindEntity(giDep)) gi->deployed = true;
+    SpawnEntity("all_gi",              Faction::Allies, {-14.5f,   6.9f}, kPi * 0.5f);
+
+    // Allied Armored Defense Line (spread wide across north/south firing lanes — ZERO pileups!)
+    SpawnEntity("all_grizzly",         Faction::Allies, {-13.0f,  -4.2f}, kPi * 0.5f);
+    SpawnEntity("all_grizzly",         Faction::Allies, {-13.5f,   4.2f}, kPi * 0.5f);
+    SpawnEntity("all_prism_tank",      Faction::Allies, {-20.5f,  -3.2f}, kPi * 0.5f);
+    SpawnEntity("all_prism_tank",      Faction::Allies, {-21.0f,   3.4f}, kPi * 0.5f);
+    SpawnEntity("all_mirage",          Faction::Allies, {-23.0f,  -8.0f}, kPi * 0.5f);
+    SpawnEntity("all_mirage",          Faction::Allies, {-23.0f,   8.2f}, kPi * 0.5f);
+
+    // ---- SOVIET EAST BANK BASE (100% Real Gold-Stamped GLBs) ----
+    SpawnEntity("sov_conyard",         Faction::Soviet, { 46.5f,  13.0f}, kPi);
+    SpawnEntity("sov_war_factory",     Faction::Soviet, { 28.5f,  12.5f}, kPi);
+    SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 46.5f,  26.5f}, kPi);
+    SpawnEntity("sov_iron_curtain",    Faction::Soviet, { 29.5f,  25.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.0f, -10.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.0f, -22.5f}, kPi);
+    SpawnEntity("sov_barracks",        Faction::Soviet, { 34.5f, -26.0f}, kPi);
+    SpawnEntity("sov_refinery",        Faction::Soviet, { 34.5f, -13.5f}, kPi);
+    SpawnEntity("sov_war_miner",       Faction::Soviet, { 31.5f, -34.5f}, -0.8f);
+    SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 15.5f,   8.8f}, kPi);
+    SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 15.5f,  -8.8f}, kPi);
+    SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f,  15.8f}, kPi);
+    SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f, -16.2f}, kPi);
+
+    // ---- MASSIVE SOVIET ARMORED SPEARHEAD + TWIN KIROVS (Act 1 Hero Column marching WEST = -PI/2!) ----
+    auto spawnSovAdv = [&](const std::string& defId, glm::vec2 startXZ, glm::vec2 goalXZ) {
+        uint32_t id = SpawnEntity(defId, Faction::Soviet, startXZ, -kPi * 0.5f);
+        if (Entity* e = FindEntity(id)) {
+            const UnitDef* d = rules_.Find(defId);
+            if (d && d->flyAltitude > 0.5f) {
+                e->path = {goalXZ};
+            } else {
+                e->path = {{goalXZ.x, goalXZ.y}};
+            }
+        }
+        return id;
+    };
+
+    // Massive 14-tank Soviet Armored Division in wide clean staggered waves + 2 low-gliding Kirov Airships overhead!
+    // Wave 1 (Bridgehead Spearhead — crisp 2-lane bridge alignment)
+    spawnSovAdv("sov_rhino",       {15.0f, -2.1f}, {-20.0f, -6.5f});
+    spawnSovAdv("sov_apocalypse",  {21.5f,  2.1f}, {-22.0f,  6.5f});
+    spawnSovAdv("sov_tesla_tank",  {22.0f, -2.3f}, {-19.0f, -3.0f});
+    // Wave 2 (Main Heavy Column)
+    spawnSovAdv("sov_apocalypse",  {28.5f, -2.0f}, {-25.0f, -5.0f});
+    spawnSovAdv("sov_rhino",       {28.0f,  2.4f}, {-20.0f,  4.5f});
+    spawnSovAdv("sov_rhino",       {25.5f, -7.2f}, {-18.0f, -8.0f});
+    spawnSovAdv("sov_tesla_tank",  {26.0f,  7.2f}, {-18.0f,  8.0f});
+    // Wave 3 (Heavy Reserve & Rocket Artillery)
+    spawnSovAdv("sov_apocalypse",  {35.5f,  2.1f}, {-24.0f,  2.0f});
+    spawnSovAdv("sov_apocalypse",  {35.0f, -2.4f}, {-26.0f, -2.5f});
+    spawnSovAdv("sov_rhino",       {32.5f,  7.0f}, {-21.0f,  6.5f});
+    spawnSovAdv("sov_rhino",       {33.0f, -7.2f}, {-21.0f, -6.5f});
+    spawnSovAdv("sov_tesla_tank",  {41.0f,  2.2f}, {-22.0f,  1.5f});
+    spawnSovAdv("sov_v3",          {41.5f, -2.2f}, { 22.0f, -2.2f});
+    spawnSovAdv("sov_v3",          {46.5f,  2.0f}, { 24.0f,  2.0f});
+    spawnSovAdv("sov_conscript",   {17.0f, -5.5f}, {  8.0f, -4.5f});
+    spawnSovAdv("sov_conscript",   {19.0f, -6.5f}, { 10.0f, -5.5f});
+
+    // Twin Kirov Airships gliding majestically low overhead (visible right inside Act 1 close-up & casting RT shadows!)
+    uint32_t k1 = spawnSovAdv("sov_kirov", {22.5f, -4.2f}, {-32.0f, -10.5f});
+    uint32_t k2 = spawnSovAdv("sov_kirov", {31.5f,  3.8f}, {-28.0f,  -2.5f});
+    if (Entity* ke = FindEntity(k1)) ke->pos.y = BattlefieldMap::HeightAt(ke->pos.x, ke->pos.z) + 10.2f;
+    if (Entity* ke = FindEntity(k2)) ke->pos.y = BattlefieldMap::HeightAt(ke->pos.x, ke->pos.z) + 11.4f;
+
+    // Pre-paint subtle worn tank ruts & opening skirmish craters on approaches
+    map_.PaintTrackRut(24.0f,  2.0f, 1.4f);
+    map_.PaintTrackRut(20.0f, -2.0f, 1.4f);
+    map_.PaintScorchCrater(-1.5f,  1.2f, 2.6f, 0.78f);
+    map_.PaintScorchCrater( 4.0f, -1.5f, 2.4f, 0.72f);
+
+    RA2R_INFO("Simulation: 35.5s Viral Battle Reel initialized (%zu live entities)", entities_.size());
+}
+
+void Simulation::UpdateBattleReelDirector(float prevT, float curT) {
+    auto crossed = [&](float t) { return prevT < t && curT >= t; };
+
+    auto fireVolleyProjectile = [&](Faction fac, WeaponKind kind, glm::vec3 start, glm::vec3 target,
+                                    float speed, float dmg, float splash, float arcLift = 0.0f) {
+        ActiveProjectile p{};
+        p.pos = start;
+        p.targetPos = target;
+        glm::vec3 dir = glm::normalize(target - start);
+        p.vel = dir * speed + glm::vec3(0.0f, arcLift, 0.0f);
+        p.faction = fac;
+        p.kind = kind;
+        p.damage = dmg;
+        p.splashRadius = splash;
+        p.life = 4.5f;
+        projectiles_.push_back(p);
+    };
+
+    // ---- ACT 1 (0.0-4.5s): Soviet Spearhead Rolling Barrage ----
+    if (crossed(1.2f)) {
+        // Lead Apocalypse opens fire across the bridge!
+        glm::vec3 m1(18.0f, 3.8f, 2.0f);
+        glm::vec3 tgt(-11.0f, 2.2f, -1.8f);
+        fireVolleyProjectile(Faction::Soviet, WeaponKind::DualCannon, m1 + glm::vec3(0, 0, -0.55f), tgt, 36.0f, 80.0f, 2.6f);
+        fireVolleyProjectile(Faction::Soviet, WeaponKind::DualCannon, m1 + glm::vec3(0, 0,  0.55f), tgt + glm::vec3(0, 0, 1.0f), 36.0f, 80.0f, 2.6f);
+        LogEvent("dual_cannon", m1, 1.3f);
+    }
+    if (crossed(2.7f)) {
+        glm::vec3 m2(12.0f, 3.2f, -2.0f);
+        fireVolleyProjectile(Faction::Soviet, WeaponKind::Cannon, m2, {-12.0f, 2.0f, 1.8f}, 36.0f, 70.0f, 2.4f);
+        LogEvent("cannon", m2, 1.1f);
+        // Dramatic bridge skirmish explosion
+        glm::vec3 exP(2.5f, 2.1f, -0.8f);
+        explosions_.push_back({exP, {1.0f, 0.52f, 0.14f}, 3.2f, 0.0f, 1.25f, false});
+        map_.PaintScorchCrater(exP.x, exP.z, 2.6f, 0.85f);
+        LogEvent("explosion", exP, 1.15f);
+    }
+
+    // ---- ACT 2 (4.5-9.0s): Allied Defense Line Opens Fire! ----
+    if (crossed(4.75f) || crossed(6.15f) || crossed(7.65f)) {
+        // Chained Allied Prism Towers unleash blazing white-gold Prism beams!
+        glm::vec3 ptN(-15.5f, BattlefieldMap::HeightAt(-15.5f, -8.8f) + 7.8f, -8.8f);
+        glm::vec3 ptS(-15.5f, BattlefieldMap::HeightAt(-15.5f,  8.8f) + 7.8f,  8.8f);
+        glm::vec3 hit1(crossed(4.75f) ? 8.5f : (crossed(6.15f) ? 4.5f : 1.0f), 2.3f, -1.6f);
+        glm::vec3 hit2(crossed(4.75f) ? 10.5f : (crossed(6.15f) ? 6.5f : 2.5f), 2.4f, 1.8f);
+        beams_.push_back({ptS, ptN, {0.95f, 0.92f, 0.55f}, 0.11f, 6.5f, 0.0f, 0.45f, false});
+        beams_.push_back({ptN, hit1, {1.0f, 0.92f, 0.52f}, 0.15f, 8.8f, 0.0f, 0.48f, false});
+        beams_.push_back({ptS, hit2, {1.0f, 0.90f, 0.48f}, 0.14f, 8.2f, 0.0f, 0.46f, false});
+        explosions_.push_back({hit1, {1.0f, 0.72f, 0.22f}, 2.8f, 0.0f, 0.95f, false});
+        LogEvent("prism_beam", ptN, 1.35f);
+        LogEvent("explosion", hit1, 1.05f);
+    }
+    // Staggered Patriot SAM Missile Launcher (9.30/10!) arcing rocket salvos!
+    const float patriotTimes[] = {4.85f, 5.15f, 5.45f, 6.25f, 6.55f, 7.90f, 8.20f};
+    for (int i = 0; i < 7; ++i) {
+        if (crossed(patriotTimes[i])) {
+            bool north = (i % 2 == 0);
+            glm::vec3 start(-16.5f, BattlefieldMap::HeightAt(-16.5f, north ? -16.2f : 15.8f) + 4.4f, north ? -16.2f : 15.8f);
+            glm::vec3 tgt = (i % 3 == 0) ? glm::vec3(8.0f - float(i) * 1.4f, 15.5f, north ? -5.0f : 4.5f)
+                                         : glm::vec3(7.0f - float(i) * 0.9f, 2.2f, north ? -1.8f : 1.9f);
+            fireVolleyProjectile(Faction::Allies, WeaponKind::Rocket, start, tgt, 23.0f, 65.0f, 3.5f, 14.0f);
+            LogEvent("patriot_rocket", start, 1.15f);
+        }
+    }
+
+    // ---- ACT 3 (9.0-21.5s): All-Out Armored Bridge Clash + _D/_HULK Swaps + Superweapons! ----
+    if (crossed(10.5f)) {
+        // Fresh reinforcements roll out from both bases to keep the clash intense!
+        uint32_t s1 = SpawnEntity("sov_apocalypse", Faction::Soviet, {24.0f, -1.8f}, -kPi * 0.5f);
+        uint32_t s2 = SpawnEntity("sov_rhino",      Faction::Soviet, {22.0f,  2.2f}, -kPi * 0.5f);
+        uint32_t s3 = SpawnEntity("sov_tesla_tank", Faction::Soviet, {26.5f,  0.2f}, -kPi * 0.5f);
+        OrderMove({s1, s2, s3}, {-20.0f, 0.0f});
+
+        uint32_t a1 = SpawnEntity("all_grizzly",    Faction::Allies, {-25.0f, -2.0f}, kPi * 0.5f);
+        uint32_t a2 = SpawnEntity("all_prism_tank", Faction::Allies, {-26.0f,  2.2f}, kPi * 0.5f);
+        OrderMove({a1, a2}, {-4.0f, 0.0f});
+    }
+    if (crossed(11.6f) || crossed(13.2f)) {
+        // Guaranteed dramatic frontline tank destruction -> real 3D _HULK swap + crater right at bridge!
+        Faction victimFac = crossed(11.6f) ? Faction::Allies : Faction::Soviet;
+        for (auto& e : entities_) {
+            if (!e.isHulk && e.faction == victimFac && e.category == UnitCategory::Vehicle &&
+                std::fabs(e.pos.x) < 15.0f) {
+                ApplyDamage(e, e.maxHp * 2.0f, e.pos + glm::vec3(0, 1.2f, 0));
+                break;
+            }
+        }
+    }
+    if (crossed(13.45f)) {
+        // Peak bridge clash beam spectacle right before Keyframe 3 (13.50s)!
+        glm::vec3 tcN(15.5f, BattlefieldMap::HeightAt(15.5f, -8.8f) + 8.5f, -8.8f);
+        glm::vec3 ptS(-15.5f, BattlefieldMap::HeightAt(-15.5f,  8.8f) + 7.8f,  8.8f);
+        beams_.push_back({tcN, {-4.0f, 2.4f, -1.2f}, {0.22f, 0.80f, 1.0f}, 0.32f, 10.5f, 0.0f, 0.65f, true});
+        beams_.push_back({ptS, { 4.5f, 2.4f,  1.6f}, {1.0f, 0.90f, 0.48f}, 0.28f,  9.5f, 0.0f, 0.65f, false});
+        explosions_.push_back({{0.5f, 2.2f, 0.3f}, {1.0f, 0.52f, 0.14f}, 3.8f, 0.0f, 1.25f, false});
+        map_.PaintScorchCrater(0.5f, 0.3f, 3.0f, 0.90f);
+        LogEvent("tesla_arc", tcN, 1.35f);
+        LogEvent("prism_beam", ptS, 1.35f);
+        LogEvent("explosion", {0.5f, 2.2f, 0.3f}, 1.35f);
+    }
+    if (crossed(15.2f)) {
+        // SOVIET IRON CURTAIN on advancing Apocalypse Heavy Tanks pushing West off the bridge!
+        TriggerSuperweapon(SuperweaponKind::IronCurtain, {-4.0f, 0.0f});
+        // Spread surviving Soviet ground armor across distinct north/south Allied base breach lanes!
+        int lane = 0;
+        for (auto& e : entities_) {
+            if (!e.isHulk && e.faction == Faction::Soviet && e.category == UnitCategory::Vehicle && e.defId != "sov_war_miner") {
+                float tz = (lane % 3 == 0) ? -8.5f : ((lane % 3 == 1) ? 0.5f : 8.5f);
+                OrderMove({e.id}, {-24.0f - float((lane / 3) * 4), tz});
+                lane++;
+            }
+        }
+    }
+    if (crossed(17.4f)) {
+        // ALLIED CHRONOSPHERE WARP! Teleport fresh Allied counter-armor to intercept the breach!
+        uint32_t c1 = SpawnEntity("all_grizzly",    Faction::Allies, {-34.0f, -18.0f}, kPi * 0.5f);
+        uint32_t c2 = SpawnEntity("all_prism_tank", Faction::Allies, {-36.0f, -14.0f}, kPi * 0.5f);
+        for (auto& e : entities_) e.selected = (e.id == c1 || e.id == c2);
+        TriggerSuperweapon(SuperweaponKind::Chronosphere, {-19.0f, 5.5f});
+        for (auto& e : entities_) e.selected = false;
+    }
+
+    // ---- ACT 4 (21.5-32.0s): Allied Base Breach + Kirov Bombing + Building _D/_HULK + Weather Storm! ----
+    if (crossed(21.4f)) {
+        // Ensure intense Soviet breach armor inside the Allied perimeter + Kirovs right overhead!
+        uint32_t b1 = SpawnEntity("sov_apocalypse", Faction::Soviet, {-12.5f, -3.5f}, -kPi * 0.5f);
+        uint32_t b2 = SpawnEntity("sov_tesla_tank", Faction::Soviet, {-11.0f,  3.2f}, -kPi * 0.5f);
+        if (Entity* ap = FindEntity(b1)) ap->ironCurtainTimer = 6.0f;
+        OrderMove({b1, b2}, {-25.5f, -6.5f});
+
+        // Guide Kirovs at cinematic altitude directly over Allied Prism Tower & War Factory for bombing run!
+        int ki = 0;
+        for (auto& e : entities_) {
+            if (!e.isHulk && e.defId == "sov_kirov") {
+                e.pos.x = (ki == 0) ? -17.5f : -26.0f;
+                e.pos.z = (ki == 0) ?  -8.5f :   4.5f;
+                e.pos.y = BattlefieldMap::HeightAt(e.pos.x, e.pos.z) + (ki == 0 ? 11.2f : 12.0f);
+                e.path = {(ki == 0) ? glm::vec2(-40.0f, -14.0f) : glm::vec2(-44.0f, 9.0f)};
+                ki++;
+            }
+        }
+    }
+    if (crossed(22.2f) || crossed(24.0f) || crossed(28.6f)) {
+        // Heavy Kirov aerial bombs slamming directly into Allied base structures!
+        glm::vec3 target = crossed(22.2f) ? glm::vec3(-15.5f, 2.5f, -8.8f)
+                         : (crossed(24.0f) ? glm::vec3(-28.5f, 3.0f, -12.5f)
+                                           : glm::vec3(-34.5f, 2.5f,  13.5f));
+        glm::vec3 dropPos = target + glm::vec3(1.5f, 13.5f, 0.8f);
+        fireVolleyProjectile(Faction::Soviet, WeaponKind::Bomb, dropPos, target, 14.5f, 420.0f, 6.0f);
+        LogEvent("kirov_bomb", dropPos, 1.3f);
+    }
+    if (crossed(23.6f)) {
+        // Damage Allied War Factory & north Prism Tower into sculpted smoking _D state!
+        for (auto& e : entities_) {
+            if (!e.isHulk && e.defId == "all_war_factory" && e.hp > e.maxHp * 0.42f) {
+                ApplyDamage(e, e.hp - e.maxHp * 0.36f, e.pos + glm::vec3(0, 3.5f, 0));
+            }
+            if (!e.isHulk && e.defId == "all_prism_tower" && e.pos.z < 0.0f && e.hp > e.maxHp * 0.42f) {
+                ApplyDamage(e, e.hp - e.maxHp * 0.35f, e.pos + glm::vec3(0, 4.0f, 0));
+            }
+        }
+    }
+    if (crossed(25.1f)) {
+        // North Allied Prism Tower collapses into charred smoking _HULK ruin!
+        for (auto& e : entities_) {
+            if (!e.isHulk && e.defId == "all_prism_tower" && e.pos.z < 0.0f) {
+                ApplyDamage(e, e.maxHp * 2.0f, e.pos + glm::vec3(0, 3.0f, 0));
+                break;
+            }
+        }
+    }
+    if (crossed(26.15f)) {
+        // ALLIED WEATHER CONTROL LIGHTNING STORM! Blinding sky-to-ground bolts lighting up Keyframe 4 (26.8s)!
+        TriggerSuperweapon(SuperweaponKind::LightningStorm, {-18.5f, -2.5f});
+    }
+    if (crossed(26.75f)) {
+        // Second dramatic razor-sharp lightning fork pulse right at Keyframe 4 (26.8s)!
+        glm::vec3 h1(-18.5f, BattlefieldMap::HeightAt(-18.5f, -4.5f), -4.5f);
+        glm::vec3 h2(-25.5f, BattlefieldMap::HeightAt(-25.5f,  3.0f),  3.0f);
+        beams_.push_back({h1 + glm::vec3(4.5f, 38.0f, -3.0f), h1, {0.32f, 0.78f, 1.0f}, 0.18f, 13.5f, 0.0f, 0.85f, true});
+        beams_.push_back({h2 + glm::vec3(-3.5f, 38.0f, 3.5f), h2, {0.38f, 0.82f, 1.0f}, 0.16f, 12.5f, 0.0f, 0.85f, true});
+        explosions_.push_back({h1 + glm::vec3(0, 1.2f, 0), {0.42f, 0.80f, 1.0f}, 4.2f, 0.0f, 1.25f, false});
+    }
+
+    // ---- ACT 5 (32.0-35.5s): Wide Pull-Back Hero Finale Fireworks ----
+    if (crossed(32.4f)) {
+        glm::vec3 tcS(15.5f, BattlefieldMap::HeightAt(15.5f, 8.8f) + 8.5f, 8.8f);
+        glm::vec3 ptS(-15.5f, BattlefieldMap::HeightAt(-15.5f, 8.8f) + 7.8f, 8.8f);
+        beams_.push_back({tcS, {-5.0f, 2.2f, 1.0f}, {0.22f, 0.78f, 1.0f}, 0.30f, 9.5f, 0.0f, 0.85f, true});
+        beams_.push_back({ptS, { 5.0f, 2.2f, -1.0f}, {1.0f, 0.90f, 0.48f}, 0.26f, 8.8f, 0.0f, 0.85f, false});
+        LogEvent("tesla_arc", tcS, 1.25f);
+        LogEvent("prism_beam", ptS, 1.25f);
+    }
+}
+
 void Simulation::InitSkirmish(Faction playerFaction) {
     entities_.clear();
     projectiles_.clear();
@@ -412,8 +729,8 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
             float rad = (k == 0) ? 0.0f : (3.2f + float(k) * 1.15f);
             glm::vec3 hit(targetXZ.x + std::cos(ang) * rad, ty, targetXZ.y + std::sin(ang) * rad);
             hit.y = BattlefieldMap::HeightAt(hit.x, hit.z);
-            beams_.push_back({hit + glm::vec3(std::sin(ang) * 4.0f, 42.0f, std::cos(ang) * 4.0f), hit,
-                              {0.42f, 0.76f, 1.0f}, 0.52f, 15.0f, 0.0f, 1.15f + 0.08f * float(k % 3), true});
+            beams_.push_back({hit + glm::vec3(std::sin(ang) * 5.5f, 40.0f, std::cos(ang) * 5.5f), hit,
+                              {0.30f, 0.74f, 1.0f}, 0.17f, 13.0f, 0.0f, 1.10f + 0.08f * float(k % 3), true});
             explosions_.push_back({hit + glm::vec3(0, 0.8f, 0), {0.38f, 0.74f, 1.0f}, 3.6f, 0.0f, 1.35f, false});
             map_.PaintScorchCrater(hit.x, hit.z, 3.6f, 0.92f);
             for (auto& e : entities_) {
@@ -424,6 +741,7 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
             }
         }
         if (audio_) audio_->PlaySfx(SfxType::TeslaArc, {targetXZ.x, ty, targetXZ.y}, 0.95f);
+        LogEvent("lightning_storm", {targetXZ.x, ty, targetXZ.y}, 1.5f);
     } else if (kind == SuperweaponKind::Nuke) {
         // Soviet Tactical Nuclear Missile Strike!
         glm::vec3 start = {targetXZ.x, ty + 52.0f, targetXZ.y};
@@ -471,6 +789,7 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
             explosions_.push_back({e->pos + glm::vec3(0, 1.2f, 0), {0.25f, 0.82f, 1.0f}, 2.8f, 0.0f, 0.95f, false});
         }
         if (audio_) audio_->PlaySfx(SfxType::PrismBeam, {targetXZ.x, ty, targetXZ.y}, 0.90f);
+        LogEvent("chrono_warp", {targetXZ.x, ty, targetXZ.y}, 1.3f);
     } else if (kind == SuperweaponKind::IronCurtain) {
         // Soviet Iron Curtain: 15-second invulnerability shield on Soviet armor/buildings around targetXZ!
         int shielded = 0;
@@ -496,6 +815,7 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
         }
         explosions_.push_back({{targetXZ.x, ty + 1.5f, targetXZ.y}, {0.95f, 0.10f, 0.12f}, 3.4f, 0.0f, 1.05f, false});
         if (audio_) audio_->PlaySfx(SfxType::TeslaArc, {targetXZ.x, ty, targetXZ.y}, 0.85f);
+        LogEvent("iron_curtain", {targetXZ.x, ty, targetXZ.y}, 1.3f);
     }
 }
 
@@ -573,9 +893,10 @@ void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos)
         target.hulkTimer = 28.0f; // real charred _HULK.glb remains visibly on battlefield!
         target.selected = false;
         target.path.clear();
-        explosions_.push_back({hitPos + glm::vec3(0, 1.0f, 0), {1.0f, 0.45f, 0.10f}, 3.2f, 0.0f, 1.35f, false});
-        map_.PaintScorchCrater(target.pos.x, target.pos.z, 2.8f, 0.85f);
+        explosions_.push_back({hitPos + glm::vec3(0, 1.0f, 0), {1.0f, 0.45f, 0.10f}, 3.6f, 0.0f, 1.45f, false});
+        map_.PaintScorchCrater(target.pos.x, target.pos.z, 3.0f, 0.88f);
         if (audio_) audio_->PlaySfx(SfxType::Explosion, hitPos, 0.72f);
+        LogEvent("unit_hulk", hitPos, (target.category == UnitCategory::Building || target.category == UnitCategory::Defense) ? 1.45f : 1.20f);
     }
 }
 
@@ -678,15 +999,15 @@ void Simulation::UpdateEntities(float dt) {
                 e.path.erase(e.path.begin());
             } else {
                 glm::vec2 dir = diff / dist;
-                // Gentle separation from nearby ground units
+                // Strong separation from nearby ground units so tanks never clip or pile up!
                 if (def->flyAltitude <= 0.1f) {
                     for (auto* o : active) {
                         if (o->id == e.id || o->category == UnitCategory::Aircraft) continue;
                         glm::vec2 sep = cur - glm::vec2(o->pos.x, o->pos.z);
                         float sd = glm::length(sep);
-                        float minR = def->radius + 1.4f;
+                        float minR = def->radius * 2.15f + 1.0f;
                         if (sd > 0.01f && sd < minR) {
-                            dir += (sep / sd) * ((minR - sd) / minR) * 1.1f;
+                            dir += (sep / sd) * ((minR - sd) / minR) * 2.2f;
                         }
                     }
                     dir = glm::normalize(dir);
@@ -700,7 +1021,8 @@ void Simulation::UpdateEntities(float dt) {
                 if (def->flyAltitude > 0.1f || !BattlefieldMap::IsInRiver(nextXZ.x, nextXZ.y)) {
                     e.pos.x = std::clamp(nextXZ.x, -70.0f, 70.0f);
                     e.pos.z = std::clamp(nextXZ.y, -70.0f, 70.0f);
-                    e.pos.y = BattlefieldMap::HeightAt(e.pos.x, e.pos.z) + def->flyAltitude;
+                    float effAlt = (battleReelMode_ && e.defId == "sov_kirov") ? 10.2f : def->flyAltitude;
+                    e.pos.y = BattlefieldMap::HeightAt(e.pos.x, e.pos.z) + effAlt;
                     e.wheelRollRad += step * 1.4f;
                     e.rutTimer += dt;
                     if (def->category == UnitCategory::Vehicle && e.rutTimer > 0.35f && !BattlefieldMap::IsRoadOrPad(e.pos.x, e.pos.z)) {
@@ -767,6 +1089,7 @@ void Simulation::UpdateEntities(float dt) {
                 beams_.push_back({muzzle, hitPos, {0.22f, 0.78f, 1.0f}, 0.28f, 8.8f, 0.0f, 0.48f, true});
                 ApplyDamage(*tgt, def->damage, hitPos);
                 if (audio_) audio_->PlaySfx(SfxType::TeslaArc, muzzle, 0.60f);
+                LogEvent("tesla_arc", muzzle, (e.defId == "sov_tesla_coil") ? 1.25f : 1.0f);
             } else if (def->weapon == WeaponKind::PrismBeam) {
                 // Prism Tower chaining boost from nearby friendly Prism Towers!
                 float chainMult = 1.0f;
@@ -785,23 +1108,39 @@ void Simulation::UpdateEntities(float dt) {
                 beams_.push_back({muzzle, hitPos, {1.0f, 0.90f, 0.48f}, 0.24f, 8.2f, 0.0f, 0.45f, false});
                 ApplyDamage(*tgt, def->damage * chainMult, hitPos);
                 if (audio_) audio_->PlaySfx(SfxType::PrismBeam, muzzle, 0.55f);
+                LogEvent("prism_beam", muzzle, chainMult > 1.05f ? 1.3f : 1.0f);
             } else if (def->weapon == WeaponKind::Bullet || def->weapon == WeaponKind::FlakAA) {
                 glm::vec3 col = (def->weapon == WeaponKind::FlakAA) ? glm::vec3(1.0f, 0.65f, 0.25f) : glm::vec3(1.0f, 0.85f, 0.45f);
                 beams_.push_back({muzzle, hitPos, col, 0.08f, 4.5f, 0.0f, 0.14f, false});
                 ApplyDamage(*tgt, def->damage, hitPos);
+                LogEvent("bullet", muzzle, 0.9f);
             } else {
                 // Physical Cannon / DualCannon / Rocket / Kirov Bomb projectile
-                ActiveProjectile p{};
-                p.pos = muzzle;
-                p.targetPos = hitPos;
                 float projSpeed = (def->weapon == WeaponKind::Bomb) ? 14.0f : ((def->weapon == WeaponKind::Rocket) ? 24.0f : 38.0f);
-                p.vel = glm::normalize(hitPos - muzzle) * projSpeed;
-                p.faction = e.faction;
-                p.kind = def->weapon;
-                p.damage = def->damage;
-                p.splashRadius = (def->weapon == WeaponKind::Bomb || def->weapon == WeaponKind::Rocket) ? 4.5f : 2.2f;
-                p.life = 4.0f;
-                projectiles_.push_back(p);
+                auto emitProj = [&](const glm::vec3& startP, const glm::vec3& aimP, float dmg) {
+                    ActiveProjectile p{};
+                    p.pos = startP;
+                    p.targetPos = aimP;
+                    p.vel = glm::normalize(aimP - startP) * projSpeed;
+                    if (def->weapon == WeaponKind::Rocket) p.vel.y += 12.0f; // arcing Patriot/V3 launch!
+                    p.faction = e.faction;
+                    p.kind = def->weapon;
+                    p.damage = dmg;
+                    p.splashRadius = (def->weapon == WeaponKind::Bomb || def->weapon == WeaponKind::Rocket) ? 4.5f : 2.4f;
+                    p.life = 4.2f;
+                    projectiles_.push_back(p);
+                };
+                if (def->weapon == WeaponKind::DualCannon) {
+                    glm::vec3 right(std::cos(e.turretYawRad) * 0.55f, 0.0f, -std::sin(e.turretYawRad) * 0.55f);
+                    emitProj(muzzle - right, hitPos - right * 0.4f, def->damage * 0.55f);
+                    emitProj(muzzle + right, hitPos + right * 0.4f, def->damage * 0.55f);
+                    LogEvent("dual_cannon", muzzle, 1.25f);
+                } else {
+                    emitProj(muzzle, hitPos, def->damage);
+                    if (def->weapon == WeaponKind::Rocket) LogEvent("patriot_rocket", muzzle, 1.1f);
+                    else if (def->weapon == WeaponKind::Bomb) LogEvent("kirov_bomb", muzzle, 1.15f);
+                    else LogEvent("cannon", muzzle, 1.0f);
+                }
                 if (audio_) audio_->PlaySfx(SfxType::Cannon, muzzle, 0.52f);
             }
         }
@@ -816,6 +1155,16 @@ void Simulation::UpdateEntities(float dt) {
 void Simulation::UpdateProjectiles(float dt) {
     for (size_t i = 0; i < projectiles_.size(); ) {
         auto& p = projectiles_[i];
+        // Graceful arcing guidance for Patriot SAM & V3 rockets!
+        if (p.kind == WeaponKind::Rocket && !p.isNuke) {
+            glm::vec3 toTgt = p.targetPos - p.pos;
+            float dist = glm::length(toTgt);
+            if (dist > 0.5f) {
+                float spd = std::max(glm::length(p.vel), 22.0f);
+                glm::vec3 desired = (toTgt / dist) * spd;
+                p.vel = glm::mix(p.vel, desired, std::clamp(dt * 3.8f, 0.0f, 1.0f));
+            }
+        }
         p.pos += p.vel * dt;
         p.life -= dt;
         float groundY = BattlefieldMap::HeightAt(p.pos.x, p.pos.z);
@@ -827,10 +1176,12 @@ void Simulation::UpdateProjectiles(float dt) {
                 explosions_.push_back({hitP, {1.0f, 0.55f, 0.10f}, 14.0f, 0.0f, 3.2f, true});
                 map_.PaintScorchCrater(hitP.x, hitP.z, 10.0f, 1.0f);
                 if (audio_) audio_->PlaySfx(SfxType::NukeBlast, hitP, 1.0f);
+                LogEvent("explosion", hitP, 1.8f);
             } else {
-                explosions_.push_back({hitP, {1.0f, 0.50f, 0.14f}, p.splashRadius, 0.0f, 0.95f, false});
-                map_.PaintScorchCrater(hitP.x, hitP.z, p.splashRadius * 0.65f, 0.72f);
+                explosions_.push_back({hitP, {1.0f, 0.50f, 0.14f}, p.splashRadius, 0.0f, 1.10f, false});
+                map_.PaintScorchCrater(hitP.x, hitP.z, p.splashRadius * 0.72f, 0.78f);
                 if (audio_) audio_->PlaySfx(SfxType::Explosion, hitP, 0.48f);
+                LogEvent("explosion", hitP, (p.kind == WeaponKind::Bomb) ? 1.40f : 1.0f);
             }
             for (auto& e : entities_) {
                 if (e.isHulk) continue;
@@ -862,9 +1213,13 @@ void Simulation::UpdateEffects(float dt) {
 
 void Simulation::Tick(float dt) {
     dt = std::clamp(dt, 0.001f, 0.05f);
+    float prevTime = simTime_;
     simTime_ += dt;
 
     UpdatePowerAndQueues(dt);
+    if (battleReelMode_) {
+        UpdateBattleReelDirector(prevTime, simTime_);
+    }
     UpdateEntities(dt);
     UpdateProjectiles(dt);
     UpdateEffects(dt);
