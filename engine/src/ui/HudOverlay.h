@@ -52,6 +52,8 @@ struct HudInputState {
     bool requestDemoIron = false;
     bool requestQuit = false;
     bool requestScreenshot = false;
+    bool requestQuickSave = false;
+    bool requestQuickLoad = false;
     bool attackMoveMode = false;
 };
 

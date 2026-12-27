@@ -185,6 +185,7 @@ public:
     void InitSkirmish(const SkirmishSettings& settings);
     void InitProofDemoShowcase();
     void InitSignatureMechanicsShowcase();
+    void InitBridgeDestructionShowcase();
     bool RunGameplaySelfTest(std::string& outReport);
 
     void SetEventLog(std::vector<BattleAudioEvent>* log) { eventLog_ = log; }
@@ -201,6 +202,7 @@ public:
     void OrderAppendMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
     void OrderAttackMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
     void OrderAttack(const std::vector<uint32_t>& ids, uint32_t targetId);
+    void OrderForceFire(const std::vector<uint32_t>& ids, glm::vec2 worldXZ);
     void OrderStop(const std::vector<uint32_t>& ids);
     void OrderGuard(const std::vector<uint32_t>& ids);
     void OrderDeploy(const std::vector<uint32_t>& ids);
@@ -208,6 +210,15 @@ public:
     bool HasSelectedDeployable() const;
     void ToggleRepair(uint32_t entityId);
     void SellBuilding(uint32_t entityId);
+    void DamageBridge(float dmg, const glm::vec3& hitPos);
+    bool RepairBridge(Faction requester);
+    bool IsBridgeDestroyed() const { return bridgeDestroyed_; }
+    float BridgeHp() const { return bridgeHp_; }
+    float BridgeMaxHp() const { return bridgeMaxHp_; }
+
+    // Atomic JSON Skirmish QuickSave (F11) / QuickLoad (F12)
+    bool SaveQuickSave(const std::string& path, BiomePreset biome) const;
+    bool LoadQuickSave(const std::string& path, BiomePreset& outBiome);
     bool FireSuperweapon(Faction faction, glm::vec2 targetXZ);
     void TriggerDemoSuperweapon(Faction faction, glm::vec2 targetXZ);
     void TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ);
@@ -287,6 +298,9 @@ private:
     float fogUpdateTimer_ = 0.0f;
     std::vector<uint32_t> controlGroups_[10]{};
     bool superweaponsEnabled_ = true;
+    float bridgeHp_ = 1200.0f;
+    float bridgeMaxHp_ = 1200.0f;
+    bool bridgeDestroyed_ = false;
 
     uint32_t nextEntityId_ = 1;
     float simTime_ = 0.0f;

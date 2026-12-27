@@ -597,6 +597,26 @@ void Scene::SyncFromSimulation(const Simulation& sim,
     for (const auto& ep : bf.envProps) {
         const LoadedModel* pm = registry_.GetModel(ep.modelIndex);
         if (!pm) continue;
+        if (ep.isBridge && sim.IsBridgeDestroyed()) {
+            // Render dramatic blasted open bridge gap: two broken canted dark girder stubs plunging into the river!
+            const float sides[2] = {-1.0f, 1.0f};
+            for (int si = 0; si < 2; ++si) {
+                float sgn = sides[si];
+                glm::mat4 stub = glm::translate(glm::mat4(1.0f), {sgn * 11.2f, -0.45f, 0.0f});
+                stub = glm::rotate(stub, sgn * 0.34f, {0.0f, 0.0f, 1.0f}); // pitched down into river!
+                stub = glm::scale(stub, {0.34f, 0.92f, 1.0f});
+                glm::mat4 baseM = stub * ep.transform;
+                for (const auto& node : pm->nodes) {
+                    glm::mat4 wm = baseM * (node.hasMatrix ? node.localMatrix
+                        : (glm::translate(glm::mat4(1.0f), node.translation) * glm::toMat4(node.rotation) * glm::scale(glm::mat4(1.0f), node.scale)));
+                    for (const auto& pr : node.primitives) {
+                        pushInst(pr.meshIndex, pr.materialIndex, pr.flags | ep.extraFlags, propObjId + si, -1000.0f, {0.15f, 0.14f, 0.14f, 0.7f}, wm, false);
+                    }
+                }
+            }
+            propObjId += 2;
+            continue;
+        }
         for (const auto& node : pm->nodes) {
             glm::mat4 wm = ep.transform * (node.hasMatrix ? node.localMatrix
                 : (glm::translate(glm::mat4(1.0f), node.translation) * glm::toMat4(node.rotation) * glm::scale(glm::mat4(1.0f), node.scale)));
@@ -611,6 +631,28 @@ void Scene::SyncFromSimulation(const Simulation& sim,
     gpuLights_.clear();
     vfxVertices_.clear();
     glm::vec3 camPos = camera_.EyePosition();
+
+    // Persistent blasted-bridge smoke, embers & river water splash plumes when bridge is destroyed!
+    if (sim.IsBridgeDestroyed()) {
+        const glm::vec3 smokePts[2] = {{-7.2f, 0.8f, 0.0f}, {7.2f, 0.8f, 0.0f}};
+        for (int si = 0; si < 2; ++si) {
+            for (int k = 0; k < 5; ++k) {
+                float ph = std::fmod(timeSec * 0.42f + float(k) / 5.0f + float(si) * 0.37f, 1.0f);
+                glm::vec3 sp = smokePts[si] + glm::vec3(std::sin(ph * 4.5f + k) * 0.6f, 0.2f + ph * 6.5f, std::cos(ph * 4.0f + k) * 0.6f);
+                glm::vec3 col = (ph < 0.22f) ? glm::vec3(1.8f, 0.55f, 0.12f) : glm::vec3(0.04f, 0.04f, 0.045f);
+                AppendRadialPuff(vfxVertices_, sp, 0.75f + ph * 1.45f, col, std::sin(ph * 3.14159f) * 0.72f, camPos);
+            }
+        }
+        // White-cyan river water foam & splash plumes across the collapsed gap!
+        for (int k = 0; k < 6; ++k) {
+            float ph = std::fmod(timeSec * 0.65f + float(k) / 6.0f, 1.0f);
+            float sx = -4.5f + float(k) * 1.8f;
+            float sz = std::sin(float(k) * 1.9f) * 2.4f;
+            glm::vec3 wp(sx, 0.1f + std::sin(ph * 3.14159f) * 3.2f, sz);
+            AppendRadialPuff(vfxVertices_, wp, 0.95f + ph * 0.9f, glm::vec3(0.65f, 0.85f, 1.05f), std::sin(ph * 3.14159f) * 0.62f, camPos);
+        }
+        gpuLights_.push_back({{0.0f, 3.5f, 0.0f, 24.0f}, {1.0f, 0.48f, 0.14f, 22.0f}, {1.0f, 1.0f, 0.0f, 0.0f}});
+    }
 
     for (const auto& e : sim.Entities()) {
         const AssetEntry* ae = registry_.Find(e.defId);

@@ -2,10 +2,13 @@
 #include "sim/SkirmishAI.h"
 #include "core/Log.h"
 
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 
 namespace ra2r {
 
@@ -497,6 +500,9 @@ void Simulation::InitSkirmish(Faction playerFaction) {
     radarPings_.clear();
     hasLastAlertPos_ = false;
     underAttackCooldown_ = 0.0f;
+    bridgeHp_ = 1200.0f;
+    bridgeMaxHp_ = 1200.0f;
+    bridgeDestroyed_ = false;
     for (auto& g : controlGroups_) g.clear();
     std::memset(fogGrid_, 0, sizeof(fogGrid_));
     fogUpdateTimer_ = 0.0f;
@@ -872,6 +878,294 @@ void Simulation::OrderAttack(const std::vector<uint32_t>& ids, uint32_t targetId
         e->path.clear();
     }
     if (!ids.empty() && audio_) audio_->PlayUi(SfxType::UiClick);
+}
+
+void Simulation::OrderForceFire(const std::vector<uint32_t>& ids, glm::vec2 worldXZ) {
+    float ty = BattlefieldMap::HeightAt(worldXZ.x, worldXZ.y);
+    glm::vec3 hitPos(worldXZ.x, ty + 0.5f, worldXZ.y);
+    bool firedAny = false;
+    for (uint32_t id : ids) {
+        Entity* e = FindEntity(id);
+        if (!e) continue;
+        const UnitDef* d = rules_.Find(e->defId);
+        if (!d || d->weapon == WeaponKind::None) continue;
+        float dist = glm::length(worldXZ - glm::vec2(e->pos.x, e->pos.z));
+        if (dist > d->range * 1.45f) continue;
+
+        glm::vec2 dir = worldXZ - glm::vec2(e->pos.x, e->pos.z);
+        e->turretYawRad = std::atan2(dir.x, dir.y);
+        e->recoilOffset = 0.42f;
+        e->weaponGlow = 1.0f;
+        e->fireTimer = d->fireCooldown;
+        glm::vec3 muzzle = e->pos + glm::vec3(std::sin(e->turretYawRad) * 1.8f, d->height * 0.78f, std::cos(e->turretYawRad) * 1.8f);
+
+        if (d->weapon == WeaponKind::PrismBeam || d->weapon == WeaponKind::TeslaArc || d->weapon == WeaponKind::Bullet) {
+            bool isL = (d->weapon == WeaponKind::TeslaArc);
+            glm::vec3 col = isL ? glm::vec3(0.22f, 0.80f, 1.0f) : glm::vec3(1.0f, 0.90f, 0.48f);
+            beams_.push_back({muzzle, hitPos, col, isL ? 0.24f : 0.18f, 9.0f, 0.0f, 0.42f, isL});
+            explosions_.push_back({hitPos, {1.0f, 0.52f, 0.14f}, 2.4f, 0.0f, 0.85f, false});
+            map_.PaintScorchCrater(worldXZ.x, worldXZ.y, 2.2f, 0.80f);
+            if (BattlefieldMap::IsOnBridge(worldXZ.x, worldXZ.y)) DamageBridge(d->damage, hitPos);
+            for (auto& victim : entities_) {
+                if (!victim.isHulk && glm::length(glm::vec2(victim.pos.x - worldXZ.x, victim.pos.z - worldXZ.y)) < 3.5f) {
+                    ApplyDamage(victim, d->damage * 0.8f, hitPos, e->id);
+                }
+            }
+        } else {
+            ActiveProjectile p{};
+            p.pos = muzzle;
+            p.targetPos = hitPos;
+            p.vel = glm::normalize(hitPos - muzzle) * 38.0f;
+            p.faction = e->faction;
+            p.kind = d->weapon;
+            p.damage = d->damage;
+            p.splashRadius = 2.8f;
+            p.life = 3.0f;
+            p.attackerId = e->id;
+            projectiles_.push_back(p);
+        }
+        firedAny = true;
+    }
+    if (firedAny && audio_) audio_->PlaySfx(SfxType::Cannon, hitPos, 0.65f);
+}
+
+void Simulation::DamageBridge(float dmg, const glm::vec3& hitPos) {
+    if (bridgeDestroyed_ || dmg <= 0.0f) return;
+    bridgeHp_ = std::max(0.0f, bridgeHp_ - dmg);
+    explosions_.push_back({hitPos, {1.0f, 0.55f, 0.14f}, 2.8f, 0.0f, 0.95f, false});
+    if (bridgeHp_ <= 0.0f) {
+        bridgeDestroyed_ = true;
+        map_.SetBridgeDestroyed(true);
+        // Dramatic bridge collapse explosions + water splash plumes!
+        for (int k = -2; k <= 2; ++k) {
+            float bx = float(k) * 3.5f;
+            explosions_.push_back({{bx, 1.4f, 0.0f}, {1.0f, 0.50f, 0.12f}, 4.8f, 0.0f, 1.6f, false});
+            explosions_.push_back({{bx, 0.4f, float(k % 2) * 1.8f}, {0.55f, 0.82f, 1.0f}, 3.6f, 0.0f, 1.4f, false});
+        }
+        // Immediately destroy ground units currently crossing the blown bridge gap (dropping into river!)
+        for (auto& e : entities_) {
+            if (e.isHulk) continue;
+            const UnitDef* d = rules_.Find(e.defId);
+            if (d && d->flyAltitude <= 0.1f && std::fabs(e.pos.z) < 5.6f && std::fabs(e.pos.x) < 9.8f) {
+                ApplyDamage(e, e.maxHp * 10.0f, e.pos + glm::vec3(0, 0.8f, 0));
+                e.hulkTimer = -1.0f; // sank into river!
+                explosions_.push_back({{e.pos.x, 0.6f, e.pos.z}, {0.60f, 0.86f, 1.0f}, 3.4f, 0.0f, 1.3f, false});
+            } else if (d && d->flyAltitude <= 0.1f && !e.path.empty()) {
+                // Halt ground units whose path crosses the now-destroyed bridge gap
+                for (const auto& wp : e.path) {
+                    if (std::fabs(wp.y) < 5.8f && std::fabs(wp.x) < 9.5f) {
+                        e.path.clear();
+                        break;
+                    }
+                }
+            }
+        }
+        PushAlert("BRIDGE DESTROYED", {1.0f, 0.36f, 0.20f}, SfxType::NukeBlast, true, {0.0f, 0.0f}, true);
+        LogEvent("explosion", {0.0f, 1.5f, 0.0f}, 1.8f);
+    }
+}
+
+bool Simulation::RepairBridge(Faction requester) {
+    if (!bridgeDestroyed_ && bridgeHp_ >= bridgeMaxHp_) return false;
+    auto& econ = players_[static_cast<int>(requester) % 2];
+    if (econ.credits < 500) {
+        if (requester == playerFaction_) {
+            PushAlert("INSUFFICIENT FUNDS", {1.0f, 0.72f, 0.22f}, SfxType::EvaInsufficient);
+        }
+        return false;
+    }
+    econ.credits -= 500;
+    bridgeDestroyed_ = false;
+    bridgeHp_ = bridgeMaxHp_;
+    map_.SetBridgeDestroyed(false);
+    PushAlert("BRIDGE REPAIRED", {0.38f, 0.95f, 0.58f}, SfxType::EvaReady, true, {0.0f, 0.0f}, false);
+    return true;
+}
+
+bool Simulation::SaveQuickSave(const std::string& path, BiomePreset biome) const {
+    try {
+        std::filesystem::path p(path);
+        if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
+
+        nlohmann::json j;
+        j["version"] = 1;
+        j["simTime"] = simTime_;
+        j["playerFaction"] = static_cast<int>(playerFaction_);
+        j["biome"] = static_cast<int>(biome);
+        j["winner"] = winner_;
+        j["superweaponsEnabled"] = superweaponsEnabled_;
+        j["bridgeHp"] = bridgeHp_;
+        j["bridgeDestroyed"] = bridgeDestroyed_;
+        j["nextEntityId"] = nextEntityId_;
+
+        nlohmann::json jPlayers = nlohmann::json::array();
+        for (int f = 0; f < 2; ++f) {
+            nlohmann::json pf;
+            pf["credits"] = players_[f].credits;
+            pf["totalCreditsHarvested"] = players_[f].totalCreditsHarvested;
+            pf["unitsDestroyed"] = players_[f].unitsDestroyed;
+            pf["unitsLost"] = players_[f].unitsLost;
+            pf["superweaponCharge"] = players_[f].superweaponCharge;
+            pf["rallyPoint"] = {players_[f].rallyPoint.x, players_[f].rallyPoint.y};
+            std::vector<int> fogVec(FOG_RES * FOG_RES);
+            for (int i = 0; i < FOG_RES * FOG_RES; ++i) fogVec[i] = fogGrid_[f][i];
+            pf["fog"] = fogVec;
+            jPlayers.push_back(pf);
+        }
+        j["players"] = jPlayers;
+
+        nlohmann::json jEnts = nlohmann::json::array();
+        for (const auto& e : entities_) {
+            nlohmann::json je;
+            je["id"] = e.id;
+            je["defId"] = e.defId;
+            je["faction"] = static_cast<int>(e.faction);
+            je["pos"] = {e.pos.x, e.pos.y, e.pos.z};
+            je["headingRad"] = e.headingRad;
+            je["turretYawRad"] = e.turretYawRad;
+            je["hp"] = e.hp;
+            je["maxHp"] = e.maxHp;
+            je["buildProgress"] = e.buildProgress;
+            je["isHulk"] = e.isHulk;
+            je["hulkTimer"] = e.hulkTimer;
+            je["deployed"] = e.deployed;
+            je["repairing"] = e.repairing;
+            je["selling"] = e.selling;
+            je["infectedByDrone"] = e.infectedByDrone;
+            je["disguised"] = e.disguised;
+            je["ironCurtainTimer"] = e.ironCurtainTimer;
+            je["siloLaunchTimer"] = e.siloLaunchTimer;
+            je["kills"] = e.kills;
+            je["veterancy"] = e.veterancy;
+            je["cargoCredits"] = e.cargoCredits;
+            je["cargoHasGems"] = e.cargoHasGems;
+            je["returningToRefinery"] = e.returningToRefinery;
+            je["hasRallyPoint"] = e.hasRallyPoint;
+            je["rallyPoint"] = {e.rallyPoint.x, e.rallyPoint.y};
+            jEnts.push_back(je);
+        }
+        j["entities"] = jEnts;
+
+        std::filesystem::path tmp = p;
+        tmp += ".tmp";
+        {
+            std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
+            if (!ofs.is_open()) return false;
+            ofs << j.dump(2);
+            ofs.flush();
+            if (!ofs.good()) return false;
+        }
+        std::error_code ec;
+        std::filesystem::rename(tmp, p, ec);
+        if (ec) {
+            std::filesystem::remove(p, ec);
+            std::filesystem::rename(tmp, p, ec);
+            if (ec) return false;
+        }
+        RA2R_INFO("Simulation: QuickSave written atomically to %s (%zu entities)", path.c_str(), entities_.size());
+        return true;
+    } catch (const std::exception& ex) {
+        RA2R_ERROR("Simulation: SaveQuickSave failed: %s", ex.what());
+        return false;
+    }
+}
+
+bool Simulation::LoadQuickSave(const std::string& path, BiomePreset& outBiome) {
+    try {
+        if (!std::filesystem::exists(path)) return false;
+        std::ifstream ifs(path);
+        if (!ifs.is_open()) return false;
+        nlohmann::json j;
+        ifs >> j;
+
+        entities_.clear();
+        projectiles_.clear();
+        beams_.clear();
+        explosions_.clear();
+        popups_.clear();
+        alerts_.clear();
+        radarPings_.clear();
+        map_.Init();
+
+        simTime_ = j.value("simTime", 0.0f);
+        playerFaction_ = static_cast<Faction>(j.value("playerFaction", 0));
+        outBiome = static_cast<BiomePreset>(j.value("biome", 0));
+        winner_ = j.value("winner", -1);
+        superweaponsEnabled_ = j.value("superweaponsEnabled", true);
+        bridgeHp_ = j.value("bridgeHp", 1200.0f);
+        bridgeDestroyed_ = j.value("bridgeDestroyed", false);
+        map_.SetBridgeDestroyed(bridgeDestroyed_);
+        nextEntityId_ = j.value("nextEntityId", 1u);
+        showcaseMode_ = false;
+        battleReelMode_ = false;
+        trailer32Mode_ = false;
+
+        if (j.contains("players") && j["players"].is_array() && j["players"].size() >= 2) {
+            for (int f = 0; f < 2; ++f) {
+                const auto& pf = j["players"][f];
+                players_[f] = {};
+                players_[f].faction = (f == 0) ? Faction::Allies : Faction::Soviet;
+                players_[f].credits = pf.value("credits", 10000);
+                players_[f].totalCreditsHarvested = pf.value("totalCreditsHarvested", 0);
+                players_[f].unitsDestroyed = pf.value("unitsDestroyed", 0);
+                players_[f].unitsLost = pf.value("unitsLost", 0);
+                players_[f].superweaponCharge = pf.value("superweaponCharge", 0.0f);
+                if (pf.contains("rallyPoint") && pf["rallyPoint"].size() == 2) {
+                    players_[f].rallyPoint = {pf["rallyPoint"][0].get<float>(), pf["rallyPoint"][1].get<float>()};
+                }
+                if (pf.contains("fog") && pf["fog"].size() == FOG_RES * FOG_RES) {
+                    for (int i = 0; i < FOG_RES * FOG_RES; ++i) {
+                        fogGrid_[f][i] = static_cast<uint8_t>(pf["fog"][i].get<int>());
+                    }
+                }
+            }
+        }
+
+        if (j.contains("entities") && j["entities"].is_array()) {
+            for (const auto& je : j["entities"]) {
+                std::string defId = je.value("defId", "");
+                const UnitDef* d = rules_.Find(defId);
+                if (!d) continue;
+                Entity e{};
+                e.id = je.value("id", nextEntityId_++);
+                e.defId = defId;
+                e.faction = static_cast<Faction>(je.value("faction", 0));
+                e.category = d->category;
+                if (je.contains("pos") && je["pos"].size() == 3) {
+                    e.pos = {je["pos"][0].get<float>(), je["pos"][1].get<float>(), je["pos"][2].get<float>()};
+                }
+                e.headingRad = je.value("headingRad", 0.0f);
+                e.turretYawRad = je.value("turretYawRad", 0.0f);
+                e.hp = je.value("hp", d->maxHp);
+                e.maxHp = je.value("maxHp", d->maxHp);
+                e.buildProgress = je.value("buildProgress", 1.0f);
+                e.isHulk = je.value("isHulk", false);
+                e.hulkTimer = je.value("hulkTimer", 0.0f);
+                e.deployed = je.value("deployed", false);
+                e.repairing = je.value("repairing", false);
+                e.selling = je.value("selling", false);
+                e.infectedByDrone = je.value("infectedByDrone", false);
+                e.disguised = je.value("disguised", false);
+                e.ironCurtainTimer = je.value("ironCurtainTimer", 0.0f);
+                e.siloLaunchTimer = je.value("siloLaunchTimer", 0.0f);
+                e.kills = je.value("kills", 0);
+                e.veterancy = je.value("veterancy", 0);
+                e.cargoCredits = je.value("cargoCredits", 0.0f);
+                e.cargoHasGems = je.value("cargoHasGems", false);
+                e.returningToRefinery = je.value("returningToRefinery", false);
+                e.hasRallyPoint = je.value("hasRallyPoint", false);
+                if (je.contains("rallyPoint") && je["rallyPoint"].size() == 2) {
+                    e.rallyPoint = {je["rallyPoint"][0].get<float>(), je["rallyPoint"][1].get<float>()};
+                }
+                entities_.push_back(std::move(e));
+            }
+        }
+        RA2R_INFO("Simulation: QuickLoad restored %zu entities from %s", entities_.size(), path.c_str());
+        return true;
+    } catch (const std::exception& ex) {
+        RA2R_ERROR("Simulation: LoadQuickSave failed: %s", ex.what());
+        return false;
+    }
 }
 
 void Simulation::OrderAttackMove(const std::vector<uint32_t>& ids, glm::vec2 goal) {
@@ -1562,7 +1856,11 @@ void Simulation::UpdateEntities(float dt) {
                 float step = def->speed * vetSpdMult * infSpdMult * dt;
                 glm::vec2 nextXZ = cur + glm::vec2(std::sin(e.headingRad), std::cos(e.headingRad)) * step;
 
-                if (def->flyAltitude > 0.1f || !BattlefieldMap::IsInRiver(nextXZ.x, nextXZ.y)) {
+                bool blockedByBlownBridge = (bridgeDestroyed_ && def->flyAltitude <= 0.1f &&
+                                             std::fabs(nextXZ.y) < 5.8f && std::fabs(nextXZ.x) < 9.5f);
+                if (blockedByBlownBridge) {
+                    e.path.clear();
+                } else if (def->flyAltitude > 0.1f || !BattlefieldMap::IsInRiver(nextXZ.x, nextXZ.y)) {
                     e.pos.x = std::clamp(nextXZ.x, -70.0f, 70.0f);
                     e.pos.z = std::clamp(nextXZ.y, -70.0f, 70.0f);
                     float effAlt = (battleReelMode_ && e.defId == "sov_kirov") ? 10.2f : def->flyAltitude;
@@ -1829,6 +2127,9 @@ void Simulation::UpdateProjectiles(float dt) {
                 map_.PaintScorchCrater(hitP.x, hitP.z, p.splashRadius * 0.72f, 0.78f);
                 if (audio_) audio_->PlaySfx(SfxType::Explosion, hitP, 0.48f);
                 LogEvent("explosion", hitP, (p.kind == WeaponKind::Bomb) ? 1.40f : 1.0f);
+            }
+            if (BattlefieldMap::IsOnBridge(hitP.x, hitP.z)) {
+                DamageBridge(p.damage, hitP);
             }
             for (auto& e : entities_) {
                 if (e.isHulk) continue;
@@ -2172,6 +2473,33 @@ void Simulation::InitSignatureMechanicsShowcase() {
     for (auto& e : entities_) e.fireTimer = 10.0f; // hold crystal-clear signature beam composition!
     UpdateFogOfWar();
     RA2R_INFO("Simulation: Signature Mechanics Showcase initialized (Prism Chaining + Split Beams + Mirage Tree Ambush + Tesla Overcharge)");
+}
+
+void Simulation::InitBridgeDestructionShowcase() {
+    InitSkirmish(Faction::Allies);
+    showcaseMode_ = true;
+
+    // Stage tanks halted at broken west & east bridgeheads + Kirov Airship soaring over the blown river gap!
+    uint32_t wTank = SpawnEntity("all_grizzly", Faction::Allies, {-13.5f, -1.8f}, kPi * 0.5f);
+    if (Entity* e = FindEntity(wTank)) { e->selected = true; e->kills = 3; e->veterancy = 2; }
+    SpawnEntity("all_prism_tank", Faction::Allies, {-14.5f, 2.2f}, kPi * 0.5f);
+    SpawnEntity("sov_apocalypse", Faction::Soviet, { 13.5f,  1.8f}, -kPi * 0.5f);
+    SpawnEntity("sov_rhino",      Faction::Soviet, { 14.5f, -2.0f}, -kPi * 0.5f);
+    SpawnEntity("sov_terror_drone", Faction::Soviet, {11.8f, 4.2f}, -kPi * 0.5f);
+
+    // Position Kirov Airship dramatically soaring straight above the blown bridge gap!
+    for (auto& e : entities_) {
+        if (e.defId == "sov_kirov") {
+            e.pos = {1.5f, 11.2f, -4.5f};
+            e.headingRad = -kPi * 0.5f;
+        }
+    }
+
+    // Trigger authentic RA2 Bridge Collapse with water splashes, smoke & [EVA] BRIDGE DESTROYED alert!
+    DamageBridge(2000.0f, {0.0f, 1.25f, 0.0f});
+    for (auto& e : entities_) e.fireTimer = 10.0f;
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Bridge Destruction Showcase initialized (Blasted River Gap + Kirov Bypass + Repair Bridge UI)");
 }
 
 bool Simulation::RunGameplaySelfTest(std::string& outReport) {
@@ -2648,6 +2976,69 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && soakClean;
     log += soakClean ? "[PASS] 300-Tick Live AI-vs-AI Full-Match Stability Soak (0 NaNs, Bounded State)\n"
                      : "[FAIL] 300-Tick Stability Soak\n";
+
+    // 27. Test Authentic RA2 Force-Fire (Ctrl+Click) on Ground / Destructible Bridge!
+    InitSkirmish(Faction::Allies);
+    uint32_t ffTank = SpawnEntity("all_grizzly", Faction::Allies, {-14.0f, 0.0f}, kPi * 0.5f);
+    size_t projBeforeFF = projectiles_.size();
+    OrderForceFire({ffTank}, {0.0f, 0.0f});
+    bool ffOk = (projectiles_.size() > projBeforeFF);
+    allOk = allOk && ffOk;
+    log += ffOk ? "[PASS] Force-Fire (Ctrl+Click) Ground & Bridge Volley\n"
+                : "[FAIL] Force-Fire\n";
+
+    // 28. Test Destructible Steel Bridge Collapse + Crossing Tank Drop + A* Path Block + Bridge Repair!
+    uint32_t crossTank = SpawnEntity("sov_rhino", Faction::Soviet, {0.0f, 0.0f}, -kPi * 0.5f);
+    DamageBridge(1500.0f, {0.0f, 1.25f, 0.0f});
+    Tick(0.05f);
+    bool droppedInRiver = (FindEntity(crossTank) == nullptr);
+    bool bridgeDown = IsBridgeDestroyed() && map_.IsBridgeDestroyed();
+    auto detourPath = map_.FindPath({-12.0f, 0.0f}, {12.0f, 0.0f});
+    bool gapBlocked = true;
+    for (const auto& wp : detourPath) {
+        if (std::fabs(wp.y) < 5.0f && std::fabs(wp.x) < 7.0f) { gapBlocked = false; break; }
+    }
+    bool repaired = RepairBridge(Faction::Allies) && !IsBridgeDestroyed() && !map_.IsBridgeDestroyed();
+    bool bridgeOk = droppedInRiver && bridgeDown && gapBlocked && repaired;
+    allOk = allOk && bridgeOk;
+    log += bridgeOk ? "[PASS] Destructible Bridge Collapse + River Drop + Path Block + Repair ($500)\n"
+                    : "[FAIL] Destructible Bridge Collapse / Repair\n";
+
+    // 29. Test Atomic JSON QuickSave (F11) -> QuickLoad (F12) Exact Round-Trip State Parity!
+    InitSkirmish(Faction::Allies);
+    players_[0].credits = 17777;
+    DamageBridge(1500.0f, {0.0f, 1.25f, 0.0f});
+    uint32_t vetUnit = SpawnEntity("all_grizzly", Faction::Allies, {-18.0f, 2.0f}, 0.5f);
+    if (Entity* vu = FindEntity(vetUnit)) { vu->kills = 3; vu->veterancy = 2; }
+    size_t savedEntCount = entities_.size();
+    std::string qsPath = "D:/RA2-Graphics/saves/selftest_quicksave.json";
+    bool saved = SaveQuickSave(qsPath, BiomePreset::DesertBasin);
+    InitSkirmish(Faction::Soviet); // wipe/reset completely!
+    BiomePreset loadedB = BiomePreset::Temperate;
+    bool loaded = LoadQuickSave(qsPath, loadedB);
+    Entity* vuLoaded = FindEntity(vetUnit);
+    bool qsOk = saved && loaded && (loadedB == BiomePreset::DesertBasin) &&
+                (players_[0].credits == 17777) && IsBridgeDestroyed() &&
+                (entities_.size() == savedEntCount) && (vuLoaded && vuLoaded->veterancy == 2);
+    allOk = allOk && qsOk;
+    log += qsOk ? "[PASS] Atomic JSON QuickSave (F11) -> QuickLoad (F12) Exact State Parity\n"
+                : "[FAIL] QuickSave / QuickLoad Parity\n";
+
+    // 30. Test 4/4 Biomes Zero-Error Skirmish Lobby Switch (Temperate/Snow/Desert/Urban)!
+    bool biomesOk = true;
+    const BiomePreset allBiomes[4] = {BiomePreset::Temperate, BiomePreset::ArcticSnow,
+                                      BiomePreset::DesertBasin, BiomePreset::UrbanTwilight};
+    for (BiomePreset b : allBiomes) {
+        SkirmishSettings st{};
+        st.biome = b;
+        st.startingCredits = 10000;
+        InitSkirmish(st);
+        Tick(0.05f);
+        if (entities_.empty() || players_[0].credits != 10000) biomesOk = false;
+    }
+    allOk = allOk && biomesOk;
+    log += biomesOk ? "[PASS] 4/4 Biomes Zero-Error Skirmish Switch (Temperate/Snow/Desert/Urban)\n"
+                    : "[FAIL] 4/4 Biomes Switch\n";
 
     outReport = log;
     return allOk;

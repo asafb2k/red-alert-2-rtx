@@ -32,6 +32,8 @@ public:
 
     bool IsPassable(int cx, int cz) const;
     bool IsBuildable(float x, float z, float radius) const;
+    void SetBridgeDestroyed(bool destroyed);
+    bool IsBridgeDestroyed() const { return bridgeDestroyed_; }
 
     // A* pathfinding across terrain & central bridge
     std::vector<glm::vec2> FindPath(glm::vec2 startWorld, glm::vec2 goalWorld) const;
@@ -59,6 +61,7 @@ private:
 
     std::vector<uint8_t> splatRGBA_; // R=asphalt/pad, G=ore/gem, B=track ruts, A=scorch craters
     bool splatDirty_ = true;
+    bool bridgeDestroyed_ = false;
 };
 
 } // namespace ra2r

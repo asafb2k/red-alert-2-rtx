@@ -30,6 +30,7 @@ struct EnvPropInstance {
     glm::mat4 transform = glm::mat4(1.0f);
     glm::vec4 tint = glm::vec4(0.0f);
     uint32_t extraFlags = 0;
+    bool isBridge = false;
 };
 
 struct BattlefieldRenderAssets {

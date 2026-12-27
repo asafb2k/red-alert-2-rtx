@@ -825,7 +825,7 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
                           lm.boundsMin.y, lm.boundsMax.y, deckY, bridgeY, scaleX, scaleY, scaleZ);
                 int idx = static_cast<int>(models_.size());
                 models_.push_back(std::move(lm));
-                bf_.envProps.push_back({idx, m, glm::vec4(0.0f), 0u});
+                bf_.envProps.push_back({idx, m, glm::vec4(0.0f), 0u, true});
                 bf_.hasRealBridgeProp = true;
                 realGlbCount_++;
             }

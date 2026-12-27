@@ -90,6 +90,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--trailer-32gold") { cfg.trailer32Gold = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "skirmish"; explicitMode = true; }
         else if (a == "--proof-demo")   { cfg.proofDemo = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--sig-proof")    { cfg.sigProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--bridge-proof") { cfg.bridgeProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -348,7 +349,13 @@ int main(int argc, char** argv) {
                 RA2R_ERROR("Gameplay self-test FAILED!");
                 return 3;
             }
-            if (cfg.sigProof) {
+            if (cfg.bridgeProof) {
+                sim.InitBridgeDestructionShowcase();
+                scene.Camera().target   = {0.0f, 1.8f, -1.5f};
+                scene.Camera().distance = 44.0f;
+                scene.Camera().pitchDeg = 35.0f;
+                scene.Camera().yawDeg   = -5.0f;
+            } else if (cfg.sigProof) {
                 sim.InitSignatureMechanicsShowcase();
                 scene.Camera().target   = {-3.0f, 1.8f, -3.5f};
                 scene.Camera().distance = 48.0f;
@@ -987,7 +994,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.sigProof) {
+                if (cfg.bridgeProof) {
+                    proofName = "/proof_bridge_destruction_4k.png";
+                } else if (cfg.sigProof) {
                     proofName = "/proof_signature_mechanics_4k.png";
                 } else if (cfg.forceHud) {
                     if (startFaction == ra2r::Faction::Soviet)               proofName = "/proof_soviet_terrordrone_4k.png";
@@ -1172,7 +1181,11 @@ int main(int argc, char** argv) {
             c->scene->Camera().target.x = tgt.x;
             c->scene->Camera().target.z = tgt.y;
         }
-        else if (key == GLFW_KEY_F12) { c->hudState->requestScreenshot = true; }
+        else if (key == GLFW_KEY_F11) { c->hudState->requestQuickSave = true; }
+        else if (key == GLFW_KEY_F12) {
+            if (mods & GLFW_MOD_SHIFT) c->hudState->requestScreenshot = true;
+            else                       c->hudState->requestQuickLoad = true;
+        }
     });
 
     glfwSetMouseButtonCallback(window, [](GLFWwindow* w, int button, int action, int mods) {
@@ -1193,8 +1206,15 @@ int main(int argc, char** argv) {
         c->scene->Camera().ScreenToRay(float(mx), float(my), uint32_t(fbW), uint32_t(fbH), rO, rD);
         bool hitGround = c->sim->RaycastTerrain(rO, rD, hitP);
 
+        bool ctrlHeld = (mods & GLFW_MOD_CONTROL) != 0;
+
         if (button == GLFW_MOUSE_BUTTON_LEFT) {
             if (action == GLFW_PRESS) {
+                if (ctrlHeld && hitGround && !c->sim->SelectedIds().empty()) {
+                    // Authentic RA2 Force-Fire (Ctrl+Click) on ground or destructible bridge!
+                    c->sim->OrderForceFire(c->sim->SelectedIds(), {hitP.x, hitP.z});
+                    return;
+                }
                 if (!c->hudState->placingDefId.empty() && hitGround) {
                     if (c->sim->PlaceBuilding(c->hudState->playerFaction, c->hudState->placingDefId, {hitP.x, hitP.z})) {
                         c->hudState->placingDefId.clear();
@@ -1205,6 +1225,11 @@ int main(int argc, char** argv) {
                     if (c->sim->FireSuperweapon(c->hudState->playerFaction, {hitP.x, hitP.z})) {
                         c->hudState->superweaponAimMode = false;
                     }
+                    return;
+                }
+                if (c->hudState->repairMode && hitGround && c->sim->IsBridgeDestroyed() &&
+                    ra2r::BattlefieldMap::IsOnBridge(hitP.x, hitP.z)) {
+                    c->sim->RepairBridge(c->hudState->playerFaction);
                     return;
                 }
                 uint32_t picked = c->sim->PickEntityAtRay(rO, rD);
@@ -1243,6 +1268,10 @@ int main(int argc, char** argv) {
             if (!c->hudState->placingDefId.empty()) { c->hudState->placingDefId.clear(); return; }
             auto sel = c->sim->SelectedIds();
             if (!sel.empty()) {
+                if (ctrlHeld && hitGround) {
+                    c->sim->OrderForceFire(sel, {hitP.x, hitP.z});
+                    return;
+                }
                 // Production Rally Point: right-clicking terrain with a Barracks or War Factory selected!
                 if (sel.size() == 1 && hitGround && c->sim->SetRallyPoint(sel[0], {hitP.x, hitP.z})) {
                     return;
@@ -1425,6 +1454,22 @@ int main(int argc, char** argv) {
         renderer.RenderFrame(scene, accelMgr, t, overlayFn);
         if (t.totalGpuMs > 0.0) lastTimings = t;
 
+        if (hudState.requestQuickSave) {
+            hudState.requestQuickSave = false;
+            if (sim.SaveQuickSave("D:/RA2-Graphics/saves/quicksave.json", hudState.biome)) {
+                sim.PushAlert("QUICKSAVE COMPLETE", {0.42f, 0.95f, 0.62f}, ra2r::SfxType::EvaReady);
+            }
+        }
+        if (hudState.requestQuickLoad) {
+            hudState.requestQuickLoad = false;
+            ra2r::BiomePreset loadedBiome = hudState.biome;
+            if (sim.LoadQuickSave("D:/RA2-Graphics/saves/quicksave.json", loadedBiome)) {
+                hudState.biome = loadedBiome;
+                hudState.lobbySettings.biome = loadedBiome;
+                scene.SetBiome(loadedBiome);
+                sim.PushAlert("QUICKLOAD RESTORED", {0.42f, 0.88f, 1.0f}, ra2r::SfxType::EvaReady);
+            }
+        }
         if (hudState.requestScreenshot) {
             hudState.requestScreenshot = false;
             std::string dir = cfg.outDir.empty() ? "D:/RA2-Graphics/build/engine/captures" : cfg.outDir;

@@ -138,6 +138,7 @@ glm::vec2 BattlefieldMap::CellToWorld(int cx, int cz) {
 }
 
 void BattlefieldMap::Init() {
+    bridgeDestroyed_ = false;
     passable_.assign(GRID_W * GRID_H, 1);
     oreAmount_.assign(GRID_W * GRID_H, 0.0f);
     oreIsGem_.assign(GRID_W * GRID_H, 0);
@@ -228,6 +229,19 @@ void BattlefieldMap::Init() {
 bool BattlefieldMap::IsPassable(int cx, int cz) const {
     if (cx < 0 || cz < 0 || cx >= GRID_W || cz >= GRID_H) return false;
     return passable_[cz * GRID_W + cx] != 0;
+}
+
+void BattlefieldMap::SetBridgeDestroyed(bool destroyed) {
+    bridgeDestroyed_ = destroyed;
+    for (int cz = 0; cz < GRID_H; ++cz) {
+        for (int cx = 0; cx < GRID_W; ++cx) {
+            glm::vec2 wp = CellToWorld(cx, cz);
+            float rx = RiverCenterX(wp.y);
+            if (std::fabs(wp.y) < 5.8f && std::fabs(wp.x - rx) < 9.5f) {
+                passable_[cz * GRID_W + cx] = destroyed ? 0 : 1;
+            }
+        }
+    }
 }
 
 bool BattlefieldMap::IsBuildable(float x, float z, float radius) const {

@@ -334,6 +334,17 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
 
         ImGui::Separator();
         ImGui::Spacing();
+        float halfP = (panelSize.x - 32.0f * scale) * 0.5f;
+        if (ImGui::Button("QUICKSAVE  [F11]", ImVec2(halfP, 32.0f * scale))) {
+            state.requestQuickSave = true;
+            state.paused = false;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("QUICKLOAD  [F12]", ImVec2(halfP, 32.0f * scale))) {
+            state.requestQuickLoad = true;
+            state.paused = false;
+        }
+        ImGui::Spacing();
         if (ImGui::Button("RESTART SKIRMISH (REMATCH)", ImVec2(-1.0f, 36.0f * scale))) {
             state.paused = false;
             state.requestStartSkirmish = true;
@@ -373,7 +384,9 @@ void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         row("RMB / Shift+RMB",      "Move, Attack, Set Factory Rally / Queue Waypoints");
         row("A / G / S / D",        "Attack-Move / Guard / Stop / Deploy (G.I. & MCV)");
         row("Ctrl+1..9 / 1..9",     "Assign / Recall Control Group (Dbl-Tap Centers)");
-        row("Space / H",            "Jump to Last EVA Alert / Jump to Home Base");
+        row("Ctrl+Click",           "Force-Fire on Ground or Destructible Bridge");
+        row("Space / H / Home",     "Jump to Last EVA Alert / Jump to Home Base");
+        row("F11 / F12",            "Atomic JSON QuickSave / QuickLoad Skirmish");
         row("F6 / F7-F10",          "Toggle Fog-of-War Shroud / Superweapon Payloads");
         row("R / V / Shift+1..4",   "Toggle Hardware RTX / Split-Wipe / Time of Day");
         row("ESC / M / F1",         "Tactical Pause Menu / Mute SFX / Toggle Help");
@@ -654,6 +667,15 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
         ImGui::SameLine();
         if (ImGui::Button(state.shroudEnabled ? "[FOG]" : "SHROUD", ImVec2(qW, 26.0f * scale))) {
             state.shroudEnabled = !state.shroudEnabled;
+        }
+
+        // True RA2 Bridge Repair Button whenever central steel truss bridge is destroyed!
+        if (sim.IsBridgeDestroyed()) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.48f, 0.08f, 1.0f));
+            if (ImGui::Button("REPAIR BRIDGE  ($500)", ImVec2(-1.0f, 28.0f * scale))) {
+                sim.RepairBridge(state.playerFaction);
+            }
+            ImGui::PopStyleColor();
         }
 
         // True RA2 Deploy Button whenever G.I.s or MCV are selected!
@@ -1054,6 +1076,27 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
     }
 
     // 1ac. Original EVA Tactical Alert Banner (non-intrusive top-left below RTX bar)
+    // Plus Destructible Bridge Status Badge over the central river span!
+    if (sim.IsBridgeDestroyed() || sim.BridgeHp() < sim.BridgeMaxHp() * 0.98f) {
+        ImVec2 bp;
+        if (projWorld({0.0f, 2.8f, 0.0f}, bp)) {
+            if (sim.IsBridgeDestroyed()) {
+                ImU32 bc = IM_COL32(255, 72, 48, 245);
+                dl->AddRectFilled(ImVec2(bp.x - 74.0f * uiScale, bp.y - 12.0f * uiScale),
+                                  ImVec2(bp.x + 74.0f * uiScale, bp.y + 12.0f * uiScale),
+                                  IM_COL32(24, 8, 8, 225), 3.0f);
+                dl->AddRect(ImVec2(bp.x - 74.0f * uiScale, bp.y - 12.0f * uiScale),
+                            ImVec2(bp.x + 74.0f * uiScale, bp.y + 12.0f * uiScale), bc, 3.0f, 0, 1.6f * uiScale);
+                dl->AddText(ImGui::GetFont(), 12.5f * uiScale, ImVec2(bp.x - 64.0f * uiScale, bp.y - 7.0f * uiScale), bc, "BRIDGE DESTROYED");
+            } else {
+                float frac = std::clamp(sim.BridgeHp() / std::max(sim.BridgeMaxHp(), 1.0f), 0.0f, 1.0f);
+                float bw = 64.0f * uiScale;
+                dl->AddRectFilled(ImVec2(bp.x - bw * 0.5f, bp.y), ImVec2(bp.x + bw * 0.5f, bp.y + 6.0f * uiScale), IM_COL32(10, 12, 16, 220));
+                dl->AddRectFilled(ImVec2(bp.x - bw * 0.5f + 1, bp.y + 1),
+                                  ImVec2(bp.x - bw * 0.5f + 1 + (bw - 2) * frac, bp.y + 6.0f * uiScale - 1), IM_COL32(250, 185, 45, 240));
+            }
+        }
+    }
     if (!sim.Alerts().empty()) {
         float ay = 52.0f * uiScale;
         for (const auto& al : sim.Alerts()) {
