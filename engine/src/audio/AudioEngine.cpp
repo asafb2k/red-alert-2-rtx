@@ -115,6 +115,7 @@ void SpatialAudioEngine::PlaySfx(SfxType type, const glm::vec3& worldPos, float 
         case SfxType::BridgeCollapse:  v.duration = 1.40f; break;
         case SfxType::UiClick:         v.duration = 0.07f; break;
         case SfxType::BuildComplete:   v.duration = 0.35f; break;
+        case SfxType::CratePickup:     v.duration = 0.52f; break;
         case SfxType::LowPower:        v.duration = 0.55f; break;
         case SfxType::EvaReady:        v.duration = 0.36f; break;
         case SfxType::EvaWarning:      v.duration = 0.72f; break;
@@ -335,6 +336,12 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                     s = std::sin(t * kTwoPi * note) * env * 0.45f;
                     break;
                 }
+                case SfxType::CratePickup: {
+                    // Authentic RA2 celebratory ascending 3-step crate power-up chime (C5 -> E5 -> G5 -> C6)
+                    float f = (normT < 0.25f) ? 523.25f : ((normT < 0.50f) ? 659.25f : ((normT < 0.75f) ? 783.99f : 1046.5f));
+                    s = (std::sin(t * kTwoPi * f) * 0.62f + std::sin(t * kTwoPi * f * 2.0f) * 0.22f) * env * 0.58f;
+                    break;
+                }
                 case SfxType::LowPower: {
                     s = std::sin(t * kTwoPi * (320.0f - 140.0f * normT)) * env * 0.5f;
                     break;
@@ -391,7 +398,7 @@ bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
     const SfxType allTypes[] = {
         SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::FlakCannon, SfxType::TeslaArc, SfxType::PrismBeam,
         SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::KirovBombDrop, SfxType::ChronoWarp,
-        SfxType::TerrorDrone, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete,
+        SfxType::TerrorDrone, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete, SfxType::CratePickup,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,
         SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::SelectAck, SfxType::MoveAck,
         SfxType::AttackAck, SfxType::DeployAck

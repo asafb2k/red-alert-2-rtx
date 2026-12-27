@@ -27,6 +27,7 @@ enum class SfxType {
     BridgeCollapse,
     UiClick,
     BuildComplete,
+    CratePickup,
     LowPower,
     EvaReady,
     EvaWarning,

@@ -124,7 +124,8 @@ enum class BiomePreset {
 
 enum class MapId {
     RiverCrossing = 0,
-    CoastalHarbor = 1
+    CoastalHarbor = 1,
+    ArcticFjord   = 2
 };
 
 enum class MoveDomain {
@@ -191,6 +192,7 @@ struct AppConfig {
     bool lineupProof = false;       // --lineup-proof: 4K canonical 5.0m/cell RA2 scale & proportion lineup along Coastal Harbor!
     bool flakProof = false;         // --flak-proof: 4K proof of Gold #38 sov_flak_cannon v1.5 AA flak airbursts over Coastal Harbor!
     bool airwarProof = false;       // --airwar-proof: 4K proof of Air Command 4-pad Harrier VTOL sorties, Kirov bombing & Unit Card!
+    bool arcticProof = false;       // --arctic-proof: 4K proof of 3rd map Arctic Snow Fjord, Bonus Crates & Squad Formations!
 };
 
 struct PassTimingsMs {

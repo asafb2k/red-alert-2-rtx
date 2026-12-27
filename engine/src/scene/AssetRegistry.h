@@ -36,17 +36,22 @@ struct EnvPropInstance {
 };
 
 struct BattlefieldRenderAssets {
-    uint32_t terrainMesh[2]{0, 0}; // 0=RiverCrossing, 1=CoastalHarbor
+    uint32_t terrainMesh[3]{0, 0, 0}; // 0=RiverCrossing, 1=CoastalHarbor, 2=ArcticFjord
     uint32_t waterMesh = 0;
     uint32_t bridgeMesh = 0;
     uint32_t bridgeRailMesh = 0;
     uint32_t harborBridgePierMesh = 0; // submerged concrete piers for CoastalHarbor dual causeway bridges
+    uint32_t fjordBridgePierMesh = 0;  // submerged glacial concrete piers for ArcticFjord dual bridges
+    uint32_t crateWoodMesh = 0;        // beveled 3D wood supply crate body (minY = 0.0)
+    uint32_t crateBandMesh = 0;        // corner iron straps + lid clasps for 3D Bonus Crates
     bool hasRealBridgeProp = false;
 
     uint32_t terrainMat = 0;
     uint32_t waterMat = 0;
     uint32_t bridgeMat = 0;
     uint32_t bridgeRailMat = 0;
+    uint32_t crateWoodMat = 0;
+    uint32_t crateBandMat = 0;
     int pineTreeModelIdx = -1; // Gold prop_pine_tree_lod0.glb used for Mirage Tank optical disguise!
     int oreModelIdx = -1;
     int gemModelIdx = -1;
@@ -59,7 +64,7 @@ struct BattlefieldRenderAssets {
     // 4 Multi-Biome Primary/Secondary Ground 4K CC0 PBR Sets: 0=Temperate, 1=ArcticSnow, 2=DesertBasin, 3=UrbanTwilight
     glm::uvec4 biomeGroundLayers[4][2]{};
 
-    std::vector<EnvPropInstance> envProps[2]; // 0=RiverCrossing, 1=CoastalHarbor
+    std::vector<EnvPropInstance> envProps[3]; // 0=RiverCrossing, 1=CoastalHarbor, 2=ArcticFjord
 };
 
 class AssetRegistry {

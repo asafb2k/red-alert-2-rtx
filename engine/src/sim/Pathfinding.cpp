@@ -42,6 +42,10 @@ float HarborBayCenterX(float z) {
     return 2.0f * std::sin(z * 0.038f);
 }
 
+float ArcticFjordCenterX(float z) {
+    return 3.2f * std::sin(z * 0.045f);
+}
+
 float Smooth01(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
@@ -55,6 +59,11 @@ bool BattlefieldMap::IsOnBridgeFor(MapId mapId, float x, float z) {
         bool onSpanZ = (std::fabs(z + 24.0f) < 5.2f) || (std::fabs(z - 24.0f) < 5.2f);
         return onSpanZ && (std::fabs(x) < 24.8f);
     }
+    if (mapId == MapId::ArcticFjord) {
+        // Dual glacial fjord steel truss bridges at z = -18m & z = +18m!
+        bool onSpanZ = (std::fabs(z + 18.0f) < 5.2f) || (std::fabs(z - 18.0f) < 5.2f);
+        return onSpanZ && (std::fabs(x) < 21.5f);
+    }
     // Wide reinforced concrete tactical bridge spanning the river at z in [-5.5, +5.5]
     float rx = RiverCenterX(z);
     return (std::fabs(z) < 5.5f && std::fabs(x - rx) < 13.5f);
@@ -62,7 +71,7 @@ bool BattlefieldMap::IsOnBridgeFor(MapId mapId, float x, float z) {
 
 bool BattlefieldMap::IsInRiverFor(MapId mapId, float x, float z) {
     if (IsOnBridgeFor(mapId, x, z)) return false;
-    if (mapId == MapId::CoastalHarbor) {
+    if (mapId == MapId::CoastalHarbor || mapId == MapId::ArcticFjord) {
         return TerrainHeightAtFor(mapId, x, z) < WATER_LEVEL + 0.05f;
     }
     float rx = RiverCenterX(z);
@@ -79,6 +88,13 @@ bool BattlefieldMap::IsRoadOrPadFor(MapId mapId, float x, float z) {
         if (x >  29.0f && x <  62.0f && std::fabs(z) < 33.5f) return true;
         return false;
     }
+    if (mapId == MapId::ArcticFjord) {
+        // Dual snowy fjord highway corridors at z = +/-18m + West/East glacial outpost pads
+        if ((std::fabs(z + 18.0f) < 4.4f || std::fabs(z - 18.0f) < 4.4f) && std::fabs(x) < 62.0f) return true;
+        if (x > -62.0f && x < -27.5f && std::fabs(z) < 32.0f) return true;
+        if (x >  27.5f && x <  62.0f && std::fabs(z) < 32.0f) return true;
+        return false;
+    }
     // Central East-West tactical highway + expanded Allied/Soviet concrete base aprons (fits all 4 Superweapons + Wave 0-2!)
     if (std::fabs(z) < 4.5f && std::fabs(x) < 62.0f) return true;
     // Allied west base concrete pad
@@ -93,6 +109,30 @@ bool BattlefieldMap::IsInRiver(float x, float z)  { return IsInRiverFor(activeMa
 bool BattlefieldMap::IsRoadOrPad(float x, float z){ return IsRoadOrPadFor(activeMap_, x, z); }
 
 float BattlefieldMap::TerrainHeightAtFor(MapId mapId, float x, float z) {
+    if (mapId == MapId::ArcticFjord) {
+        // Dramatic Arctic Snow Fjord: deep navigable glacial sea channel down the center (34-44m wide, 3.5m deep!),
+        // pinched by flanking ice-shelf chokepoints near z = +/-18m (spanned by dual steel truss fjord bridges!),
+        // framed by crisp snow-covered plateaus & towering alpine perimeter ridges!
+        float fjordCx = ArcticFjordCenterX(z);
+        float bankNoise = (Fbm2(x * 0.088f + 5.1f, z * 0.088f - 2.9f) - 0.5f) * 2.4f;
+        float pinchN = 1.0f - Smooth01(std::fabs(z + 18.0f) / 9.0f);
+        float pinchS = 1.0f - Smooth01(std::fabs(z - 18.0f) / 9.0f);
+        float fjordHalfW = 20.5f - std::max(pinchN, pinchS) * 3.8f + Smooth01((std::fabs(z) - 34.0f) / 14.0f) * 3.5f;
+        float distFjord = std::fabs(x - fjordCx) + bankNoise;
+
+        float dWest = std::sqrt((x + 45.0f) * (x + 45.0f) + z * z * 0.85f);
+        float dEast = std::sqrt((x - 45.0f) * (x - 45.0f) + z * z * 0.85f);
+        float baseFlat = std::min(Smooth01((dWest - 25.0f) / 12.0f), Smooth01((dEast - 25.0f) / 12.0f));
+
+        float edgeDist = std::max(std::fabs(x), std::fabs(z));
+        float mouthClear = Smooth01((std::fabs(x) - 21.0f) / 9.0f);
+        float alpineRidge = std::max(0.0f, (edgeDist - 54.0f) * 0.42f) * (0.65f + 0.75f * Fbm2(x * 0.055f, z * 0.055f)) * mouthClear;
+        float snowRoll = (Fbm2(x * 0.048f + 11.3f, z * 0.048f + 3.7f) - 0.42f) * 4.4f * baseFlat;
+
+        float landY = 1.15f + snowRoll + alpineRidge;
+        float seaBlend = Smooth01((distFjord - (fjordHalfW - 4.8f)) / 6.2f);
+        return -3.85f + (landY - (-3.85f)) * seaBlend;
+    }
     if (mapId == MapId::CoastalHarbor) {
         // Broad navigable central sea bay channel (46-54m wide!) pre-calibrated for Wave 5 Naval ships,
         // flanked by sandy coastal beaches, dual causeway bridges at z=+/-24m, and Central Rich Gem Island (0,0)!
@@ -187,6 +227,20 @@ float BattlefieldMap::TerrainHeightAt(float x, float z) {
 
 float BattlefieldMap::HeightAt(float x, float z) {
     float terrY = TerrainHeightAt(x, z);
+    if (activeMap_ == MapId::ArcticFjord) {
+        // Dual flanking glacial fjord bridges at z = -18.0m and z = +18.0m (deck flush at y = 1.25m!)
+        float dzBridge = std::min(std::fabs(z + 18.0f), std::fabs(z - 18.0f));
+        float ax = std::fabs(x);
+        if (dzBridge < 5.6f && ax < 23.2f) {
+            float blendX = 1.0f - std::clamp((ax - 20.2f) / 3.0f, 0.0f, 1.0f);
+            float blendZ = 1.0f - std::clamp((dzBridge - 4.4f) / 1.2f, 0.0f, 1.0f);
+            float w = blendX * blendZ;
+            if (w > 0.001f) {
+                return terrY * (1.0f - w) + 1.25f * w;
+            }
+        }
+        return terrY;
+    }
     if (activeMap_ == MapId::CoastalHarbor) {
         // Dual flanking causeway bridges at z = -24.0m and z = +24.0m (deck flush at y = 1.25m!)
         float dzBridge = std::min(std::fabs(z + 24.0f), std::fabs(z - 24.0f));
@@ -244,6 +298,7 @@ void BattlefieldMap::Init(MapId mapId) {
     splatRGBA_.assign(SPLAT_RES * SPLAT_RES * 4, 0);
 
     bool isHarbor = (mapId == MapId::CoastalHarbor);
+    bool isArctic = (mapId == MapId::ArcticFjord);
 
     // 1. Build navigation grid & ore/gem fields
     std::vector<glm::vec2> oreCenters;
@@ -253,6 +308,10 @@ void BattlefieldMap::Init(MapId mapId) {
         oreCenters = {{-44.0f, -44.0f}, {-44.0f, 44.0f}, {44.0f, -44.0f}, {44.0f, 44.0f}};
         gemCenters = {{0.0f, 0.0f}}; // Central Rich Gem Island!
         gemRadius = 7.4f;
+    } else if (isArctic) {
+        oreCenters = {{-40.0f, -45.0f}, {-40.0f, 45.0f}, {40.0f, -45.0f}, {40.0f, 45.0f}};
+        gemCenters = {{-25.5f, 0.0f}, {25.5f, 0.0f}}; // Twin Fjord Overlook Glacial Gem Shelves!
+        gemRadius = 5.8f;
     } else {
         oreCenters = {{-34.0f, -39.0f}, {-32.0f, 39.0f}, {34.0f, -39.0f}, {32.0f, 39.0f}};
         gemCenters = {{-16.0f, -26.0f}, {16.0f, 26.0f}};
@@ -301,13 +360,15 @@ void BattlefieldMap::Init(MapId mapId) {
                 float dz = std::max(0.0f, std::fabs(z - cz) - hz);
                 return std::clamp(1.0f - std::sqrt(dx * dx + dz * dz) / 1.4f, 0.0f, 1.0f);
             };
-            float padVal = isHarbor
-                ? std::max(padWeight(wx, wz, -45.5f, 0.0f, 16.5f, 32.0f),
-                           padWeight(wx, wz,  45.5f, 0.0f, 16.5f, 32.0f))
+            float padVal = (isHarbor || isArctic)
+                ? std::max(padWeight(wx, wz, -45.5f, 0.0f, 16.5f, 31.5f),
+                           padWeight(wx, wz,  45.5f, 0.0f, 16.5f, 31.5f))
                 : std::max(padWeight(wx, wz, -40.5f, 0.0f, 21.0f, 31.0f),
                            padWeight(wx, wz,  40.5f, 0.0f, 21.0f, 31.0f));
             float roadVal = padVal * 0.44f;
-            float roadDz = isHarbor ? std::min(std::fabs(wz + 24.0f), std::fabs(wz - 24.0f)) : std::fabs(wz);
+            float roadDz = isHarbor ? std::min(std::fabs(wz + 24.0f), std::fabs(wz - 24.0f))
+                         : (isArctic ? std::min(std::fabs(wz + 18.0f), std::fabs(wz - 18.0f))
+                                     : std::fabs(wz));
             if (roadDz < 4.5f && std::fabs(wx) < 62.0f && TerrainHeightAt(wx, wz) > WATER_LEVEL + 0.18f) {
                 float hwy = std::clamp((4.5f - roadDz) / 0.85f, 0.0f, 1.0f);
                 if (hwy > 0.2f) roadVal = std::max(roadVal, 0.68f + 0.30f * hwy);

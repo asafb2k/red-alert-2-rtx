@@ -585,18 +585,20 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         }
     };
 
-    // 1. Displaced 256x256 Terrain (Active Map), 128x128 Animated RT Water, Bridge Piers & Environment Props!
+    // 1. Displaced 256x256 Terrain (Active Map: RiverCrossing/CoastalHarbor/ArcticFjord), 128x128 RT Water, Piers & Props!
     MapId curMap = sim.Map().ActiveMap();
     if (curMap != activeMap_) {
         activeMap_ = curMap;
         ResetTemporalHistory();
     }
-    int mi = std::clamp(static_cast<int>(curMap), 0, 1);
+    int mi = std::clamp(static_cast<int>(curMap), 0, 2);
 
     pushInst(bf.terrainMesh[mi], bf.terrainMat, INST_FLAG_TERRAIN | INST_FLAG_CAST_SHADOW, 0, -1000.0f, glm::vec4(0), glm::mat4(1), false);
     pushInst(bf.waterMesh,       bf.waterMat,   INST_FLAG_WATER,                           1, -1000.0f, glm::vec4(0), glm::mat4(1), true);
     if (curMap == MapId::CoastalHarbor && bf.harborBridgePierMesh != 0) {
         pushInst(bf.harborBridgePierMesh, bf.bridgeMat, INST_FLAG_CAST_SHADOW, 2, -1000.0f, glm::vec4(0), glm::mat4(1), false);
+    } else if (curMap == MapId::ArcticFjord && bf.fjordBridgePierMesh != 0) {
+        pushInst(bf.fjordBridgePierMesh, bf.bridgeMat, INST_FLAG_CAST_SHADOW, 2, -1000.0f, glm::vec4(0), glm::mat4(1), false);
     } else if (!bf.hasRealBridgeProp) {
         pushInst(bf.bridgeMesh,     bf.bridgeMat,     INST_FLAG_CAST_SHADOW,   2, -1000.0f, glm::vec4(0), glm::mat4(1), false);
         pushInst(bf.bridgeRailMesh, bf.bridgeRailMat, INST_FLAG_CAST_SHADOW,   3, -1000.0f, glm::vec4(0), glm::mat4(1), false);
@@ -642,6 +644,30 @@ void Scene::SyncFromSimulation(const Simulation& sim,
     gpuLights_.clear();
     vfxVertices_.clear();
     glm::vec3 camPos = camera_.EyePosition();
+
+    // 1b. Gleaming 3D Battlefield Bonus Crates (beveled wood + steel bands + golden/cyan beacon glint!)
+    if (bf.crateWoodMesh != 0 && bf.crateBandMesh != 0) {
+        uint32_t crateObjId = 8000;
+        for (const auto& cr : sim.Crates()) {
+            if (cr.collected) continue;
+            glm::mat4 cm = glm::translate(glm::mat4(1.0f), cr.pos);
+            cm = glm::rotate(cm, cr.yawRad, {0, 1, 0});
+            pushInst(bf.crateWoodMesh, bf.crateWoodMat, INST_FLAG_CAST_SHADOW, crateObjId,     -1000.0f, glm::vec4(0), cm, false);
+            pushInst(bf.crateBandMesh, bf.crateBandMat, INST_FLAG_CAST_SHADOW, crateObjId + 1, -1000.0f, glm::vec4(0), cm, false);
+            crateObjId += 2;
+            float glint = 0.70f + 0.30f * std::sin(timeSec * 5.2f + float(cr.id) * 1.7f);
+            bool isBlue = (cr.kind == CrateKind::RepairSquad || cr.kind == CrateKind::FirepowerSpeed);
+            glm::vec3 bCol = isBlue ? glm::vec3(0.35f, 1.85f, 2.8f) : glm::vec3(2.8f, 2.05f, 0.45f);
+            AppendRadialPuff(vfxVertices_, cr.pos + glm::vec3(0.0f, 1.55f, 0.0f), 0.75f * glint, bCol, 0.52f * glint, camPos);
+            AppendBeamShaft(vfxVertices_, cr.pos + glm::vec3(0.0f, 1.35f, 0.0f), cr.pos + glm::vec3(0.0f, 3.2f, 0.0f),
+                            isBlue ? glm::vec3(0.32f, 0.85f, 1.0f) : glm::vec3(1.0f, 0.84f, 0.28f), 2.4f * glint, 0.14f, camPos);
+            if (gpuLights_.size() < 26) {
+                gpuLights_.push_back({{cr.pos.x, cr.pos.y + 1.6f, cr.pos.z, 10.0f},
+                                      {isBlue ? 0.30f : 1.0f, isBlue ? 0.82f : 0.78f, isBlue ? 1.0f : 0.22f, 8.5f * glint},
+                                      {0.35f, 1.0f, 0.0f, 0.0f}});
+            }
+        }
+    }
 
     // Persistent blasted-bridge smoke, embers & river water splash plumes when bridge is destroyed!
     if (sim.IsBridgeDestroyed()) {
@@ -1057,6 +1083,9 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                                           {1.0f, 0.14f, 0.10f, 8.5f * pulse},
                                           {0.25f, 1.0f, 0.0f, 0.0f}});
                 }
+            } else if (e.crateBuffTimer > 0.0f) {
+                float p = 0.72f + 0.28f * std::sin(timeSec * 10.0f + float(e.id));
+                AppendRadialPuff(vfxVertices_, e.pos + glm::vec3(0.0f, 1.5f, 0.0f), 2.1f, glm::vec3(2.2f, 1.65f, 0.32f), 0.24f * p, camPos);
             } else if (e.ironCurtainTimer > 0.0f) {
                 float p = 0.75f + 0.25f * std::sin(timeSec * 12.0f);
                 gpuLights_.push_back({{e.pos.x, e.pos.y + 2.4f, e.pos.z, 16.0f},

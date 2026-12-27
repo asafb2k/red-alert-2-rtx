@@ -204,16 +204,25 @@ void HudOverlay::DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state) {
             if (!isAll) ImGui::PopStyleColor();
 
             ImGui::Spacing();
-            // 1B. Battlefield Map Selector (River Crossing vs Coastal Harbor Basin)
-            ImGui::Text("Battlefield Map:");
-            bool isRiver = (cfg.mapId == MapId::RiverCrossing);
-            if (isRiver) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.56f, 0.34f, 1.0f));
-            if (ImGui::Button("RIVER CROSSING  (BRIDGE VALLEY)", ImVec2(halfW, 32.0f * scale))) cfg.mapId = MapId::RiverCrossing;
-            if (isRiver) ImGui::PopStyleColor();
-            ImGui::SameLine();
-            if (!isRiver) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.48f, 0.78f, 1.0f));
-            if (ImGui::Button("COASTAL HARBOR BASIN  (NAVAL)", ImVec2(halfW, 32.0f * scale))) cfg.mapId = MapId::CoastalHarbor;
-            if (!isRiver) ImGui::PopStyleColor();
+            // 1B. Battlefield Map Selector (3 Playable Maps: River Crossing | Coastal Harbor Basin | Arctic Snow Fjord)
+            ImGui::Text("Battlefield Map (3 Playable Arenas):");
+            float thirdW = (panelSize.x - 38.0f * scale) / 3.0f;
+            const char* mNames[3] = {"RIVER CROSSING", "COASTAL HARBOR", "ARCTIC FJORD"};
+            for (int mi = 0; mi < 3; ++mi) {
+                if (mi > 0) ImGui::SameLine();
+                bool act = (static_cast<int>(cfg.mapId) == mi);
+                if (act) ImGui::PushStyleColor(ImGuiCol_Button, (mi == 0) ? ImVec4(0.16f, 0.56f, 0.34f, 1.0f)
+                                                               : ((mi == 1) ? ImVec4(0.10f, 0.48f, 0.78f, 1.0f)
+                                                                            : ImVec4(0.28f, 0.62f, 0.88f, 1.0f)));
+                if (ImGui::Button(mNames[mi], ImVec2(thirdW, 32.0f * scale))) {
+                    cfg.mapId = static_cast<MapId>(mi);
+                    if (cfg.mapId == MapId::ArcticFjord) {
+                        cfg.biome = BiomePreset::ArcticSnow;
+                        state.biome = BiomePreset::ArcticSnow;
+                    }
+                }
+                if (act) ImGui::PopStyleColor();
+            }
 
             ImGui::Spacing();
             // 2. Biome / Map Preset (switches live 4K CC0 ground + atmosphere immediately!)
@@ -335,26 +344,27 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
         }
 
         ImGui::Spacing();
-        ImGui::Text("Battlefield Map (Live Switch):");
-        float halfMapW = (panelSize.x - 32.0f * scale) * 0.5f;
-        bool isRiverMap = (state.lobbySettings.mapId == MapId::RiverCrossing);
-        if (isRiverMap) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.56f, 0.34f, 1.0f));
-        if (ImGui::Button("RIVER CROSSING", ImVec2(halfMapW, 28.0f * scale))) {
-            state.lobbySettings.mapId = MapId::RiverCrossing;
-            state.requestSwitchMapId = MapId::RiverCrossing;
-            state.requestSwitchMap = true;
-            state.paused = false;
+        ImGui::Text("Battlefield Map (Live 3-Way Switch):");
+        float thirdMapW = (panelSize.x - 38.0f * scale) / 3.0f;
+        const char* pMapNames[3] = {"RIVER VALLEY", "COASTAL HARBOR", "ARCTIC FJORD"};
+        for (int mi = 0; mi < 3; ++mi) {
+            if (mi > 0) ImGui::SameLine();
+            bool act = (static_cast<int>(state.lobbySettings.mapId) == mi);
+            if (act) ImGui::PushStyleColor(ImGuiCol_Button, (mi == 0) ? ImVec4(0.16f, 0.56f, 0.34f, 1.0f)
+                                                           : ((mi == 1) ? ImVec4(0.10f, 0.48f, 0.78f, 1.0f)
+                                                                        : ImVec4(0.28f, 0.62f, 0.88f, 1.0f)));
+            if (ImGui::Button(pMapNames[mi], ImVec2(thirdMapW, 28.0f * scale))) {
+                state.lobbySettings.mapId = static_cast<MapId>(mi);
+                state.requestSwitchMapId = static_cast<MapId>(mi);
+                if (state.requestSwitchMapId == MapId::ArcticFjord) {
+                    state.biome = BiomePreset::ArcticSnow;
+                    state.lobbySettings.biome = BiomePreset::ArcticSnow;
+                }
+                state.requestSwitchMap = true;
+                state.paused = false;
+            }
+            if (act) ImGui::PopStyleColor();
         }
-        if (isRiverMap) ImGui::PopStyleColor();
-        ImGui::SameLine();
-        if (!isRiverMap) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.48f, 0.78f, 1.0f));
-        if (ImGui::Button("COASTAL HARBOR BASIN", ImVec2(halfMapW, 28.0f * scale))) {
-            state.lobbySettings.mapId = MapId::CoastalHarbor;
-            state.requestSwitchMapId = MapId::CoastalHarbor;
-            state.requestSwitchMap = true;
-            state.paused = false;
-        }
-        if (!isRiverMap) ImGui::PopStyleColor();
 
         ImGui::Spacing();
         float vol = audio.MasterVolume();
@@ -593,27 +603,38 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
                 }
             }
         }
-        // Ore & Gem resource blips on radar (map-aware: RiverCrossing vs CoastalHarbor Gem Island!)
-        bool isHarborMap = (sim.Map().ActiveMap() == MapId::CoastalHarbor);
+        // Ore & Gem resource blips on radar (map-aware across all 3 maps!)
+        MapId activeM = sim.Map().ActiveMap();
         const glm::vec2 riverOre[4]  = {{-34, -39}, {-32, 39}, {34, -39}, {32, 39}};
         const glm::vec2 harborOre[4] = {{-44, -44}, {-44, 44}, {44, -44}, {44, 44}};
-        const glm::vec2* orePtr = isHarborMap ? harborOre : riverOre;
+        const glm::vec2 arcticOre[4] = {{-40, -45}, {-40, 45}, {40, -45}, {40, 45}};
+        const glm::vec2* orePtr = (activeM == MapId::CoastalHarbor) ? harborOre
+                                : ((activeM == MapId::ArcticFjord) ? arcticOre : riverOre);
         for (int oi = 0; oi < 4; ++oi) {
             const auto& oc = orePtr[oi];
             float nx = (oc.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
             float nz = (oc.y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
             dl->AddCircleFilled(ImVec2(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz), 6.5f * scale, IM_COL32(225, 175, 40, 175));
         }
-        if (isHarborMap) {
+        if (activeM == MapId::CoastalHarbor) {
             // Central Rich Gem Island (0, 0)
             dl->AddCircleFilled(ImVec2(mapOrigin.x + 0.5f * mapSz, mapOrigin.y + 0.5f * mapSz), 6.2f * scale, IM_COL32(195, 75, 255, 225));
         } else {
-            const glm::vec2 gemC[2] = {{-16, -26}, {16, 26}};
-            for (const auto& gc : gemC) {
-                float nx = (gc.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
-                float nz = (gc.y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            const glm::vec2 riverGems[2]  = {{-16, -26}, {16, 26}};
+            const glm::vec2 arcticGems[2] = {{-25.5f, 0}, {25.5f, 0}};
+            const glm::vec2* gPtr = (activeM == MapId::ArcticFjord) ? arcticGems : riverGems;
+            for (int gi = 0; gi < 2; ++gi) {
+                float nx = (gPtr[gi].x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+                float nz = (gPtr[gi].y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
                 dl->AddCircleFilled(ImVec2(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz), 4.5f * scale, IM_COL32(195, 75, 255, 210));
             }
+        }
+        // Subtle gleaming gold Bonus Crate dots on radar!
+        for (const auto& cr : sim.Crates()) {
+            if (cr.collected) continue;
+            float nx = (cr.pos.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            float nz = (cr.pos.z + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            dl->AddCircleFilled(ImVec2(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz), 3.2f * scale, IM_COL32(255, 232, 85, 240));
         }
         // Subtle radar sweep beam
         ImVec2 radCenter(mapOrigin.x + mapSz * 0.5f, mapOrigin.y + mapSz * 0.5f);

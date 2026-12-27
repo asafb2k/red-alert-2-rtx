@@ -11,6 +11,21 @@
 
 namespace ra2r {
 
+enum class CrateKind {
+    Credits        = 0, // +$1000 Credits!
+    Veterancy      = 1, // Instant Veterancy Promotion (Rookie -> Veteran -> Elite)!
+    RepairSquad    = 2, // Heals nearby friendly squad within 10m!
+    FirepowerSpeed = 3  // +25% Firepower & Speed Boost with glowing golden aura!
+};
+
+struct BonusCrate {
+    uint32_t id = 0;
+    glm::vec3 pos = glm::vec3(0.0f);
+    float yawRad = 0.0f;
+    CrateKind kind = CrateKind::Credits;
+    bool collected = false;
+};
+
 enum class AirSortieState {
     Docked    = 0,
     Takeoff   = 1,
@@ -52,6 +67,7 @@ struct Entity {
     bool  disguised = false;       // true = Mirage Tank optically cloaked as a real temperate pine tree!
     float cloakShimmerTimer = 0.0f;// > 0 = blue-gold optical cloak/ambush reveal shimmer burst!
     float ironCurtainTimer = 0.0f; // > 0 = Soviet Iron Curtain invulnerability shield active!
+    float crateBuffTimer = 0.0f;   // > 0 = Bonus Crate +25% Firepower & Speed boost aura!
     float siloLaunchTimer = 0.0f;  // > 0 = sov_nuke_silo doors open + MISSILE_0 vertical launch!
     bool  demoDetonated = false;   // guards sov_demo_truck tactical-nuke single detonation!
 
@@ -216,6 +232,9 @@ public:
     void InitScaleLineupShowcase();
     void InitFlakProofShowcase();
     void InitAirWarProofShowcase();
+    void InitArcticFjordProofShowcase();
+    uint32_t SpawnCrate(glm::vec2 xz, CrateKind kind);
+    const std::vector<BonusCrate>& Crates() const { return crates_; }
     glm::vec3 AirPadWorldPos(const Entity& airfield, int padIdx) const;
     bool AssignHarrierToPad(Entity& harrier);
     glm::vec2 FindNavalSpawnPos(Faction faction) const;
@@ -327,6 +346,9 @@ private:
     std::vector<FloatingPopup> popups_;
     std::vector<EvaAlert> alerts_;
     std::vector<RadarPing> radarPings_;
+    std::vector<BonusCrate> crates_;
+    uint32_t nextCrateId_ = 1;
+    float crateRespawnTimer_ = 26.0f;
     glm::vec2 lastAlertPos_ = glm::vec2(0.0f);
     bool hasLastAlertPos_ = false;
     float underAttackCooldown_ = 0.0f;

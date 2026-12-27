@@ -10,6 +10,7 @@ namespace ra2r {
 // 160m x 160m Multi-Map Battlefield:
 //   MapId::RiverCrossing  - Temperate River Valley w/ Central Steel Truss Bridge
 //   MapId::CoastalHarbor  - Broad Navigable Sea Basin w/ Dual Causeway Bridges & Central Rich Gem Island
+//   MapId::ArcticFjord    - Arctic Snow Fjord w/ Deep Glacial Sea Channel, Ice Shelves & Dual Fjord Bridges
 class BattlefieldMap {
 public:
     static constexpr int   GRID_W = 128;

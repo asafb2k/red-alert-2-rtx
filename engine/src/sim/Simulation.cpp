@@ -505,6 +505,9 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     popups_.clear();
     alerts_.clear();
     radarPings_.clear();
+    crates_.clear();
+    nextCrateId_ = 1;
+    crateRespawnTimer_ = 26.0f;
     hasLastAlertPos_ = false;
     underAttackCooldown_ = 0.0f;
     bridgeHp_ = 1200.0f;
@@ -526,6 +529,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     winner_ = -1;
 
     bool isHarbor = (mapId == MapId::CoastalHarbor);
+    bool isArctic = (mapId == MapId::ArcticFjord);
 
     for (int f = 0; f < 2; ++f) {
         players_[f] = {};
@@ -533,7 +537,68 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         players_[f].credits = 10000;
         players_[f].rallyPoint = isHarbor
             ? ((f == 0) ? glm::vec2(-28.0f, -24.0f) : glm::vec2(28.0f, 24.0f))
-            : ((f == 0) ? glm::vec2(-20.0f, 0.0f)   : glm::vec2(20.0f, 0.0f));
+            : (isArctic
+               ? ((f == 0) ? glm::vec2(-26.0f, -18.0f) : glm::vec2(26.0f, 18.0f))
+               : ((f == 0) ? glm::vec2(-20.0f, 0.0f)   : glm::vec2(20.0f, 0.0f)));
+    }
+
+    if (isArctic) {
+        // ---- ARCTIC SNOW FJORD: Allied West Glacial Outpost (x <= -25m, flanking z=+/-18m bridges!) ----
+        SpawnEntity("all_conyard",         Faction::Allies, {-54.0f, -10.0f}, 0.0f);
+        SpawnEntity("all_war_factory",     Faction::Allies, {-40.5f,  11.0f}, 0.0f);
+        SpawnEntity("all_refinery",        Faction::Allies, {-40.5f,  31.0f}, 0.0f);
+        SpawnEntity("all_power_plant",     Faction::Allies, {-59.0f,  11.0f}, 0.0f);
+        SpawnEntity("all_power_plant",     Faction::Allies, {-59.0f,  25.0f}, 0.0f);
+        SpawnEntity("all_barracks",        Faction::Allies, {-34.5f, -10.0f}, 0.0f);
+        SpawnEntity("all_air_command",     Faction::Allies, {-34.5f, -33.0f}, 0.0f);
+        SpawnEntity("all_chronosphere",    Faction::Allies, {-53.5f, -34.0f}, 0.0f);
+        SpawnEntity("all_weather_control", Faction::Allies, {-54.5f, -51.5f}, 0.0f);
+        for (int hi = 0; hi < 2; ++hi) {
+            uint32_t hId = SpawnEntity("all_harrier", Faction::Allies, {-34.5f, -33.0f}, kPi * 0.5f);
+            if (Entity* h = FindEntity(hId)) AssignHarrierToPad(*h);
+        }
+        SpawnEntity("all_prism_tower",     Faction::Allies, {-25.0f, -13.0f}, 0.0f);
+        SpawnEntity("all_prism_tower",     Faction::Allies, {-25.0f,  13.0f}, 0.0f);
+        SpawnEntity("all_patriot",         Faction::Allies, {-25.0f, -24.5f}, 0.0f);
+        SpawnEntity("all_pillbox",         Faction::Allies, {-25.0f,  24.5f}, kPi * 0.5f);
+        SpawnEntity("all_mcv",             Faction::Allies, {-44.0f,  -1.0f}, kPi * 0.5f);
+        SpawnEntity("all_chrono_miner",    Faction::Allies, {-40.0f,  42.0f}, 0.4f);
+        SpawnEntity("all_grizzly",         Faction::Allies, {-26.5f, -18.0f}, kPi * 0.5f);
+        SpawnEntity("all_prism_tank",      Faction::Allies, {-26.5f,  18.0f}, kPi * 0.5f);
+        SpawnEntity("all_mirage",          Faction::Allies, {-30.0f,   2.0f}, kPi * 0.5f);
+        SpawnEntity("all_gi",              Faction::Allies, {-26.0f,  27.0f}, kPi * 0.5f);
+
+        // ---- ARCTIC SNOW FJORD: Soviet East Glacial Fortress (x >= +25m) ----
+        SpawnEntity("sov_conyard",         Faction::Soviet, { 54.0f,  10.0f}, kPi);
+        SpawnEntity("sov_war_factory",     Faction::Soviet, { 40.5f, -11.0f}, kPi);
+        SpawnEntity("sov_refinery",        Faction::Soviet, { 38.5f, -31.0f}, kPi);
+        SpawnEntity("sov_barracks",        Faction::Soviet, { 34.5f,  10.0f}, kPi);
+        SpawnEntity("sov_iron_curtain",    Faction::Soviet, { 36.0f,  35.0f}, kPi);
+        SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 54.5f,  35.0f}, kPi);
+        SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 56.5f,  51.0f}, kPi);
+        SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 56.5f, -31.0f}, kPi);
+        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 25.0f,  13.0f}, kPi);
+        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 25.0f, -13.0f}, kPi);
+        SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 25.5f,  -5.5f}, -kPi * 0.5f);
+        SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 25.5f,   5.5f}, -kPi * 0.5f);
+        SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 25.0f,  24.5f}, -kPi * 0.5f);
+        SpawnEntity("sov_war_miner",       Faction::Soviet, { 40.0f, -42.0f}, -0.8f);
+        SpawnEntity("sov_rhino",           Faction::Soviet, { 26.5f, -18.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 26.5f,  18.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_apocalypse",      Faction::Soviet, { 31.0f,   0.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_kirov",           Faction::Soviet, { 28.0f,  -8.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_dreadnought",     Faction::Soviet, {  0.0f, -34.0f},  0.0f);
+        SpawnEntity("sov_conscript",       Faction::Soviet, { 26.0f, -23.0f}, -kPi * 0.5f);
+
+        // 4 Strategic Neutral RA2 Bonus Crates on Arctic Snow Fjord!
+        SpawnCrate({-23.5f,  -6.5f}, CrateKind::Veterancy);
+        SpawnCrate({ 23.5f,   6.5f}, CrateKind::Credits);
+        SpawnCrate({-26.0f, -38.0f}, CrateKind::RepairSquad);
+        SpawnCrate({ 26.0f,  38.0f}, CrateKind::FirepowerSpeed);
+
+        RA2R_INFO("Simulation: Arctic Snow Fjord Skirmish initialized (Player=%s, $10,000 credits)",
+                  playerFaction == Faction::Allies ? "Allies" : "Soviet");
+        return;
     }
 
     if (isHarbor) {
@@ -594,6 +659,12 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("sov_conscript",       Faction::Soviet, { 27.5f, -20.5f}, -kPi * 0.5f);
         SpawnEntity("sov_conscript",       Faction::Soviet, { 27.5f,  20.5f}, -kPi * 0.5f);
 
+        // 4 Strategic Neutral RA2 Bonus Crates on Coastal Harbor Basin!
+        SpawnCrate({  0.0f,  -6.5f}, CrateKind::Veterancy);
+        SpawnCrate({  0.0f,   6.5f}, CrateKind::Credits);
+        SpawnCrate({-28.0f, -40.0f}, CrateKind::RepairSquad);
+        SpawnCrate({ 28.0f,  40.0f}, CrateKind::FirepowerSpeed);
+
         RA2R_INFO("Simulation: Coastal Harbor Basin Skirmish initialized (Player=%s, $10,000 credits)",
                   playerFaction == Faction::Allies ? "Allies" : "Soviet");
         return;
@@ -648,6 +719,12 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     SpawnEntity("sov_kirov",           Faction::Soviet, { 31.0f,  -6.5f}, -kPi * 0.5f);
     SpawnEntity("sov_conscript",       Faction::Soviet, { 18.5f,  -4.8f}, -kPi * 0.5f);
     SpawnEntity("sov_conscript",       Faction::Soviet, { 17.5f,  -6.2f}, -kPi * 0.5f);
+
+    // 4 Strategic Neutral RA2 Bonus Crates on River Crossing!
+    SpawnCrate({-15.0f, -28.0f}, CrateKind::Veterancy);
+    SpawnCrate({ 15.0f,  28.0f}, CrateKind::Credits);
+    SpawnCrate({-14.0f,  34.0f}, CrateKind::RepairSquad);
+    SpawnCrate({ 14.0f, -34.0f}, CrateKind::FirepowerSpeed);
 
     RA2R_INFO("Simulation: Skirmish initialized (Player=%s, $10,000 credits)",
               playerFaction == Faction::Allies ? "Allies" : "Soviet");
@@ -957,17 +1034,60 @@ bool Simulation::PlaceBuilding(Faction faction, const std::string& defId, glm::v
 }
 
 void Simulation::OrderMove(const std::vector<uint32_t>& ids, glm::vec2 goal) {
-    int n = static_cast<int>(ids.size());
-    int cols = std::max(1, static_cast<int>(std::ceil(std::sqrt(float(n)))));
-    for (int i = 0; i < n; ++i) {
-        Entity* e = FindEntity(ids[i]);
+    // Collect movable units & compute squad centroid for heading-aligned Tactical Echelon/Grid Formation!
+    std::vector<Entity*> movers;
+    movers.reserve(ids.size());
+    glm::vec2 centroid(0.0f);
+    for (uint32_t id : ids) {
+        Entity* e = FindEntity(id);
         if (!e) continue;
         const UnitDef* d = rules_.Find(e->defId);
         if (!d || d->speed <= 0.01f) continue;
+        movers.push_back(e);
+        centroid += glm::vec2(e->pos.x, e->pos.z);
+    }
+    int n = static_cast<int>(movers.size());
+    if (n == 0) return;
+    centroid /= float(n);
 
-        glm::vec2 offset((float(i % cols) - float(cols - 1) * 0.5f) * 3.4f,
-                         (float(i / cols) - float(n / cols) * 0.5f) * 3.4f);
-        glm::vec2 dest = goal + offset;
+    glm::vec2 toGoal = goal - centroid;
+    float dGoal = glm::length(toGoal);
+    glm::vec2 fwd = (dGoal > 0.5f) ? (toGoal / dGoal) : glm::vec2(1.0f, 0.0f);
+    glm::vec2 right(-fwd.y, fwd.x);
+    int cols = std::max(1, static_cast<int>(std::ceil(std::sqrt(float(n)))));
+    int rows = (n + cols - 1) / cols;
+
+    for (int i = 0; i < n; ++i) {
+        Entity* e = movers[i];
+        const UnitDef* d = rules_.Find(e->defId);
+        float spacing = (d->category == UnitCategory::Infantry) ? 3.0f
+                      : ((d->moveDomain == MoveDomain::Naval)   ? 14.0f : 7.2f);
+        int col = i % cols;
+        int row = i / cols;
+        float colOff = (float(col) - float(cols - 1) * 0.5f) * spacing;
+        float rowOff = (float(row) - float(rows - 1) * 0.5f) * spacing;
+        if (n >= 2 && (row % 2 == 1)) colOff += spacing * 0.22f;
+
+        glm::vec2 dest = (n == 1) ? goal : (goal + right * colOff - fwd * rowOff);
+        dest.x = std::clamp(dest.x, -66.0f, 66.0f);
+        dest.y = std::clamp(dest.y, -66.0f, 66.0f);
+
+        if (d->moveDomain == MoveDomain::Ground) {
+            auto c = BattlefieldMap::WorldToCell(dest.x, dest.y);
+            if (!map_.IsPassable(c.x, c.y)) {
+                for (float blend : {0.65f, 0.35f, 0.0f}) {
+                    glm::vec2 cand = glm::mix(goal, dest, blend);
+                    auto cc = BattlefieldMap::WorldToCell(cand.x, cand.y);
+                    if (map_.IsPassable(cc.x, cc.y)) { dest = cand; break; }
+                }
+            }
+        } else if (d->moveDomain == MoveDomain::Naval && !map_.IsDeepWater(dest.x, dest.y)) {
+            for (float blend : {0.65f, 0.35f, 0.0f}) {
+                glm::vec2 cand = glm::mix(goal, dest, blend);
+                if (map_.IsDeepWater(cand.x, cand.y)) { dest = cand; break; }
+            }
+        }
+
         e->targetEntityId = 0;
         e->deployed = false;
         e->guardMode = false;
@@ -979,7 +1099,7 @@ void Simulation::OrderMove(const std::vector<uint32_t>& ids, glm::vec2 goal) {
             e->path = map_.FindPath({e->pos.x, e->pos.z}, dest, d->moveDomain);
         }
     }
-    if (!ids.empty() && audio_) audio_->PlayUi(SfxType::MoveAck);
+    if (audio_) audio_->PlayUi(SfxType::MoveAck);
 }
 
 void Simulation::OrderAppendMove(const std::vector<uint32_t>& ids, glm::vec2 goal) {
@@ -1897,6 +2017,7 @@ void Simulation::UpdateEntities(float dt) {
         e.weaponGlow        = std::max(0.0f, e.weaponGlow - dt * 1.8f);
         e.cloakShimmerTimer = std::max(0.0f, e.cloakShimmerTimer - dt);
         e.ironCurtainTimer  = std::max(0.0f, e.ironCurtainTimer - dt);
+        e.crateBuffTimer    = std::max(0.0f, e.crateBuffTimer - dt);
         e.siloLaunchTimer   = std::max(0.0f, e.siloLaunchTimer - dt);
 
         // Authentic RA2 Mirage Tank Stationary Pine-Tree Optical Disguise (>= 1.5s idle)!
@@ -2107,8 +2228,9 @@ void Simulation::UpdateEntities(float dt) {
                 float desiredYaw = std::atan2(dir.x, dir.y);
                 e.headingRad = MoveTowardAngle(e.headingRad, desiredYaw, dt * 4.2f);
                 float vetSpdMult = (e.veterancy >= 1) ? 1.15f : 1.0f;
+                float buffSpdMult = (e.crateBuffTimer > 0.0f) ? 1.25f : 1.0f;
                 float infSpdMult = e.infectedByDrone ? 0.65f : 1.0f;
-                float step = def->speed * vetSpdMult * infSpdMult * dt;
+                float step = def->speed * vetSpdMult * buffSpdMult * infSpdMult * dt;
                 glm::vec2 nextXZ = cur + glm::vec2(std::sin(e.headingRad), std::cos(e.headingRad)) * step;
 
                 bool blockedByBlownBridge = (bridgeDestroyed_ && def->moveDomain == MoveDomain::Ground &&
@@ -2134,6 +2256,50 @@ void Simulation::UpdateEntities(float dt) {
                         map_.PaintTrackRut(e.pos.x, e.pos.z, 0.75f);
                         e.rutTimer = 0.0f;
                     }
+                }
+            }
+        }
+
+        // 3b. Authentic RA2 Battlefield Bonus Crate Pickup (ground/amphibious units within 3.2m!)
+        if (!showcaseMode_ && def->moveDomain == MoveDomain::Ground && def->speed > 0.1f) {
+            for (auto& cr : crates_) {
+                if (cr.collected) continue;
+                if (glm::length(glm::vec2(e.pos.x - cr.pos.x, e.pos.z - cr.pos.z)) <= 3.2f) {
+                    cr.collected = true;
+                    glm::vec3 popPos = cr.pos + glm::vec3(0.0f, 2.2f, 0.0f);
+                    auto& econ = players_[static_cast<int>(e.faction) % 2];
+                    if (cr.kind == CrateKind::Credits) {
+                        econ.credits += 1000;
+                        econ.totalCreditsHarvested += 1000;
+                        popups_.push_back({popPos, "CRATE: +$1000 CREDITS!", {1.0f, 0.88f, 0.24f}, 0.0f, 2.6f});
+                        if (e.faction == playerFaction_) PushAlert("CRATE: +$1000 CREDITS!", {1.0f, 0.88f, 0.24f}, SfxType::CratePickup, true, {cr.pos.x, cr.pos.z});
+                    } else if (cr.kind == CrateKind::Veterancy) {
+                        e.veterancy = std::min(2, e.veterancy + 1);
+                        e.kills += 2;
+                        popups_.push_back({popPos, "CRATE: VETERANCY PROMOTED!", {1.0f, 0.86f, 0.22f}, 0.0f, 2.6f});
+                        if (e.faction == playerFaction_) PushAlert("CRATE: VETERANCY PROMOTED!", {1.0f, 0.86f, 0.22f}, SfxType::CratePickup, true, {cr.pos.x, cr.pos.z});
+                    } else if (cr.kind == CrateKind::RepairSquad) {
+                        for (auto* ally : active) {
+                            if (!ally->isHulk && ally->faction == e.faction &&
+                                glm::length(glm::vec2(ally->pos.x - cr.pos.x, ally->pos.z - cr.pos.z)) <= 10.5f) {
+                                ally->hp = ally->maxHp;
+                            }
+                        }
+                        popups_.push_back({popPos, "CRATE: SQUAD REPAIRED!", {0.32f, 0.96f, 0.52f}, 0.0f, 2.6f});
+                        if (e.faction == playerFaction_) PushAlert("CRATE: SQUAD REPAIRED!", {0.32f, 0.96f, 0.52f}, SfxType::CratePickup, true, {cr.pos.x, cr.pos.z});
+                    } else {
+                        for (auto* ally : active) {
+                            if (!ally->isHulk && ally->faction == e.faction &&
+                                glm::length(glm::vec2(ally->pos.x - cr.pos.x, ally->pos.z - cr.pos.z)) <= 6.5f) {
+                                ally->crateBuffTimer = 25.0f;
+                            }
+                        }
+                        e.crateBuffTimer = 25.0f;
+                        popups_.push_back({popPos, "CRATE: FIREPOWER & SPEED BOOST!", {0.42f, 0.92f, 1.0f}, 0.0f, 2.6f});
+                        if (e.faction == playerFaction_) PushAlert("CRATE: FIREPOWER & SPEED BOOST!", {0.42f, 0.92f, 1.0f}, SfxType::CratePickup, true, {cr.pos.x, cr.pos.z});
+                    }
+                    explosions_.push_back({cr.pos + glm::vec3(0.0f, 0.8f, 0.0f), {1.0f, 0.86f, 0.28f}, 2.4f, 0.0f, 0.75f, false, false});
+                    if (audio_) audio_->PlaySfx(SfxType::CratePickup, cr.pos, 0.78f);
                 }
             }
         }
@@ -2245,7 +2411,8 @@ void Simulation::UpdateEntities(float dt) {
 
         if (horizDist <= effRange && e.fireTimer <= 0.0f) {
             float vetCdMult  = (e.veterancy >= 2) ? 0.75f : 1.0f;
-            float vetDmgMult = (e.veterancy >= 2) ? 1.50f : ((e.veterancy >= 1) ? 1.25f : 1.0f);
+            float vetDmgMult = ((e.veterancy >= 2) ? 1.50f : ((e.veterancy >= 1) ? 1.25f : 1.0f))
+                             * ((e.crateBuffTimer > 0.0f) ? 1.25f : 1.0f);
             e.fireTimer = def->fireCooldown * (e.deployed ? 0.72f : 1.0f) * vetCdMult;
             e.recoilOffset = 0.42f;
             e.weaponGlow = 1.0f;
@@ -2493,6 +2660,21 @@ void Simulation::UpdateEntities(float dt) {
     }
     for (const auto& db : droneBursts) {
         SpawnEntity("sov_terror_drone", db.faction, db.xz, db.faction == Faction::Soviet ? -kPi * 0.5f : kPi * 0.5f, 1.0f);
+    }
+    // Periodic neutral Bonus Crate respawn during live skirmishes (keeps up to 4 active!)
+    crates_.erase(std::remove_if(crates_.begin(), crates_.end(),
+                                 [](const BonusCrate& c) { return c.collected; }),
+                  crates_.end());
+    if (!showcaseMode_ && crates_.size() < 4) {
+        crateRespawnTimer_ -= dt;
+        if (crateRespawnTimer_ <= 0.0f) {
+            crateRespawnTimer_ = 28.0f;
+            static constexpr glm::vec2 kSpots[4] = {{-18.0f, -32.0f}, {18.0f, 32.0f}, {-24.0f, 6.0f}, {24.0f, -6.0f}};
+            glm::vec2 sp = kSpots[nextCrateId_ % 4];
+            if (!BattlefieldMap::IsInRiver(sp.x, sp.y)) {
+                SpawnCrate(sp, static_cast<CrateKind>(nextCrateId_ % 4));
+            }
+        }
     }
 }
 
@@ -3286,15 +3468,84 @@ void Simulation::InitAirWarProofShowcase() {
     RA2R_INFO("Simulation: Authentic RA2 Air War Proof Showcase initialized (4-Pad Harrier VTOL + Kirov Bombing + Live Unit Card)");
 }
 
+uint32_t Simulation::SpawnCrate(glm::vec2 xz, CrateKind kind) {
+    BonusCrate c{};
+    c.id = nextCrateId_++;
+    c.pos = {xz.x, BattlefieldMap::HeightAt(xz.x, xz.y), xz.y};
+    c.yawRad = float((c.id * 37u) % 360u) * 0.01745329f;
+    c.kind = kind;
+    crates_.push_back(c);
+    return c.id;
+}
+
+void Simulation::InitArcticFjordProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::ArcticFjord);
+    showcaseMode_ = true;
+    crates_.clear();
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        if (e.defId == "sov_dreadnought") {
+            // Massive 18.5m Dreadnought cruising cleanly in open icy RT fjord water between the twin bridges!
+            e.pos = {2.5f, BattlefieldMap::WATER_LEVEL, 3.8f};
+            e.headingRad = -0.32f;
+        }
+    }
+
+    // Allied Armored Squad Formation advancing East in crisp side-by-side echelon across North Snowy Bridge (z=-18m)!
+    uint32_t gLead = SpawnEntity("all_grizzly",    Faction::Allies, {-8.5f,  -15.8f}, kPi * 0.5f);
+    SpawnEntity("all_grizzly",    Faction::Allies, {-8.5f,  -20.2f}, kPi * 0.5f);
+    SpawnEntity("all_prism_tank", Faction::Allies, {-16.5f, -16.0f}, kPi * 0.5f);
+    SpawnEntity("all_mirage",     Faction::Allies, {-16.5f, -20.2f}, kPi * 0.5f);
+
+    if (Entity* gl = FindEntity(gLead)) {
+        gl->veterancy = 1;
+        gl->kills = 4;
+        gl->hp = gl->maxHp * 0.92f;
+        gl->crateBuffTimer = 25.0f;
+        gl->selected = true;
+        popups_.push_back({gl->pos + glm::vec3(0.0f, 4.8f, 0.0f), "CRATE: VETERANCY PROMOTED!", {1.0f, 0.90f, 0.25f}, 0.0f, 3.0f});
+    }
+
+    // Soviet Armored Counter-Formation rolling West across East Span & Snowy Road toward the North Bridge!
+    SpawnEntity("sov_apocalypse", Faction::Soviet, { 9.5f, -16.0f}, -kPi * 0.5f);
+    SpawnEntity("sov_rhino",      Faction::Soviet, { 9.5f, -20.4f}, -kPi * 0.5f);
+    SpawnEntity("sov_tesla_tank", Faction::Soviet, {18.5f, -18.0f}, -kPi * 0.5f);
+
+    // Gleaming 3D Wood & Steel Bonus Crates perched cleanly on both opposing snowy glacial overlooks!
+    SpawnCrate({-23.0f,  -8.0f}, CrateKind::Credits);
+    SpawnCrate({ 22.5f,  -8.0f}, CrateKind::FirepowerSpeed);
+    SpawnCrate({-24.0f,   5.5f}, CrateKind::RepairSquad);
+
+    // Hold fire on ALL entities (including freshly spawned formations) for crisp unclipped proof composition!
+    for (auto& e : entities_) {
+        e.fireTimer = 15.0f;
+    }
+
+    // Crisp winter combat exchange across the snowy fjord bridge!
+    glm::vec3 pMuz(-15.5f, 3.6f, -16.0f);
+    glm::vec3 aHit(  9.5f, 2.8f, -16.0f);
+    beams_.push_back({pMuz, aHit, {1.0f, 0.92f, 0.52f}, 0.14f, 8.8f, 0.0f, 3.0f, false});
+    beams_.push_back({aHit, {9.5f, 2.4f, -20.4f}, {1.0f, 0.95f, 0.62f}, 0.09f, 6.5f, 0.0f, 3.0f, false});
+    explosions_.push_back({aHit, {1.0f, 0.65f, 0.20f}, 1.9f, 0.18f, 3.0f, false, false});
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Arctic Snow Fjord Proof Showcase initialized (3rd Map + Bonus Crates + Squad Formations)");
+}
+
 glm::vec2 Simulation::FindNavalSpawnPos(Faction faction) const {
     const bool isAllies = (faction == Faction::Allies);
     const std::vector<glm::vec2> harborCandidates = isAllies
         ? std::vector<glm::vec2>{{-14.5f, -12.0f}, {-14.5f, 12.0f}, {-13.5f, -36.0f}, {-13.5f, 36.0f}, {-14.5f, 0.0f}}
         : std::vector<glm::vec2>{{ 14.5f, -12.0f}, { 14.5f, 12.0f}, { 13.5f, -36.0f}, { 13.5f, 36.0f}, { 14.5f, 0.0f}};
+    const std::vector<glm::vec2> arcticCandidates = isAllies
+        ? std::vector<glm::vec2>{{-6.0f, -34.0f}, {-6.0f, 34.0f}, {-6.0f, 0.0f}, {0.0f, -42.0f}}
+        : std::vector<glm::vec2>{{ 6.0f,  34.0f}, { 6.0f,-34.0f}, { 6.0f, 0.0f}, {0.0f,  42.0f}};
     const std::vector<glm::vec2> riverCandidates = isAllies
         ? std::vector<glm::vec2>{{-2.0f, -18.0f}, {-2.0f, 18.0f}, {0.0f, -32.0f}, {0.0f, 32.0f}}
         : std::vector<glm::vec2>{{ 2.0f,  18.0f}, { 2.0f,-18.0f}, {0.0f,  32.0f}, {0.0f,-32.0f}};
-    const auto& candidates = (map_.ActiveMap() == MapId::CoastalHarbor) ? harborCandidates : riverCandidates;
+    const auto& candidates = (map_.ActiveMap() == MapId::CoastalHarbor) ? harborCandidates
+                           : ((map_.ActiveMap() == MapId::ArcticFjord) ? arcticCandidates : riverCandidates);
 
     for (const auto& c : candidates) {
         if (!map_.IsDeepWater(c.x, c.y)) continue;
@@ -4088,7 +4339,7 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (28/28 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (29/29 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
@@ -4549,6 +4800,103 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && kirovBombOk;
     log += kirovBombOk ? "[PASS] Soviet Kirov Heavy Gravity Bomb Drop + Crater + AoE Devastation\n"
                        : "[FAIL] Soviet Kirov Heavy Gravity Bombing\n";
+
+    // 51. Test 3rd Map Arctic Snow Fjord Layout + 3-Way Live Map Switcher (River <-> Harbor <-> Arctic)!
+    SkirmishSettings m3Cfg{};
+    m3Cfg.playerFaction = Faction::Allies;
+    m3Cfg.mapId = MapId::RiverCrossing;
+    InitSkirmish(m3Cfg);
+    bool m1Ok = (map_.ActiveMap() == MapId::RiverCrossing);
+    m3Cfg.mapId = MapId::CoastalHarbor;
+    InitSkirmish(m3Cfg);
+    bool m2Ok = (map_.ActiveMap() == MapId::CoastalHarbor) && (BattlefieldMap::TerrainHeightAt(0.0f, 0.0f) > 0.5f);
+    m3Cfg.mapId = MapId::ArcticFjord;
+    m3Cfg.biome = BiomePreset::ArcticSnow;
+    InitSkirmish(m3Cfg);
+    bool m3Ok = (map_.ActiveMap() == MapId::ArcticFjord) &&
+                map_.IsDeepWater(0.0f, 0.0f) &&
+                BattlefieldMap::IsOnBridge(0.0f, -18.0f) &&
+                BattlefieldMap::IsOnBridge(0.0f,  18.0f) &&
+                (crates_.size() >= 4);
+    m3Cfg.mapId = MapId::RiverCrossing;
+    InitSkirmish(m3Cfg);
+    bool backM1Ok = (map_.ActiveMap() == MapId::RiverCrossing);
+    bool arcticMapOk = m1Ok && m2Ok && m3Ok && backM1Ok;
+    allOk = allOk && arcticMapOk;
+    log += arcticMapOk ? "[PASS] 3rd Map Arctic Snow Fjord Layout + Live Map Switcher 3-Way\n"
+                       : "[FAIL] 3rd Map Arctic Snow Fjord / 3-Way Switch\n";
+
+    // 52. Test Authentic RA2 Bonus Crate Pickup (Credits / Veterancy / RepairSquad / FirepowerSpeed)!
+    InitSkirmish(Faction::Allies, MapId::ArcticFjord);
+    crates_.clear();
+    uint32_t cUnit = SpawnEntity("all_grizzly", Faction::Allies, {-34.0f, 52.0f}, kPi * 0.5f);
+    uint32_t cAlly = SpawnEntity("all_grizzly", Faction::Allies, {-30.0f, 54.0f}, kPi * 0.5f);
+    if (Entity* a = FindEntity(cAlly)) a->hp = a->maxHp * 0.35f;
+    int crateCred0 = players_[0].credits;
+    SpawnCrate({-34.0f, 52.0f}, CrateKind::Credits);
+    Tick(0.05f);
+    bool gotCreds = (players_[0].credits >= crateCred0 + 1000);
+    SpawnCrate({-34.0f, 52.0f}, CrateKind::Veterancy);
+    Tick(0.05f);
+    bool gotVet = (FindEntity(cUnit) && FindEntity(cUnit)->veterancy >= 1);
+    SpawnCrate({-34.0f, 52.0f}, CrateKind::RepairSquad);
+    Tick(0.05f);
+    bool gotHeal = (FindEntity(cAlly) && FindEntity(cAlly)->hp >= FindEntity(cAlly)->maxHp * 0.99f);
+    SpawnCrate({-34.0f, 52.0f}, CrateKind::FirepowerSpeed);
+    Tick(0.05f);
+    bool gotBoost = (FindEntity(cUnit) && FindEntity(cUnit)->crateBuffTimer > 20.0f);
+    bool crateOk = gotCreds && gotVet && gotHeal && gotBoost;
+    allOk = allOk && crateOk;
+    log += crateOk ? "[PASS] RA2 Bonus Crate Pickup (Credits/Vet/Heal/Boost) + Sfx\n"
+                   : "[FAIL] RA2 Bonus Crate Pickup\n";
+
+    // 53. Test Multi-Unit Tactical Squad Formation Offsets & Zero-Clump Move!
+    InitSkirmish(Faction::Allies, MapId::ArcticFjord);
+    std::vector<uint32_t> squad;
+    for (int k = 0; k < 6; ++k) {
+        squad.push_back(SpawnEntity("all_grizzly", Faction::Allies, {-54.0f + float(k % 3) * 5.0f, 44.0f + float(k / 3) * 5.0f}, kPi * 0.5f));
+    }
+    OrderMove(squad, {-34.0f, 48.0f});
+    bool distinctSlots = true;
+    std::vector<glm::vec2> dests;
+    for (uint32_t id : squad) {
+        Entity* e = FindEntity(id);
+        if (!e || e->path.empty()) { distinctSlots = false; break; }
+        dests.push_back(e->path.back());
+    }
+    float minDestSep = 999.0f;
+    for (size_t i = 0; i < dests.size(); ++i) {
+        for (size_t j = i + 1; j < dests.size(); ++j) {
+            minDestSep = std::min(minDestSep, glm::length(dests[i] - dests[j]));
+        }
+    }
+    bool formationOk = distinctSlots && (dests.size() == 6) && (minDestSep >= 5.2f);
+    allOk = allOk && formationOk;
+    log += formationOk ? "[PASS] Multi-Unit Tactical Squad Formation Offsets & Zero-Clump Move\n"
+                       : "[FAIL] Multi-Unit Squad Formation Move\n";
+
+    // 54. Test Full 3-Map Naval & Ground Pathfinding Sanity (RiverCrossing + CoastalHarbor + ArcticFjord)!
+    auto testGroundCross = [&](MapId mid, glm::vec2 a, glm::vec2 b) {
+        map_.Init(mid);
+        auto p = map_.FindPath(a, b, MoveDomain::Ground);
+        return !p.empty() && glm::length(p.back() - b) < 3.5f;
+    };
+    auto testNavalLane = [&](MapId mid, glm::vec2 a, glm::vec2 b) {
+        map_.Init(mid);
+        auto p = map_.FindPath(a, b, MoveDomain::Naval);
+        if (p.empty() || glm::length(p.back() - b) >= 4.0f) return false;
+        for (const auto& pt : p) if (!map_.IsDeepWater(pt.x, pt.y)) return false;
+        return true;
+    };
+    bool gRiver  = testGroundCross(MapId::RiverCrossing, {-30.0f,   0.0f}, {30.0f,   0.0f});
+    bool gHarbor = testGroundCross(MapId::CoastalHarbor, {-32.0f, -24.0f}, {32.0f, -24.0f});
+    bool gArctic = testGroundCross(MapId::ArcticFjord,   {-32.0f, -18.0f}, {32.0f, -18.0f});
+    bool nHarbor = testNavalLane(MapId::CoastalHarbor,   {-14.0f, -48.0f}, {14.0f,  48.0f});
+    bool nArctic = testNavalLane(MapId::ArcticFjord,     {  0.0f, -50.0f}, { 0.0f,  50.0f});
+    bool all3MapsPathOk = gRiver && gHarbor && gArctic && nHarbor && nArctic;
+    allOk = allOk && all3MapsPathOk;
+    log += all3MapsPathOk ? "[PASS] Full 3-Map Naval & Ground Pathfinding Sanity\n"
+                          : "[FAIL] 3-Map Naval & Ground Pathfinding\n";
 
     outReport = log;
     return allOk;

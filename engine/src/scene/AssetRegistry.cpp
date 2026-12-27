@@ -328,8 +328,24 @@ void AssetRegistry::BuildBattlefieldGeometry(AccelStructManager& accelMgr,
         m.pbrParams = {0.28f, 0.85f, 1.0f, 0.15f};
         bf_.bridgeRailMat = addMat(m);
     }
+    // Beveled 3D Battlefield Bonus Crate Materials (weathered timber planks + forged steel corner bands)
+    {
+        uint32_t woodAlb, woodNrm;
+        MakeSeamlessTexture(texMgr, "bf_crate_wood", 256, 6.0f, {0.42f, 0.27f, 0.13f}, {0.62f, 0.42f, 0.22f}, 2.2f, woodAlb, woodNrm);
+        GpuMaterial mw{};
+        mw.baseColorFactor = {0.72f, 0.50f, 0.26f, 1.0f};
+        mw.pbrParams = {0.62f, 0.04f, 1.0f, 0.0f};
+        mw.tex0 = {woodAlb, woodNrm, TextureManager::TEX_ORM, TextureManager::TEX_BLACK};
+        mw.tex1 = {TextureManager::TEX_BLACK, MAT_FLAG_HAS_ALB | MAT_FLAG_HAS_NRM, FloatBits(1.0f), FloatBits(0.5f)};
+        bf_.crateWoodMat = addMat(mw);
 
-    // 1. Displaced 256x256 Battlefield Terrain Heightfields for BOTH Maps (RiverCrossing & CoastalHarbor, 131,072 tris each!)
+        GpuMaterial mb{};
+        mb.baseColorFactor = {0.34f, 0.37f, 0.41f, 1.0f};
+        mb.pbrParams = {0.26f, 0.92f, 1.0f, 0.10f};
+        bf_.crateBandMat = addMat(mb);
+    }
+
+    // 1. Displaced 256x256 Battlefield Terrain Heightfields for ALL 3 Maps (RiverCrossing, CoastalHarbor, ArcticFjord!)
     {
         const uint32_t G = 256;
         const float half = BattlefieldMap::HALF_SIZE;
@@ -345,9 +361,9 @@ void AssetRegistry::BuildBattlefieldGeometry(AccelStructManager& accelMgr,
                 idxs.push_back(b); idxs.push_back(c); idxs.push_back(d);
             }
         }
-        const MapId mapIds[2] = {MapId::RiverCrossing, MapId::CoastalHarbor};
-        const char* mapNames[2] = {"bf_terrain_river_256", "bf_terrain_harbor_256"};
-        for (int mi = 0; mi < 2; ++mi) {
+        const MapId mapIds[3] = {MapId::RiverCrossing, MapId::CoastalHarbor, MapId::ArcticFjord};
+        const char* mapNames[3] = {"bf_terrain_river_256", "bf_terrain_harbor_256", "bf_terrain_arctic_256"};
+        for (int mi = 0; mi < 3; ++mi) {
             std::vector<Vertex> verts((G + 1) * (G + 1));
             for (uint32_t iz = 0; iz <= G; ++iz) {
                 float vz = float(iz) / float(G);
@@ -425,6 +441,32 @@ void AssetRegistry::BuildBattlefieldGeometry(AccelStructManager& accelMgr,
             }
         }
         bf_.harborBridgePierMesh = accelMgr.CreateMesh("bf_harbor_piers", pierV, pierI, true);
+
+        // Submerged glacial concrete piers for Arctic Snow Fjord dual bridges (z = +/-18m)
+        std::vector<Vertex> fpV; std::vector<uint32_t> fpI;
+        for (float bz : {-18.0f, 18.0f}) {
+            for (float px : {-14.0f, -7.0f, 0.0f, 7.0f, 14.0f}) {
+                AppendBox(fpV, fpI, {px, -1.55f, bz - 3.3f}, {1.05f, 2.65f, 1.05f}, 4);
+                AppendBox(fpV, fpI, {px, -1.55f, bz + 3.3f}, {1.05f, 2.65f, 1.05f}, 4);
+            }
+        }
+        bf_.fjordBridgePierMesh = accelMgr.CreateMesh("bf_fjord_piers", fpV, fpI, true);
+
+        // Beveled 3D Wood & Steel Battlefield Bonus Crate (1.65 x 1.35 x 1.65m, grounded at exact minY = 0.0!)
+        std::vector<Vertex> cwV, cbV; std::vector<uint32_t> cwI, cbI;
+        AppendBox(cwV, cwI, {0.0f, 0.675f, 0.0f}, {0.78f, 0.65f, 0.78f}, 4);
+        // Steel perimeter corner bands + cross lid straps + latched handles
+        AppendBox(cbV, cbI, {0.0f, 0.14f, 0.0f}, {0.83f, 0.11f, 0.83f}, 3);
+        AppendBox(cbV, cbI, {0.0f, 1.24f, 0.0f}, {0.83f, 0.11f, 0.83f}, 3);
+        for (float sx : {-0.76f, 0.76f}) {
+            for (float sz : {-0.76f, 0.76f}) {
+                AppendBox(cbV, cbI, {sx, 0.68f, sz}, {0.10f, 0.66f, 0.10f}, 2);
+            }
+        }
+        AppendBox(cbV, cbI, {0.0f, 1.33f, 0.0f}, {0.80f, 0.04f, 0.14f}, 2);
+        AppendBox(cbV, cbI, {0.0f, 1.33f, 0.0f}, {0.14f, 0.04f, 0.80f}, 2);
+        bf_.crateWoodMesh = accelMgr.CreateMesh("bf_crate_wood", cwV, cwI, true);
+        bf_.crateBandMesh = accelMgr.CreateMesh("bf_crate_band", cbV, cbI, true);
     }
 }
 
@@ -821,8 +863,8 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
 
     PopulateEnvironmentProps(accelMgr, texMgr, materials, assetsRoot);
 
-    RA2R_INFO("AssetRegistry: registered %zu RA2 elements (%u real GLB exports loaded, %zu river / %zu harbor env props)",
-              entries_.size(), realGlbCount_, bf_.envProps[0].size(), bf_.envProps[1].size());
+    RA2R_INFO("AssetRegistry: registered %zu RA2 elements (%u real GLB exports loaded, %zu river / %zu harbor / %zu arctic env props)",
+              entries_.size(), realGlbCount_, bf_.envProps[0].size(), bf_.envProps[1].size(), bf_.envProps[2].size());
     return true;
 }
 
@@ -832,6 +874,7 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
                                              const std::string& assetsRoot) {
     bf_.envProps[0].clear();
     bf_.envProps[1].clear();
+    bf_.envProps[2].clear();
     bf_.hasRealBridgeProp = false;
     std::string envDir = assetsRoot + "/env_temperate_river_tile/export/";
 
@@ -880,6 +923,16 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
                         bf_.envProps[1].push_back({idx, hm, glm::vec4(0.0f), 0u, true});
                     }
                 }
+                // Arctic Snow Fjord: Dual Flanking Twin-Span Glacial Fjord Bridges at z = -18m & z = +18m!
+                float aScaleX = 22.8f / sz.x;
+                for (float bz : {-18.0f, 18.0f}) {
+                    for (float bx : {-10.0f, 10.0f}) {
+                        glm::mat4 am = glm::translate(glm::mat4(1.0f), {bx, bridgeY, bz});
+                        am = glm::scale(am, {aScaleX, scaleY, hScaleZ});
+                        am = glm::translate(am, {-center.x, 0.0f, -center.z});
+                        bf_.envProps[2].push_back({idx, am, glm::vec4(0.0f), 0u, true});
+                    }
+                }
                 bf_.hasRealBridgeProp = true;
                 realGlbCount_++;
             }
@@ -917,11 +970,11 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
     bf_.minOreScale = 99.0f; bf_.maxOreScale = 0.0f;
     bf_.minGemScale = 99.0f; bf_.maxGemScale = 0.0f;
 
-    // Scatter 68 instanced real Pine & Oak trees on BOTH maps (canonical ~7-11m height, respecting water/roads/harbor!)
-    const MapId mapIds[2] = {MapId::RiverCrossing, MapId::CoastalHarbor};
-    for (int mi = 0; mi < 2; ++mi) {
+    // Scatter 68 instanced real Pine & Oak trees on ALL 3 maps (canonical ~7-11m height, respecting water/roads/harbor/fjord!)
+    const MapId mapIds[3] = {MapId::RiverCrossing, MapId::CoastalHarbor, MapId::ArcticFjord};
+    for (int mi = 0; mi < 3; ++mi) {
         MapId mid = mapIds[mi];
-        uint32_t seed = (mi == 0) ? 4201u : 8843u;
+        uint32_t seed = (mi == 0) ? 4201u : ((mi == 1) ? 8843u : 13907u);
         auto nextR = [&]() {
             seed = seed * 1664525u + 1013904223u;
             return float(seed & 0x00FFFFFFu) / 16777216.0f;
@@ -936,13 +989,13 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
                     BattlefieldMap::IsOnBridgeFor(mid, x, z) ||
                     BattlefieldMap::IsRoadOrPadFor(mid, x, z)) continue;
                 if (mid == MapId::RiverCrossing && std::fabs(z) < 11.5f && std::fabs(x) < 28.0f) continue;
-                if (mid == MapId::CoastalHarbor && std::fabs(x) < 24.0f && std::fabs(z) < 24.0f) continue; // keep Gem Island, beaches & harbor approaches 100% clear!
+                if (mid == MapId::CoastalHarbor && std::fabs(x) < 24.0f && std::fabs(z) < 24.0f) continue;
+                if (mid == MapId::ArcticFjord && std::fabs(x) < 24.0f && std::fabs(z) < 22.0f) continue;
                 float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
                 if (y < BattlefieldMap::WATER_LEVEL + 0.55f) continue;
 
-                bool isPine = (y > 2.2f) || (nextR() < 0.58f);
+                bool isPine = (mid == MapId::ArcticFjord) ? (nextR() < 0.88f) : ((y > 2.2f) || (nextR() < 0.58f));
                 int mdlIdx = (isPine && pineModel >= 0) ? pineModel : (oakModel >= 0 ? oakModel : pineModel);
-                // Canonical 7-11m tree heights (Pine 12.0m native -> 0.62..0.92; Oak 10.3m native -> 0.68..1.02)
                 float sc = isPine ? (0.62f + nextR() * 0.30f) : (0.68f + nextR() * 0.34f);
                 float yaw = nextR() * 2.0f * kPi;
                 float minY = models_[mdlIdx].boundsMin.y;
@@ -959,7 +1012,8 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
             float minY = models_[oreModel].boundsMin.y;
             const glm::vec2 riverOre[4]  = {{-34.0f, -39.0f}, {-32.0f, 39.0f}, {34.0f, -39.0f}, {32.0f, 39.0f}};
             const glm::vec2 harborOre[4] = {{-44.0f, -44.0f}, {-44.0f, 44.0f}, {44.0f, -44.0f}, {44.0f, 44.0f}};
-            const glm::vec2* orePtr = (mid == MapId::CoastalHarbor) ? harborOre : riverOre;
+            const glm::vec2 arcticOre[4] = {{-40.0f, -45.0f}, {-40.0f, 45.0f}, {40.0f, -45.0f}, {40.0f, 45.0f}};
+            const glm::vec2* orePtr = (mid == MapId::CoastalHarbor) ? harborOre : ((mid == MapId::ArcticFjord) ? arcticOre : riverOre);
             for (int oi = 0; oi < 4; ++oi) {
                 const auto& oc = orePtr[oi];
                 for (int k = 0; k < 10; ++k) {
@@ -980,7 +1034,7 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
             }
         }
 
-        // Place realistic waist/hull-height 3D Violet Gem crystal clusters (0.36..0.56 scale -> rich sparkling bed without dwarfing ships!)
+        // Place realistic waist/hull-height 3D Violet Gem crystal clusters across all 3 maps!
         if (gemModel >= 0) {
             float minY = models_[gemModel].boundsMin.y;
             if (mid == MapId::CoastalHarbor) {
@@ -1000,8 +1054,11 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
                     bf_.envProps[mi].push_back({gemModel, m, glm::vec4(0.0f), INST_FLAG_GLASS});
                 }
             } else {
-                const glm::vec2 gemCenters[2] = {{-16.0f, -26.0f}, {16.0f, 26.0f}};
-                for (const auto& gc : gemCenters) {
+                const glm::vec2 riverGems[2]  = {{-16.0f, -26.0f}, {16.0f, 26.0f}};
+                const glm::vec2 arcticGems[2] = {{-25.5f,   0.0f}, {25.5f,  0.0f}};
+                const glm::vec2* gPtr = (mid == MapId::ArcticFjord) ? arcticGems : riverGems;
+                for (int gi = 0; gi < 2; ++gi) {
+                    const auto& gc = gPtr[gi];
                     for (int k = 0; k < 12; ++k) {
                         float a = nextR() * 2.0f * kPi;
                         float r = (k == 0) ? 0.0f : (0.9f + nextR() * 4.2f);
