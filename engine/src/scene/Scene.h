@@ -110,6 +110,8 @@ public:
 
     uint32_t DefaultTodPreset() const { return defaultTod_; }
     bool IsBattlefieldMode() const { return battlefieldMode_; }
+    void SetBiome(BiomePreset b) { biome_ = b; }
+    BiomePreset Biome() const { return biome_; }
 
 private:
     void PopulateFrameUBO(float timeSec, uint32_t frameIdx, uint32_t width, uint32_t height,
@@ -123,6 +125,7 @@ private:
     bool hasPrevFrame_ = false;
     bool forceResetHistory_ = false;
     bool battlefieldMode_ = false;
+    BiomePreset biome_ = BiomePreset::Temperate;
 
     std::vector<GpuMaterial> materials_;
     AssetRegistry registry_;

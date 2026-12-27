@@ -115,6 +115,27 @@ enum class Faction {
     Neutral = 2
 };
 
+enum class BiomePreset {
+    Temperate     = 0,
+    ArcticSnow    = 1,
+    DesertBasin   = 2,
+    UrbanTwilight = 3
+};
+
+enum class AiDifficulty {
+    Easy   = 0,
+    Normal = 1,
+    Brutal = 2
+};
+
+struct SkirmishSettings {
+    Faction playerFaction = Faction::Allies;
+    BiomePreset biome = BiomePreset::Temperate;
+    int startingCredits = 10000;
+    AiDifficulty difficulty = AiDifficulty::Normal;
+    bool superweaponsEnabled = true;
+};
+
 struct BattleAudioEvent {
     float t = 0.0f;
     std::string type;
@@ -130,6 +151,7 @@ struct AppConfig {
     std::string outDir = "";
     std::string mode = "menu";    // menu | showcase | skirmish | scene
     std::string faction = "allies"; // allies | soviet
+    std::string biome = "temperate"; // temperate | snow | desert | urban
     bool headless = false;
     bool turntable = false;
     bool splitWipe = false;

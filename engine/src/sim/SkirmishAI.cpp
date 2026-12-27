@@ -3,10 +3,11 @@
 
 namespace ra2r {
 
-void SkirmishAI::Reset(Faction aiFaction) {
+void SkirmishAI::Reset(Faction aiFaction, AiDifficulty diff) {
     faction_ = aiFaction;
-    thinkTimer_ = 1.5f;
-    attackTimer_ = 18.0f;
+    difficulty_ = diff;
+    thinkTimer_  = (diff == AiDifficulty::Brutal) ? 0.6f : ((diff == AiDifficulty::Easy) ? 3.0f : 1.5f);
+    attackTimer_ = (diff == AiDifficulty::Brutal) ? 13.0f : ((diff == AiDifficulty::Easy) ? 34.0f : 20.0f);
     buildStep_ = 0;
 }
 
@@ -16,7 +17,8 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
     thinkTimer_ -= dt;
     attackTimer_ -= dt;
     if (thinkTimer_ > 0.0f) return;
-    thinkTimer_ = 2.0f;
+    thinkTimer_ = (difficulty_ == AiDifficulty::Brutal) ? 0.9f
+                : ((difficulty_ == AiDifficulty::Easy) ? 3.8f : 2.0f);
 
     const auto& econ = sim.Economy(faction_);
     glm::vec2 base = sim.HomeBasePos(faction_);
@@ -37,13 +39,14 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
     }
 
     // 2. Active Base Repair on damaged friendly buildings/defenses
-    if (econ.credits >= 800) {
+    if (econ.credits >= (difficulty_ == AiDifficulty::Brutal ? 400 : 800)) {
         for (const auto& e : sim.Entities()) {
             if (!e.isHulk && e.faction == faction_ &&
                 (e.category == UnitCategory::Building || e.category == UnitCategory::Defense) &&
-                e.buildProgress >= 0.99f && !e.repairing && e.hp < e.maxHp * 0.72f) {
+                e.buildProgress >= 0.99f && !e.repairing &&
+                e.hp < e.maxHp * (difficulty_ == AiDifficulty::Brutal ? 0.85f : 0.72f)) {
                 sim.ToggleRepair(e.id);
-                break; // repair one structure per think tick to avoid draining credits
+                break;
             }
         }
     }
@@ -65,20 +68,23 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
         sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_barracks" : "sov_barracks");
     } else if (countDef(faction_ == Faction::Allies ? "all_war_factory" : "sov_war_factory") == 0) {
         sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_war_factory" : "sov_war_factory");
-    } else if (countDef(faction_ == Faction::Allies ? "all_prism_tower" : "sov_tesla_coil") < 2) {
+    } else if (countDef(faction_ == Faction::Allies ? "all_prism_tower" : "sov_tesla_coil") < (difficulty_ == AiDifficulty::Brutal ? 3 : 2)) {
         sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_prism_tower" : "sov_tesla_coil");
-    } else if (countDef(faction_ == Faction::Allies ? "all_weather_control" : "sov_nuke_silo") == 0 && econ.credits >= 5200) {
+    } else if (sim.SuperweaponsEnabled() && difficulty_ != AiDifficulty::Easy &&
+               countDef(faction_ == Faction::Allies ? "all_weather_control" : "sov_nuke_silo") == 0 && econ.credits >= 5200) {
         sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_weather_control" : "sov_nuke_silo");
     }
 
     // 4. Continuously train infantry (tab 2) AND armored/harvester/air forces (tab 3)
     const char* infId = (faction_ == Faction::Allies) ? "all_gi" : "sov_conscript";
-    if (!econ.queueActive[2] && econ.credits >= 600 && countDef(infId) < 6) {
+    int infCap = (difficulty_ == AiDifficulty::Brutal) ? 8 : ((difficulty_ == AiDifficulty::Easy) ? 3 : 6);
+    if (!econ.queueActive[2] && econ.credits >= 600 && countDef(infId) < infCap) {
         sim.StartBuild(faction_, infId);
     }
 
     const char* minerId = (faction_ == Faction::Allies) ? "all_chrono_miner" : "sov_war_miner";
-    if (!econ.queueActive[3] && econ.credits >= 1400 && countDef(minerId) < 2) {
+    int minerCap = (difficulty_ == AiDifficulty::Easy) ? 1 : 2;
+    if (!econ.queueActive[3] && econ.credits >= 1400 && countDef(minerId) < minerCap) {
         sim.StartBuild(faction_, minerId);
     } else if (!econ.queueActive[3] && econ.credits >= 1000) {
         const char* unitPick = nullptr;
@@ -114,7 +120,9 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
 
     // 6. Launch coordinated combined-arms (Infantry + Armor + Air) attack waves across the central bridge!
     if (attackTimer_ <= 0.0f) {
-        attackTimer_ = 20.0f;
+        attackTimer_ = (difficulty_ == AiDifficulty::Brutal) ? 13.0f
+                     : ((difficulty_ == AiDifficulty::Easy) ? 34.0f : 20.0f);
+        size_t minWave = (difficulty_ == AiDifficulty::Brutal) ? 2u : 3u;
         std::vector<uint32_t> strikeTeam;
         for (const auto& e : sim.Entities()) {
             if (e.isHulk || e.faction != faction_) continue;
@@ -123,13 +131,26 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
                 strikeTeam.push_back(e.id);
             }
         }
-        if (strikeTeam.size() >= 3) {
-            sim.OrderAttackMove(strikeTeam, sim.HomeBasePos(enemy));
+        if (strikeTeam.size() >= minWave) {
+            // Brutal AI prioritizes high-value enemy structures (Superweapon / Refinery / ConYard)!
+            glm::vec2 targetPos = sim.HomeBasePos(enemy);
+            if (difficulty_ == AiDifficulty::Brutal) {
+                for (const auto& e : sim.Entities()) {
+                    if (!e.isHulk && e.faction == enemy &&
+                        (e.defId == "all_weather_control" || e.defId == "sov_nuke_silo" ||
+                         e.defId == "all_refinery" || e.defId == "sov_refinery")) {
+                        targetPos = {e.pos.x, e.pos.z};
+                        break;
+                    }
+                }
+            }
+            sim.OrderAttackMove(strikeTeam, targetPos);
         }
     }
 
     // 7. Fire Superweapon at enemy base when charged!
-    if (econ.hasSuperweapon && econ.superweaponCharge >= 0.99f) {
+    if (sim.SuperweaponsEnabled() && difficulty_ != AiDifficulty::Easy &&
+        econ.hasSuperweapon && econ.superweaponCharge >= 0.99f) {
         sim.FireSuperweapon(faction_, sim.HomeBasePos(enemy));
     }
 }

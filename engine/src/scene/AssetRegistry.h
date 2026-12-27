@@ -47,6 +47,8 @@ struct BattlefieldRenderAssets {
     uint32_t splatDecalTex = TextureManager::TEX_BLACK;
     // 7 4K PBR Terrain Layers: 0=grass, 1=dirt, 2=pebbles, 3=cliff, 4=asphalt, 5=concrete, 6=ore_gold
     glm::uvec4 terrainLayers[7]{};
+    // 4 Multi-Biome Primary/Secondary Ground 4K CC0 PBR Sets: 0=Temperate, 1=ArcticSnow, 2=DesertBasin, 3=UrbanTwilight
+    glm::uvec4 biomeGroundLayers[4][2]{};
 
     std::vector<EnvPropInstance> envProps;
 };

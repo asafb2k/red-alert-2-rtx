@@ -71,6 +71,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         if (a == "--help" || a == "-h") { PrintUsage(); std::exit(0); }
         else if (a == "--mode")       { cfg.mode = nextVal(); explicitMode = true; }
         else if (a == "--faction")    { cfg.faction = nextVal(); }
+        else if (a == "--biome")      { cfg.biome = nextVal(); }
         else if (a == "--scene")      { cfg.scenePath = nextVal(); if (!explicitMode) cfg.mode = "scene"; }
         else if (a == "--width")      { cfg.width = static_cast<uint32_t>(std::stoul(nextVal())); }
         else if (a == "--height")     { cfg.height = static_cast<uint32_t>(std::stoul(nextVal())); }
@@ -128,6 +129,10 @@ struct InteractiveContext {
     bool paused = false;
     bool draggingOrbit = false;
     double lastMouseX = 0.0, lastMouseY = 0.0;
+    double lastLeftClickTime = -10.0;
+    uint32_t lastClickedEntity = 0;
+    int lastGroupKey = -1;
+    double lastGroupKeyTime = -10.0;
 };
 
 int EvalBattleReelCamera(float tSec, ra2r::CameraState& cam) {
@@ -319,12 +324,21 @@ int main(int argc, char** argv) {
     sim.Init(&audio);
     ra2r::SkirmishAI ai;
 
+    auto parseBiome = [](const std::string& b) -> ra2r::BiomePreset {
+        if (b == "snow" || b == "arctic") return ra2r::BiomePreset::ArcticSnow;
+        if (b == "desert")                return ra2r::BiomePreset::DesertBasin;
+        if (b == "urban" || b == "twilight") return ra2r::BiomePreset::UrbanTwilight;
+        return ra2r::BiomePreset::Temperate;
+    };
+    ra2r::BiomePreset startBiome = parseBiome(cfg.biome);
+
     ra2r::Scene scene;
     if (startMode == ra2r::GameMode::AssetLab) {
         std::string scenePath = ResolveScenePath(cfg.scenePath, argv[0]);
         scene.LoadAssetLabScene(scenePath, accelMgr, texMgr, cfg.todPreset);
     } else {
         scene.InitBattlefield(accelMgr, texMgr, sim.Rules(), cfg.todPreset);
+        scene.SetBiome(startBiome);
         if (cfg.proofDemo) {
             std::string testReport;
             bool ok = sim.RunGameplaySelfTest(testReport);
@@ -334,8 +348,9 @@ int main(int argc, char** argv) {
                 return 3;
             }
             sim.InitProofDemoShowcase();
-            scene.Camera().target   = {1.5f, 1.5f, -3.5f};
-            scene.Camera().distance = 58.0f;
+            scene.Camera().target   = (startBiome == ra2r::BiomePreset::ArcticSnow)
+                                    ? glm::vec3{-4.0f, 1.5f, 1.5f} : glm::vec3{1.5f, 1.5f, -3.5f};
+            scene.Camera().distance = (startBiome == ra2r::BiomePreset::ArcticSnow) ? 62.0f : 58.0f;
             scene.Camera().pitchDeg = 37.0f;
             scene.Camera().yawDeg   = -4.0f;
         } else if (cfg.trailer32Gold) {
@@ -857,7 +872,15 @@ int main(int argc, char** argv) {
         hudState.rtxEnabled = cfg.rtxEnabled;
         hudState.splitEnabled = cfg.splitWipe;
         hudState.todPreset = activeTod;
+        hudState.biome = startBiome;
+        hudState.lobbySettings.biome = startBiome;
         hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud);
+        if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
+            // Showcase live 3D snapped 5.0m building placement grid on multi-biome proof capture!
+            hudState.placingDefId = "all_pillbox";
+            hudState.hoverWorld   = {-25.0f, ra2r::BattlefieldMap::HeightAt(-25.0f, 20.0f), 20.0f};
+            hudState.hoverValid   = true;
+        }
 
         auto wallStart = std::chrono::steady_clock::now();
         const float fixedDt = 1.0f / float(std::max(cfg.videoFps, 15u));
@@ -938,7 +961,12 @@ int main(int argc, char** argv) {
         if (!cfg.outDir.empty() && !cfg.saveAllFrames) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
-                renderer.SaveScreenshotPNG(cfg.outDir + (cfg.forceHud ? "/proof_economy_skirmish_4k.png" : "/proof_damage_deploy_4k.png"));
+                std::string proofName = "/proof_damage_deploy_4k.png";
+                if (cfg.forceHud) {
+                    proofName = (startBiome == ra2r::BiomePreset::ArcticSnow) ? "/proof_snow_skirmish_4k.png"
+                                                                              : "/proof_economy_skirmish_4k.png";
+                }
+                renderer.SaveScreenshotPNG(cfg.outDir + proofName);
             } else {
                 std::string tag = cfg.mode;
                 if (cfg.splitWipe) tag += "_split_wipe";
@@ -1033,6 +1061,9 @@ int main(int argc, char** argv) {
     hudState.rtxEnabled = cfg.rtxEnabled;
     hudState.splitEnabled = cfg.splitWipe;
     hudState.todPreset = activeTod;
+    hudState.biome = startBiome;
+    hudState.lobbySettings.playerFaction = startFaction;
+    hudState.lobbySettings.biome = startBiome;
 
     InteractiveContext ic{};
     ic.hudState = &hudState;
@@ -1042,7 +1073,7 @@ int main(int argc, char** argv) {
     ic.audio = &audio;
     glfwSetWindowUserPointer(window, &ic);
 
-    glfwSetKeyCallback(window, [](GLFWwindow* w, int key, int /*sc*/, int action, int /*mods*/) {
+    glfwSetKeyCallback(window, [](GLFWwindow* w, int key, int /*sc*/, int action, int mods) {
         if (action != GLFW_PRESS) return;
         auto* c = static_cast<InteractiveContext*>(glfwGetWindowUserPointer(w));
         if (key == GLFW_KEY_ESCAPE) {
@@ -1058,15 +1089,38 @@ int main(int argc, char** argv) {
         else if (key == GLFW_KEY_F6) { c->hudState->shroudEnabled = !c->hudState->shroudEnabled; }
         else if (key == GLFW_KEY_R) { c->hudState->rtxEnabled = !c->hudState->rtxEnabled; }
         else if (key == GLFW_KEY_V) { c->hudState->splitEnabled = !c->hudState->splitEnabled; }
-        else if (key == GLFW_KEY_1) { c->hudState->todPreset = 1; }
-        else if (key == GLFW_KEY_2) { c->hudState->todPreset = 2; }
-        else if (key == GLFW_KEY_3) { c->hudState->todPreset = 3; }
-        else if (key == GLFW_KEY_4) { c->hudState->todPreset = 4; }
+        else if (key >= GLFW_KEY_1 && key <= GLFW_KEY_9) {
+            int slot = key - GLFW_KEY_0;
+            bool ctrl  = (mods & GLFW_MOD_CONTROL) != 0;
+            bool shift = (mods & GLFW_MOD_SHIFT) != 0;
+            if (ctrl) {
+                c->sim->AssignControlGroup(slot, c->sim->SelectedIds());
+            } else if (!shift && c->sim->HasControlGroup(slot)) {
+                glm::vec2 cent(0.0f);
+                if (c->sim->RecallControlGroup(slot, c->hudState->playerFaction, &cent) > 0) {
+                    double now = glfwGetTime();
+                    if (c->lastGroupKey == slot && (now - c->lastGroupKeyTime) < 0.38) {
+                        c->scene->Camera().target.x = cent.x;
+                        c->scene->Camera().target.z = cent.y;
+                    }
+                    c->lastGroupKey = slot;
+                    c->lastGroupKeyTime = now;
+                }
+            } else if (slot >= 1 && slot <= 4) {
+                c->hudState->todPreset = static_cast<uint32_t>(slot);
+            }
+        }
         else if (key == GLFW_KEY_M) { c->audio->ToggleMute(); }
         else if (key == GLFW_KEY_D) {
             if (c->sim->HasSelectedDeployable()) {
                 c->sim->OrderDeploy(c->sim->SelectedIds());
             }
+        }
+        else if (key == GLFW_KEY_G && !c->sim->SelectedIds().empty()) {
+            c->sim->OrderGuard(c->sim->SelectedIds());
+        }
+        else if (key == GLFW_KEY_S && (mods & GLFW_MOD_CONTROL || !c->sim->SelectedIds().empty())) {
+            c->sim->OrderStop(c->sim->SelectedIds());
         }
         else if (key == GLFW_KEY_A && !c->sim->SelectedIds().empty()) {
             c->hudState->attackMoveMode = !c->hudState->attackMoveMode;
@@ -1129,10 +1183,23 @@ int main(int argc, char** argv) {
                 float aspect = float(fbW) / float(std::max(fbH, 1));
                 glm::mat4 vp = c->scene->Camera().ProjMatrix(aspect) * c->scene->Camera().ViewMatrix();
                 if (glm::length(p1 - p0) < 6.0f) {
-                    // Single click pick
-                    p0 -= glm::vec2(14.0f); p1 += glm::vec2(14.0f);
+                    // Single click pick OR Double-Click same-type visible select!
+                    uint32_t clickedId = c->sim->PickEntityAtRay(rO, rD);
+                    double now = glfwGetTime();
+                    if (clickedId != 0 && clickedId == c->lastClickedEntity && (now - c->lastLeftClickTime) < 0.36) {
+                        std::string defId = c->sim->EntityDefId(clickedId);
+                        c->sim->SelectSameTypeVisible(defId, c->hudState->playerFaction, vp, uint32_t(fbW), uint32_t(fbH));
+                        c->lastClickedEntity = 0;
+                    } else {
+                        p0 -= glm::vec2(14.0f); p1 += glm::vec2(14.0f);
+                        c->sim->SelectInBox(p0, p1, vp, uint32_t(fbW), uint32_t(fbH), c->hudState->playerFaction);
+                        c->lastClickedEntity = clickedId;
+                        c->lastLeftClickTime = now;
+                    }
+                } else {
+                    c->sim->SelectInBox(p0, p1, vp, uint32_t(fbW), uint32_t(fbH), c->hudState->playerFaction);
+                    c->lastClickedEntity = 0;
                 }
-                c->sim->SelectInBox(p0, p1, vp, uint32_t(fbW), uint32_t(fbH), c->hudState->playerFaction);
             }
         } else if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_PRESS) {
             if (!c->hudState->placingDefId.empty()) { c->hudState->placingDefId.clear(); return; }
@@ -1202,13 +1269,21 @@ int main(int argc, char** argv) {
         if (hudState.requestStartSkirmish) {
             hudState.requestStartSkirmish = false;
             hudState.mode = ra2r::GameMode::Skirmish;
-            hudState.playerFaction = hudState.requestSkirmishFaction;
-            sim.InitSkirmish(hudState.playerFaction);
-            ai.Reset(hudState.playerFaction == ra2r::Faction::Allies ? ra2r::Faction::Soviet : ra2r::Faction::Allies);
+            hudState.lobbySettings.playerFaction = hudState.requestSkirmishFaction;
+            hudState.playerFaction = hudState.lobbySettings.playerFaction;
+            hudState.biome = hudState.lobbySettings.biome;
+            scene.SetBiome(hudState.biome);
+            sim.InitSkirmish(hudState.lobbySettings);
+            ai.Reset(hudState.playerFaction == ra2r::Faction::Allies ? ra2r::Faction::Soviet : ra2r::Faction::Allies,
+                     hudState.lobbySettings.difficulty);
             glm::vec2 hb = sim.HomeBasePos(hudState.playerFaction);
             scene.Camera().target = {hb.x, 1.5f, hb.y};
             scene.Camera().distance = 42.0f;
             scene.Camera().pitchDeg = 46.0f;
+        }
+        // Keep live 4K biome synced when toggled inside Lobby or Pause Menu!
+        if (scene.Biome() != hudState.biome) {
+            scene.SetBiome(hudState.biome);
         }
 
         auto resolveSuperTarget = [&]() -> glm::vec2 {

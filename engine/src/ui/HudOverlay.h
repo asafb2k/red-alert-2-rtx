@@ -26,6 +26,9 @@ struct HudInputState {
     bool showTopBar = true;
     bool shroudEnabled = false;
     bool paused = false;
+    bool showSkirmishLobby = false;
+    BiomePreset biome = BiomePreset::Temperate;
+    SkirmishSettings lobbySettings{};
 
     // Interactive RTS placement / command states
     std::string placingDefId;

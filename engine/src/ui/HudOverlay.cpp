@@ -135,7 +135,8 @@ void HudOverlay::ApplyRa2Style(Faction faction) {
 
 void HudOverlay::DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state) {
     float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
-    ImVec2 panelSize(520.0f * scale, 430.0f * scale);
+    ImVec2 panelSize(state.showSkirmishLobby ? 620.0f * scale : 520.0f * scale,
+                     state.showSkirmishLobby ? 560.0f * scale : 460.0f * scale);
     ImGui::SetNextWindowPos(ImVec2(float(w) * 0.5f - panelSize.x * 0.5f, float(h) * 0.5f - panelSize.y * 0.5f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(panelSize, ImGuiCond_Always);
 
@@ -147,34 +148,124 @@ void HudOverlay::DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         ImGui::TextColored(ImVec4(0.45f, 0.78f, 1.0f, 1.0f), "Native C++20 / Vulkan 1.3 Hardware Ray Tracing (4K)");
         ImGui::Separator();
         ImGui::Spacing();
-        ImGui::Spacing();
 
-        ImVec2 btnSz(-1.0f, 54.0f * scale);
-        ImGui::SetWindowFontScale(scale * 1.12f);
-        if (ImGui::Button("4K RTX BATTLE SHOWCASE", btnSz)) {
-            state.requestStartShowcase = true;
+        if (!state.showSkirmishLobby) {
+            ImVec2 btnSz(-1.0f, 50.0f * scale);
+            ImGui::SetWindowFontScale(scale * 1.12f);
+            if (ImGui::Button("4K RTX BATTLE SHOWCASE", btnSz)) {
+                state.requestStartShowcase = true;
+            }
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.52f, 0.28f, 0.96f));
+            if (ImGui::Button("SKIRMISH SETUP LOBBY  (MULTI-BIOME)", btnSz)) {
+                state.showSkirmishLobby = true;
+            }
+            ImGui::PopStyleColor();
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.08f, 0.28f, 0.62f, 0.95f));
+            if (ImGui::Button("QUICK SKIRMISH  -  ALLIED FORCES", btnSz)) {
+                state.lobbySettings.playerFaction = Faction::Allies;
+                state.requestSkirmishFaction = Faction::Allies;
+                state.requestStartSkirmish = true;
+            }
+            ImGui::PopStyleColor();
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.62f, 0.10f, 0.10f, 0.95f));
+            if (ImGui::Button("QUICK SKIRMISH  -  SOVIET UNION", btnSz)) {
+                state.lobbySettings.playerFaction = Faction::Soviet;
+                state.requestSkirmishFaction = Faction::Soviet;
+                state.requestStartSkirmish = true;
+            }
+            ImGui::PopStyleColor();
+            ImGui::Spacing();
+            if (ImGui::Button("QUIT", ImVec2(-1.0f, 38.0f * scale))) {
+                state.requestQuit = true;
+            }
+            ImGui::Spacing();
+            ImGui::SetWindowFontScale(scale * 0.78f);
+            ImGui::TextDisabled("Ctrl+1..9 Groups | A Attack-Move | G Guard | S Stop | D Deploy | F6 Shroud | R RTX | ESC Pause");
+        } else {
+            auto& cfg = state.lobbySettings;
+            ImGui::SetWindowFontScale(scale * 1.12f);
+            ImGui::TextColored(ImVec4(1.0f, 0.86f, 0.28f, 1.0f), "SKIRMISH SETUP LOBBY");
+            ImGui::Spacing();
+            ImGui::SetWindowFontScale(scale * 0.94f);
+
+            // 1. Faction
+            ImGui::Text("Player Faction:");
+            float halfW = (panelSize.x - 32.0f * scale) * 0.5f;
+            bool isAll = (cfg.playerFaction == Faction::Allies);
+            if (isAll) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.44f, 0.90f, 1.0f));
+            if (ImGui::Button("ALLIED FORCES", ImVec2(halfW, 34.0f * scale))) cfg.playerFaction = Faction::Allies;
+            if (isAll) ImGui::PopStyleColor();
+            ImGui::SameLine();
+            if (!isAll) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.84f, 0.14f, 0.14f, 1.0f));
+            if (ImGui::Button("SOVIET UNION", ImVec2(halfW, 34.0f * scale))) cfg.playerFaction = Faction::Soviet;
+            if (!isAll) ImGui::PopStyleColor();
+
+            ImGui::Spacing();
+            // 2. Biome / Map Preset (switches live 4K CC0 ground + atmosphere immediately!)
+            ImGui::Text("Biome / Map Preset (Live 4K PBR Terrain):");
+            const char* biomeNames[4] = {"Temperate Valley", "Arctic Snow", "Desert Basin", "Urban Twilight"};
+            float qW = (panelSize.x - 42.0f * scale) * 0.25f;
+            for (int b = 0; b < 4; ++b) {
+                if (b > 0) ImGui::SameLine();
+                bool act = (static_cast<int>(cfg.biome) == b);
+                if (act) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.56f, 0.88f, 1.0f));
+                if (ImGui::Button(biomeNames[b], ImVec2(qW, 32.0f * scale))) {
+                    cfg.biome = static_cast<BiomePreset>(b);
+                    state.biome = cfg.biome;
+                }
+                if (act) ImGui::PopStyleColor();
+            }
+
+            ImGui::Spacing();
+            // 3. Starting Credits
+            ImGui::Text("Starting Credits:");
+            const int credOpts[3] = {5000, 10000, 25000};
+            const char* credLabels[3] = {"$ 5,000", "$ 10,000", "$ 25,000"};
+            float tW = (panelSize.x - 36.0f * scale) / 3.0f;
+            for (int c = 0; c < 3; ++c) {
+                if (c > 0) ImGui::SameLine();
+                bool act = (cfg.startingCredits == credOpts[c]);
+                if (act) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.76f, 0.58f, 0.10f, 1.0f));
+                if (ImGui::Button(credLabels[c], ImVec2(tW, 30.0f * scale))) cfg.startingCredits = credOpts[c];
+                if (act) ImGui::PopStyleColor();
+            }
+
+            ImGui::Spacing();
+            // 4. AI Difficulty
+            ImGui::Text("AI Commander Difficulty:");
+            const char* diffNames[3] = {"Easy", "Normal", "Brutal"};
+            for (int d = 0; d < 3; ++d) {
+                if (d > 0) ImGui::SameLine();
+                bool act = (static_cast<int>(cfg.difficulty) == d);
+                if (act) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.76f, 0.20f, 0.18f, 1.0f));
+                if (ImGui::Button(diffNames[d], ImVec2(tW, 30.0f * scale))) cfg.difficulty = static_cast<AiDifficulty>(d);
+                if (act) ImGui::PopStyleColor();
+            }
+
+            ImGui::Spacing();
+            // 5. Superweapons ON / OFF
+            ImGui::Checkbox("Superweapons Enabled (Lightning Storm / Nuclear Silo / Chronosphere / Iron Curtain)", &cfg.superweaponsEnabled);
+
+            ImGui::Separator();
+            ImGui::Spacing();
+            ImGui::SetWindowFontScale(scale * 1.15f);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.62f, 0.26f, 1.0f));
+            if (ImGui::Button("LAUNCH 4K RTX SKIRMISH", ImVec2(-1.0f, 48.0f * scale))) {
+                state.biome = cfg.biome;
+                state.requestSkirmishFaction = cfg.playerFaction;
+                state.requestStartSkirmish = true;
+                state.showSkirmishLobby = false;
+            }
+            ImGui::PopStyleColor();
+            ImGui::Spacing();
+            ImGui::SetWindowFontScale(scale * 0.94f);
+            if (ImGui::Button("BACK TO TITLE MENU", ImVec2(-1.0f, 32.0f * scale))) {
+                state.showSkirmishLobby = false;
+            }
         }
-        ImGui::Spacing();
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.08f, 0.28f, 0.62f, 0.95f));
-        if (ImGui::Button("SKIRMISH  -  ALLIED FORCES", btnSz)) {
-            state.requestStartSkirmish = true;
-            state.requestSkirmishFaction = Faction::Allies;
-        }
-        ImGui::PopStyleColor();
-        ImGui::Spacing();
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.62f, 0.10f, 0.10f, 0.95f));
-        if (ImGui::Button("SKIRMISH  -  SOVIET UNION", btnSz)) {
-            state.requestStartSkirmish = true;
-            state.requestSkirmishFaction = Faction::Soviet;
-        }
-        ImGui::PopStyleColor();
-        ImGui::Spacing();
-        if (ImGui::Button("QUIT", ImVec2(-1.0f, 40.0f * scale))) {
-            state.requestQuit = true;
-        }
-        ImGui::Spacing();
-        ImGui::SetWindowFontScale(scale * 0.80f);
-        ImGui::TextDisabled("Controls: WASD Pan | Scroll Zoom | MMB Orbit | R RTX | V Wipe | F6 Shroud | D Deploy | ESC Pause");
     }
     ImGui::End();
 }
@@ -214,6 +305,20 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
             bool active = (state.todPreset == t);
             if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.54f, 0.92f, 1.0f));
             if (ImGui::Button(todLabels[t - 1], ImVec2(btnW, 28.0f * scale))) state.todPreset = t;
+            if (active) ImGui::PopStyleColor();
+        }
+
+        ImGui::Spacing();
+        ImGui::Text("Biome Terrain (Live 4K PBR):");
+        const char* bLabels[4] = {"Temperate", "Arctic Snow", "Desert", "Urban"};
+        for (int b = 0; b < 4; ++b) {
+            if (b > 0) ImGui::SameLine();
+            bool active = (static_cast<int>(state.biome) == b);
+            if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.54f, 0.92f, 1.0f));
+            if (ImGui::Button(bLabels[b], ImVec2(btnW, 26.0f * scale))) {
+                state.biome = static_cast<BiomePreset>(b);
+                state.lobbySettings.biome = state.biome;
+            }
             if (active) ImGui::PopStyleColor();
         }
 
@@ -359,12 +464,23 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
                 if (BattlefieldMap::IsOnBridge(wx, wz)) {
                     c = IM_COL32(145, 152, 160, 255);
                 } else if (y < BattlefieldMap::WATER_LEVEL + 0.05f) {
-                    c = IM_COL32(18, 72, 128, 255);
+                    c = (scene.Biome() == BiomePreset::ArcticSnow) ? IM_COL32(34, 96, 158, 255) : IM_COL32(18, 72, 128, 255);
                 } else if (BattlefieldMap::IsRoadOrPad(wx, wz)) {
                     c = IM_COL32(72, 78, 86, 255);
                 } else {
                     int shade = std::clamp(int(26.0f + y * 16.0f), 18, 105);
-                    c = IM_COL32(shade, std::min(140, shade + 24), std::max(14, shade - 6), 255);
+                    if (scene.Biome() == BiomePreset::ArcticSnow) {
+                        int sw = std::clamp(175 + int(y * 14.0f), 155, 232);
+                        c = IM_COL32(sw - 12, sw, std::min(248, sw + 14), 255);
+                    } else if (scene.Biome() == BiomePreset::DesertBasin) {
+                        int ds = std::clamp(135 + int(y * 14.0f), 108, 205);
+                        c = IM_COL32(ds, int(ds * 0.80f), int(ds * 0.50f), 255);
+                    } else if (scene.Biome() == BiomePreset::UrbanTwilight) {
+                        int ub = std::clamp(48 + int(y * 10.0f), 36, 92);
+                        c = IM_COL32(ub, ub + 4, ub + 10, 255);
+                    } else {
+                        c = IM_COL32(shade, std::min(140, shade + 24), std::max(14, shade - 6), 255);
+                    }
                 }
                 ImVec2 p0(mapOrigin.x + gx * cellPx, mapOrigin.y + gz * cellPx);
                 dl->AddRectFilled(p0, ImVec2(p0.x + cellPx + 0.5f, p0.y + cellPx + 0.5f), c);
@@ -429,6 +545,23 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
             float rz = std::clamp((mp.y - mapOrigin.y) / mapSz, 0.05f, 0.95f);
             scene.Camera().target.x = -BattlefieldMap::HALF_SIZE + rx * BattlefieldMap::WORLD_SIZE;
             scene.Camera().target.z = -BattlefieldMap::HALF_SIZE + rz * BattlefieldMap::WORLD_SIZE;
+        }
+        // Classic RA2 Minimap Right-Click: issue Move / Attack-Move straight to clicked world coordinate!
+        if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+            auto sel = sim.SelectedIds();
+            if (!sel.empty()) {
+                ImVec2 mp = ImGui::GetMousePos();
+                float rx = std::clamp((mp.x - mapOrigin.x) / mapSz, 0.04f, 0.96f);
+                float rz = std::clamp((mp.y - mapOrigin.y) / mapSz, 0.04f, 0.96f);
+                glm::vec2 goal(-BattlefieldMap::HALF_SIZE + rx * BattlefieldMap::WORLD_SIZE,
+                               -BattlefieldMap::HALF_SIZE + rz * BattlefieldMap::WORLD_SIZE);
+                if (state.attackMoveMode) {
+                    sim.OrderAttackMove(sel, goal);
+                    state.attackMoveMode = false;
+                } else {
+                    sim.OrderMove(sel, goal);
+                }
+            }
         }
 
         ImGui::Spacing();
@@ -738,27 +871,56 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
         dl->AddText(ImGui::GetFont(), 15.0f * uiScale, ImVec2(sx - 24.0f * uiScale, sy), col, pop.text.c_str());
     }
 
-    // 2. Building Placement Footprint Preview Grid (Green = Valid, Red = Blocked)
+    // 2. Snapped 5.0m 3D RA2 Building Placement Cell Grid (Green=Buildable, Red=Blocked, Amber=Out-of-Range!)
     if (!state.placingDefId.empty() && state.hoverValid) {
         const UnitDef* d = sim.Rules().Find(state.placingDefId);
         float r = d ? d->radius : 3.5f;
-        bool ok = sim.Map().IsBuildable(state.hoverWorld.x, state.hoverWorld.z, r);
-        ImU32 col = ok ? IM_COL32(60, 255, 110, 220) : IM_COL32(255, 55, 55, 220);
+        glm::vec2 snapped{};
+        PlacementStatus st = sim.CheckPlacement(state.playerFaction, state.placingDefId,
+                                                {state.hoverWorld.x, state.hoverWorld.z}, snapped);
+        ImU32 lineCol = (st == PlacementStatus::Valid)      ? IM_COL32(55, 255, 115, 240)
+                      : (st == PlacementStatus::OutOfRange) ? IM_COL32(255, 185, 40, 240)
+                                                            : IM_COL32(255, 58, 52, 240);
+        ImU32 fillCol = (st == PlacementStatus::Valid)      ? IM_COL32(36, 225, 92, 82)
+                      : (st == PlacementStatus::OutOfRange) ? IM_COL32(235, 155, 25, 82)
+                                                            : IM_COL32(235, 42, 42, 88);
 
-        ImVec2 pts[4];
-        const glm::vec2 offs[4] = {{-r, -r}, {r, -r}, {r, r}, {-r, r}};
-        bool allVis = true;
-        for (int i = 0; i < 4; ++i) {
-            float wx = state.hoverWorld.x + offs[i].x;
-            float wz = state.hoverWorld.z + offs[i].y;
-            float wy = BattlefieldMap::HeightAt(wx, wz) + 0.15f;
+        int cells = std::clamp(int(std::ceil((r * 2.0f) / Simulation::BUILD_GRID_STEP)), 2, 3);
+        float cellSz = Simulation::BUILD_GRID_STEP;
+        float halfSpan = float(cells) * cellSz * 0.5f;
+
+        auto projPt = [&](float wx, float wz, ImVec2& outPt) -> bool {
+            float wy = BattlefieldMap::HeightAt(wx, wz) + 0.18f;
             glm::vec4 c = vp * glm::vec4(wx, wy, wz, 1.0f);
-            if (c.w <= 0.1f) { allVis = false; break; }
-            pts[i] = ImVec2(((c.x / c.w) * 0.5f + 0.5f) * float(w), ((c.y / c.w) * 0.5f + 0.5f) * float(h));
+            if (c.w <= 0.1f) return false;
+            outPt = ImVec2(((c.x / c.w) * 0.5f + 0.5f) * float(w), ((c.y / c.w) * 0.5f + 0.5f) * float(h));
+            return true;
+        };
+
+        for (int cz = 0; cz < cells; ++cz) {
+            for (int cx = 0; cx < cells; ++cx) {
+                float x0 = snapped.x - halfSpan + float(cx) * cellSz + 0.15f;
+                float z0 = snapped.y - halfSpan + float(cz) * cellSz + 0.15f;
+                float x1 = x0 + cellSz - 0.30f;
+                float z1 = z0 + cellSz - 0.30f;
+                ImVec2 pts[4];
+                if (projPt(x0, z0, pts[0]) && projPt(x1, z0, pts[1]) &&
+                    projPt(x1, z1, pts[2]) && projPt(x0, z1, pts[3])) {
+                    dl->AddQuadFilled(pts[0], pts[1], pts[2], pts[3], fillCol);
+                    dl->AddQuad(pts[0], pts[1], pts[2], pts[3], lineCol, 2.2f * uiScale);
+                }
+            }
         }
-        if (allVis) {
-            dl->AddQuadFilled(pts[0], pts[1], pts[2], pts[3], ok ? IM_COL32(40, 220, 90, 65) : IM_COL32(220, 40, 40, 65));
-            dl->AddQuad(pts[0], pts[1], pts[2], pts[3], col, 2.5f);
+        ImVec2 centerPt;
+        if (projPt(snapped.x, snapped.y, centerPt)) {
+            const char* lbl = (st == PlacementStatus::Valid)      ? "CLICK TO PLACE [5m GRID]"
+                            : (st == PlacementStatus::OutOfRange) ? "OUT OF BUILD RANGE"
+                                                                  : "BLOCKED TERRAIN";
+            dl->AddRectFilled(ImVec2(centerPt.x - 86.0f * uiScale, centerPt.y - 12.0f * uiScale),
+                              ImVec2(centerPt.x + 86.0f * uiScale, centerPt.y + 12.0f * uiScale),
+                              IM_COL32(8, 12, 18, 215), 3.0f);
+            dl->AddText(ImGui::GetFont(), 13.0f * uiScale, ImVec2(centerPt.x - 76.0f * uiScale, centerPt.y - 7.0f * uiScale),
+                        lineCol, lbl);
         }
     }
 

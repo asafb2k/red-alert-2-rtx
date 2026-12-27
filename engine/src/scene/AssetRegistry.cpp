@@ -258,6 +258,33 @@ void AssetRegistry::BuildBattlefieldGeometry(AccelStructManager& accelMgr,
     }
     RA2R_INFO("AssetRegistry: loaded %d/7 real 4K PBR terrain texture sets from %s", realLayersLoaded, terrDir.c_str());
 
+    // Load Multi-Biome 4K CC0 Ground PBR Sets (0=Temperate, 1=ArcticSnow, 2=DesertBasin, 3=UrbanTwilight)
+    bf_.biomeGroundLayers[0][0] = bf_.terrainLayers[0]; // Temperate grass
+    bf_.biomeGroundLayers[0][1] = bf_.terrainLayers[1]; // Temperate dirt
+    const char* biomeSub[3] = {"snow", "desert", "urban"};
+    const glm::vec3 biomeFbA[3] = {{0.82f, 0.87f, 0.92f}, {0.72f, 0.58f, 0.36f}, {0.30f, 0.32f, 0.35f}};
+    const glm::vec3 biomeFbB[3] = {{0.68f, 0.75f, 0.82f}, {0.58f, 0.44f, 0.25f}, {0.22f, 0.24f, 0.27f}};
+    std::string cc0Root = assetsRoot + "/all_chrono_miner/_tmp/biomes_cc0/";
+    int realBiomesLoaded = 1; // Temperate already loaded
+    for (int bi = 0; bi < 3; ++bi) {
+        std::string bd = cc0Root + biomeSub[bi] + "/";
+        std::string pAlb = FindFirstExisting({bd + "albedo.png"});
+        std::string pNrm = FindFirstExisting({bd + "normal.png"});
+        std::string pOrm = FindFirstExisting({bd + "orm.png"});
+        uint32_t albId = TextureManager::TEX_WHITE, nrmId = TextureManager::TEX_NORMAL, ormId = TextureManager::TEX_ORM;
+        if (!pAlb.empty()) {
+            albId = texMgr.LoadTexture(pAlb, true);
+            nrmId = pNrm.empty() ? TextureManager::TEX_NORMAL : texMgr.LoadTexture(pNrm, false);
+            ormId = pOrm.empty() ? TextureManager::TEX_ORM    : texMgr.LoadTexture(pOrm, false);
+            realBiomesLoaded++;
+        } else {
+            MakeSeamlessTexture(texMgr, std::string("bf_biome_") + biomeSub[bi], 512, 8.0f, biomeFbA[bi], biomeFbB[bi], 2.0f, albId, nrmId);
+        }
+        bf_.biomeGroundLayers[bi + 1][0] = {albId, nrmId, ormId, 0u};
+        bf_.biomeGroundLayers[bi + 1][1] = (bi == 2) ? bf_.terrainLayers[4] : glm::uvec4{albId, nrmId, ormId, 0u};
+    }
+    RA2R_INFO("AssetRegistry: loaded %d/4 real 4K CC0 multi-biome ground PBR sets (Temperate/Snow/Desert/Urban)", realBiomesLoaded);
+
     // Live 512x512 Terrain Splat + Persistent Decal RGBA8 texture (updated dynamically by Simulation!)
     std::vector<uint8_t> initSplat(BattlefieldMap::SPLAT_RES * BattlefieldMap::SPLAT_RES * 4, 0);
     bf_.splatDecalTex = texMgr.CreateTextureRGBA8("bf_splat_decal", BattlefieldMap::SPLAT_RES, BattlefieldMap::SPLAT_RES,

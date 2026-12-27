@@ -344,6 +344,34 @@ void Scene::PopulateFrameUBO(float timeSec, uint32_t frameIdx, uint32_t width, u
             break;
     }
 
+    // Apply Multi-Biome Sky / Sun / Bounce Atmosphere Tuning (Arctic Snow, Desert Basin, Urban Twilight!)
+    if (battlefieldMode_) {
+        if (biome_ == BiomePreset::ArcticSnow) {
+            sunCol     = glm::mix(sunCol, glm::vec3(0.86f, 0.94f, 1.00f), 0.65f);
+            zenithCol  = glm::mix(zenithCol, glm::vec3(0.08f, 0.22f, 0.56f), 0.60f);
+            horizonCol = glm::mix(horizonCol, glm::vec3(0.70f, 0.82f, 0.96f), 0.65f);
+            groundTint = {0.42f, 0.48f, 0.56f};
+            exposure  *= 0.90f; // prevent bright snowfields from blowing out highlights!
+            fogDensity = std::max(fogDensity, 0.0028f);
+        } else if (biome_ == BiomePreset::DesertBasin) {
+            sunCol     = glm::mix(sunCol, glm::vec3(1.00f, 0.86f, 0.64f), 0.65f);
+            sunInt    *= 1.08f;
+            zenithCol  = glm::mix(zenithCol, glm::vec3(0.12f, 0.34f, 0.66f), 0.55f);
+            horizonCol = glm::mix(horizonCol, glm::vec3(0.88f, 0.72f, 0.50f), 0.65f);
+            groundTint = {0.36f, 0.28f, 0.16f};
+            fogDensity = std::max(fogDensity, 0.0030f);
+        } else if (biome_ == BiomePreset::UrbanTwilight) {
+            sunDir     = glm::normalize(glm::vec3(-0.74f, 0.28f, 0.60f));
+            sunCol     = glm::mix(sunCol, glm::vec3(0.96f, 0.62f, 0.42f), 0.70f);
+            sunInt    *= 0.85f;
+            zenithCol  = {0.045f, 0.085f, 0.22f};
+            horizonCol = {0.58f, 0.36f, 0.28f};
+            groundTint = {0.14f, 0.15f, 0.18f};
+            exposure  *= 1.12f;
+            fogDensity = std::max(fogDensity, 0.0034f);
+        }
+    }
+
     frameUBO_.view         = view;
     frameUBO_.proj         = proj;
     frameUBO_.viewProj     = vp;
@@ -378,6 +406,9 @@ void Scene::PopulateFrameUBO(float timeSec, uint32_t frameIdx, uint32_t width, u
         frameUBO_.terrainBounds = {-BattlefieldMap::HALF_SIZE, -BattlefieldMap::HALF_SIZE,
                                    1.0f / BattlefieldMap::WORLD_SIZE, 1.0f / BattlefieldMap::WORLD_SIZE};
         for (int i = 0; i < 7; ++i) frameUBO_.terrainLayers[i] = bf.terrainLayers[i];
+        int bi = std::clamp(static_cast<int>(biome_), 0, 3);
+        frameUBO_.terrainLayers[0] = bf.biomeGroundLayers[bi][0];
+        frameUBO_.terrainLayers[1] = bf.biomeGroundLayers[bi][1];
     } else {
         frameUBO_.terrainTexIds = {TextureManager::TEX_BLACK, 0u, 0u, 0u};
         frameUBO_.terrainBounds = {-75.0f, -75.0f, 1.0f / 150.0f, 1.0f / 150.0f};

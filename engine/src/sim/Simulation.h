@@ -43,6 +43,10 @@ struct Entity {
     uint32_t targetEntityId = 0;
     float fireTimer = 0.0f;
     float rutTimer = 0.0f;
+    bool  guardMode = false;
+    glm::vec2 guardAnchor = glm::vec2(0.0f);
+    bool  attackMove = false;
+    glm::vec2 attackMoveGoal = glm::vec2(0.0f);
 
     // Veterancy (0=Rookie, 1=Veteran ^, 2=Elite ***)
     int kills = 0;
@@ -134,6 +138,12 @@ enum class SuperweaponKind {
     IronCurtain    = 3  // Soviet Iron Curtain Shield (F10)
 };
 
+enum class PlacementStatus {
+    Valid      = 0,
+    Blocked    = 1,
+    OutOfRange = 2
+};
+
 class SkirmishAI;
 
 class Simulation {
@@ -143,6 +153,7 @@ public:
     void InitBattleReel();
     void InitTrailer32Gold();
     void InitSkirmish(Faction playerFaction);
+    void InitSkirmish(const SkirmishSettings& settings);
     void InitProofDemoShowcase();
     bool RunGameplaySelfTest(std::string& outReport);
 
@@ -152,10 +163,15 @@ public:
     // Player / AI Commands
     uint32_t SpawnEntity(const std::string& defId, Faction faction, glm::vec2 xz, float headingRad, float buildProgress = 1.0f);
     bool StartBuild(Faction faction, const std::string& defId);
+    static constexpr float BUILD_GRID_STEP = 5.0f;
+    static glm::vec2 SnapToBuildGrid(glm::vec2 xz);
+    PlacementStatus CheckPlacement(Faction faction, const std::string& defId, glm::vec2 rawXZ, glm::vec2& outSnappedXZ) const;
     bool PlaceBuilding(Faction faction, const std::string& defId, glm::vec2 xz);
     void OrderMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
     void OrderAttackMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
     void OrderAttack(const std::vector<uint32_t>& ids, uint32_t targetId);
+    void OrderStop(const std::vector<uint32_t>& ids);
+    void OrderGuard(const std::vector<uint32_t>& ids);
     void OrderDeploy(const std::vector<uint32_t>& ids);
     bool HasSelectedDeployable() const;
     void ToggleRepair(uint32_t entityId);
@@ -163,6 +179,14 @@ public:
     bool FireSuperweapon(Faction faction, glm::vec2 targetXZ);
     void TriggerDemoSuperweapon(Faction faction, glm::vec2 targetXZ);
     void TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ);
+
+    // Classic RA2 Control Groups (Ctrl+1..9 assign, 1..9 recall, double-tap center) & Same-Type Double-Click
+    void AssignControlGroup(int slot, const std::vector<uint32_t>& ids);
+    int  RecallControlGroup(int slot, Faction faction, glm::vec2* outCentroid = nullptr);
+    bool HasControlGroup(int slot) const;
+    int  SelectSameTypeVisible(const std::string& defId, Faction faction,
+                               const glm::mat4& viewProj, uint32_t width, uint32_t height);
+    std::string EntityDefId(uint32_t id) const;
 
     // Queries
     void SelectInBox(const glm::vec2& screenMin, const glm::vec2& screenMax,
@@ -189,6 +213,7 @@ public:
     bool IsVisibleTo(Faction f, glm::vec2 worldXZ) const;
 
     bool IsShowcaseMode() const { return showcaseMode_; }
+    bool SuperweaponsEnabled() const { return superweaponsEnabled_; }
     float SimTime() const { return simTime_; }
     int Winner() const { return winner_; } // -1=none, 0=Allies, 1=Soviet
 
@@ -217,6 +242,8 @@ private:
     PlayerEconomy players_[2]{};
     uint8_t fogGrid_[2][FOG_RES * FOG_RES]{};
     float fogUpdateTimer_ = 0.0f;
+    std::vector<uint32_t> controlGroups_[10]{};
+    bool superweaponsEnabled_ = true;
 
     uint32_t nextEntityId_ = 1;
     float simTime_ = 0.0f;

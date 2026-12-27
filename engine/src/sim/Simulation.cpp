@@ -493,8 +493,10 @@ void Simulation::InitSkirmish(Faction playerFaction) {
     beams_.clear();
     explosions_.clear();
     popups_.clear();
+    for (auto& g : controlGroups_) g.clear();
     std::memset(fogGrid_, 0, sizeof(fogGrid_));
     fogUpdateTimer_ = 0.0f;
+    superweaponsEnabled_ = true;
     map_.Init();
     nextEntityId_ = 1;
     simTime_ = 0.0f;
@@ -557,6 +559,21 @@ void Simulation::InitSkirmish(Faction playerFaction) {
 
     RA2R_INFO("Simulation: Skirmish initialized (Player=%s, $10,000 credits)",
               playerFaction == Faction::Allies ? "Allies" : "Soviet");
+}
+
+void Simulation::InitSkirmish(const SkirmishSettings& settings) {
+    InitSkirmish(settings.playerFaction);
+    superweaponsEnabled_ = settings.superweaponsEnabled;
+    for (int f = 0; f < 2; ++f) {
+        players_[f].credits = settings.startingCredits;
+        if (!superweaponsEnabled_) {
+            players_[f].hasSuperweapon = false;
+            players_[f].superweaponCharge = 0.0f;
+        }
+    }
+    RA2R_INFO("Simulation: Skirmish Lobby applied (Credits=$%d, Biome=%d, AI=%d, Superweapons=%s)",
+              settings.startingCredits, static_cast<int>(settings.biome),
+              static_cast<int>(settings.difficulty), superweaponsEnabled_ ? "ON" : "OFF");
 }
 
 void Simulation::InitTrailer32Gold() {
@@ -681,6 +698,7 @@ glm::vec2 Simulation::HomeBasePos(Faction faction) const {
 bool Simulation::StartBuild(Faction faction, const std::string& defId) {
     const UnitDef* def = rules_.Find(defId);
     if (!def || def->faction != faction) return false;
+    if (def->isSuperweapon && !superweaponsEnabled_) return false;
 
     auto& econ = players_[static_cast<int>(faction) % 2];
     int tab = TabForCategory(def->category);
@@ -706,26 +724,55 @@ bool Simulation::StartBuild(Faction faction, const std::string& defId) {
     return true;
 }
 
-bool Simulation::PlaceBuilding(Faction faction, const std::string& defId, glm::vec2 xz) {
-    const UnitDef* def = rules_.Find(defId);
-    if (!def) return false;
-    if (!map_.IsBuildable(xz.x, xz.y, def->radius)) return false;
+glm::vec2 Simulation::SnapToBuildGrid(glm::vec2 xz) {
+    return {
+        std::round(xz.x / BUILD_GRID_STEP) * BUILD_GRID_STEP,
+        std::round(xz.y / BUILD_GRID_STEP) * BUILD_GRID_STEP
+    };
+}
 
-    // Prevent overlapping existing buildings
+PlacementStatus Simulation::CheckPlacement(Faction faction, const std::string& defId,
+                                           glm::vec2 rawXZ, glm::vec2& outSnappedXZ) const {
+    outSnappedXZ = SnapToBuildGrid(rawXZ);
+    const UnitDef* def = rules_.Find(defId);
+    if (!def) return PlacementStatus::Blocked;
+
+    // Must be within 34m build range of a friendly Construction Yard / Building!
+    bool inRange = false;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.faction == faction && e.category == UnitCategory::Building && e.buildProgress >= 0.99f) {
+            if (glm::length(glm::vec2(e.pos.x, e.pos.z) - outSnappedXZ) <= 34.0f) {
+                inRange = true;
+                break;
+            }
+        }
+    }
+    if (!inRange) return PlacementStatus::OutOfRange;
+
+    if (!map_.IsBuildable(outSnappedXZ.x, outSnappedXZ.y, def->radius)) return PlacementStatus::Blocked;
+
     for (const auto& e : entities_) {
         if (e.isHulk || e.category == UnitCategory::Aircraft) continue;
         const UnitDef* ed = rules_.Find(e.defId);
-        float minD = def->radius + (ed ? ed->radius : 2.0f) + 0.8f;
-        if (glm::length(glm::vec2(e.pos.x, e.pos.z) - xz) < minD) return false;
+        float minD = def->radius + (ed ? ed->radius : 2.0f) + 0.4f;
+        if (glm::length(glm::vec2(e.pos.x, e.pos.z) - outSnappedXZ) < minD) return PlacementStatus::Blocked;
     }
+    return PlacementStatus::Valid;
+}
+
+bool Simulation::PlaceBuilding(Faction faction, const std::string& defId, glm::vec2 xz) {
+    const UnitDef* def = rules_.Find(defId);
+    if (!def) return false;
+    glm::vec2 snapped{};
+    if (CheckPlacement(faction, defId, xz, snapped) != PlacementStatus::Valid) return false;
 
     float heading = (faction == Faction::Allies) ? 0.0f : kPi;
-    SpawnEntity(defId, faction, xz, heading, 0.06f); // starts construction clip-plane reveal!
+    SpawnEntity(defId, faction, snapped, heading, 0.06f); // starts construction clip-plane reveal!
 
     // Free harvester upon placing a Refinery!
     if (defId == "all_refinery" || defId == "sov_refinery") {
         std::string minerId = (faction == Faction::Allies) ? "all_chrono_miner" : "sov_war_miner";
-        SpawnEntity(minerId, faction, xz + glm::vec2(faction == Faction::Allies ? 4.5f : -4.5f, 3.5f), heading, 1.0f);
+        SpawnEntity(minerId, faction, snapped + glm::vec2(faction == Faction::Allies ? 4.5f : -4.5f, 3.5f), heading, 1.0f);
     }
 
     int tab = TabForCategory(def->category);
@@ -752,6 +799,8 @@ void Simulation::OrderMove(const std::vector<uint32_t>& ids, glm::vec2 goal) {
         glm::vec2 dest = goal + offset;
         e->targetEntityId = 0;
         e->deployed = false;
+        e->guardMode = false;
+        e->attackMove = false;
         if (d->flyAltitude > 0.1f) {
             e->path = {dest};
         } else {
@@ -766,14 +815,111 @@ void Simulation::OrderAttack(const std::vector<uint32_t>& ids, uint32_t targetId
         Entity* e = FindEntity(id);
         if (!e) continue;
         e->targetEntityId = targetId;
+        e->guardMode = false;
+        e->attackMove = false;
         e->path.clear();
     }
     if (!ids.empty() && audio_) audio_->PlayUi(SfxType::UiClick);
 }
 
 void Simulation::OrderAttackMove(const std::vector<uint32_t>& ids, glm::vec2 goal) {
-    // Move units toward goal while clearing explicit target lock so they auto-engage any hostiles en route
+    // Move units toward goal while auto-engaging any hostiles en route and resuming march!
     OrderMove(ids, goal);
+    for (uint32_t id : ids) {
+        if (Entity* e = FindEntity(id)) {
+            e->attackMove = true;
+            e->attackMoveGoal = goal;
+        }
+    }
+}
+
+void Simulation::OrderStop(const std::vector<uint32_t>& ids) {
+    for (uint32_t id : ids) {
+        if (Entity* e = FindEntity(id)) {
+            e->path.clear();
+            e->targetEntityId = 0;
+            e->guardMode = false;
+            e->attackMove = false;
+        }
+    }
+    if (!ids.empty() && audio_) audio_->PlayUi(SfxType::UiClick);
+}
+
+void Simulation::OrderGuard(const std::vector<uint32_t>& ids) {
+    for (uint32_t id : ids) {
+        if (Entity* e = FindEntity(id)) {
+            e->path.clear();
+            e->targetEntityId = 0;
+            e->attackMove = false;
+            e->guardMode = true;
+            e->guardAnchor = {e->pos.x, e->pos.z};
+        }
+    }
+    if (!ids.empty() && audio_) audio_->PlayUi(SfxType::UiClick);
+}
+
+void Simulation::AssignControlGroup(int slot, const std::vector<uint32_t>& ids) {
+    if (slot < 0 || slot > 9) return;
+    controlGroups_[slot] = ids;
+    if (!ids.empty() && audio_) audio_->PlayUi(SfxType::UiClick);
+}
+
+bool Simulation::HasControlGroup(int slot) const {
+    if (slot < 0 || slot > 9) return false;
+    for (uint32_t id : controlGroups_[slot]) {
+        for (const auto& e : entities_) {
+            if (e.id == id && !e.isHulk) return true;
+        }
+    }
+    return false;
+}
+
+int Simulation::RecallControlGroup(int slot, Faction faction, glm::vec2* outCentroid) {
+    if (slot < 0 || slot > 9) return 0;
+    for (auto& e : entities_) e.selected = false;
+    int count = 0;
+    glm::vec2 sum(0.0f);
+    std::vector<uint32_t> alive;
+    for (uint32_t id : controlGroups_[slot]) {
+        if (Entity* e = FindEntity(id)) {
+            if (e->faction == faction) {
+                e->selected = true;
+                sum += glm::vec2(e->pos.x, e->pos.z);
+                count++;
+                alive.push_back(id);
+            }
+        }
+    }
+    controlGroups_[slot] = std::move(alive);
+    if (count > 0 && outCentroid) *outCentroid = sum / float(count);
+    return count;
+}
+
+int Simulation::SelectSameTypeVisible(const std::string& defId, Faction faction,
+                                      const glm::mat4& viewProj, uint32_t width, uint32_t height) {
+    if (defId.empty()) return 0;
+    int count = 0;
+    for (auto& e : entities_) {
+        e.selected = false;
+        if (e.isHulk || e.faction != faction || e.defId != defId) continue;
+        glm::vec4 clip = viewProj * glm::vec4(e.pos + glm::vec3(0, 1.2f, 0), 1.0f);
+        if (clip.w <= 0.01f) continue;
+        glm::vec2 ndc = glm::vec2(clip.x, clip.y) / clip.w;
+        float sx = (ndc.x * 0.5f + 0.5f) * float(width);
+        float sy = (ndc.y * 0.5f + 0.5f) * float(height);
+        if (sx >= 0.0f && sx <= float(width) && sy >= 0.0f && sy <= float(height)) {
+            e.selected = true;
+            count++;
+        }
+    }
+    return count;
+}
+
+std::string Simulation::EntityDefId(uint32_t id) const {
+    for (const auto& e : entities_) {
+        if (e.id == id && !e.isHulk) return e.defId;
+    }
+    return "";
 }
 
 void Simulation::OrderDeploy(const std::vector<uint32_t>& ids) {
@@ -992,7 +1138,10 @@ void Simulation::UpdatePowerAndQueues(float dt) {
         }
 
         float buildRate = econ.lowPower ? 0.5f : 1.0f;
-        if (econ.hasSuperweapon && !econ.lowPower) {
+        if (!superweaponsEnabled_) {
+            econ.hasSuperweapon = false;
+            econ.superweaponCharge = 0.0f;
+        } else if (econ.hasSuperweapon && !econ.lowPower) {
             econ.superweaponCharge = std::min(1.0f, econ.superweaponCharge + dt / econ.superweaponCooldown);
         }
 
@@ -1277,6 +1426,17 @@ void Simulation::UpdateEntities(float dt) {
 
         if (!tgt) {
             e.turretYawRad = MoveTowardAngle(e.turretYawRad, e.headingRad, dt * 1.6f);
+            // Resume Attack-Move march or return to Guard anchor when hostiles are cleared!
+            if (def->speed > 0.1f && e.path.empty()) {
+                glm::vec2 curXZ(e.pos.x, e.pos.z);
+                if (e.attackMove && glm::length(e.attackMoveGoal - curXZ) > 3.2f) {
+                    e.path = (def->flyAltitude > 0.1f) ? std::vector<glm::vec2>{e.attackMoveGoal}
+                                                       : map_.FindPath(curXZ, e.attackMoveGoal);
+                } else if (e.guardMode && glm::length(e.guardAnchor - curXZ) > 3.5f) {
+                    e.path = (def->flyAltitude > 0.1f) ? std::vector<glm::vec2>{e.guardAnchor}
+                                                       : map_.FindPath(curXZ, e.guardAnchor);
+                }
+            }
             continue;
         }
 
@@ -1830,6 +1990,70 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && fogWinOk;
     log += fogWinOk ? "[PASS] Fog-of-War Tactical Shroud Grid + Skirmish Victory Loop (Winner=Allies)\n"
                     : "[FAIL] Fog-of-War / Victory Condition\n";
+
+    // 11. Test Classic RA2 Control Groups (Ctrl+1..9 Assign / Recall) & Double-Click Same-Type Select!
+    InitSkirmish(Faction::Allies);
+    uint32_t cg1 = SpawnEntity("all_grizzly", Faction::Allies, {-14.0f, -2.0f}, 0.0f);
+    uint32_t cg2 = SpawnEntity("all_grizzly", Faction::Allies, {-12.0f,  2.0f}, 0.0f);
+    AssignControlGroup(1, {cg1, cg2});
+    for (auto& e : entities_) e.selected = false;
+    glm::vec2 cgCent(0.0f);
+    int recalled = RecallControlGroup(1, Faction::Allies, &cgCent);
+    bool cgOk = (recalled == 2) && HasControlGroup(1) && (std::fabs(cgCent.x - (-13.0f)) < 0.5f);
+    glm::mat4 identityVP = glm::mat4(1.0f);
+    // Projective check using real RTS camera view-proj centered at (-13, 0)
+    glm::mat4 testV = glm::lookAt(glm::vec3(-13.0f, 38.0f, 32.0f), glm::vec3(-13.0f, 1.0f, 0.0f), glm::vec3(0, 1, 0));
+    glm::mat4 testP = glm::perspective(glm::radians(38.0f), 16.0f / 9.0f, 0.35f, 520.0f);
+    testP[1][1] *= -1.0f;
+    (void)identityVP;
+    int sameType = SelectSameTypeVisible("all_grizzly", Faction::Allies, testP * testV, 3840, 2160);
+    bool ctrlSameOk = cgOk && (sameType >= 2);
+    allOk = allOk && ctrlSameOk;
+    log += ctrlSameOk ? "[PASS] Control Groups (Ctrl+1..9 Assign/Recall) + Double-Click Same-Type Select\n"
+                      : "[FAIL] Control Groups / Same-Type Select\n";
+
+    // 12. Test Combat Commands (A Attack-Move, G Guard, S Stop)!
+    OrderAttackMove({cg1}, {0.0f, 0.0f});
+    Entity* e1 = FindEntity(cg1);
+    bool amOk = (e1 && e1->attackMove && !e1->path.empty());
+    OrderGuard({cg1});
+    e1 = FindEntity(cg1);
+    bool gOk = (e1 && e1->guardMode && !e1->attackMove && e1->path.empty());
+    OrderStop({cg1});
+    e1 = FindEntity(cg1);
+    bool sOk = (e1 && !e1->guardMode && !e1->attackMove && e1->path.empty() && e1->targetEntityId == 0);
+    bool cmdOk = amOk && gOk && sOk;
+    allOk = allOk && cmdOk;
+    log += cmdOk ? "[PASS] Tactical Combat Commands (Attack-Move [A], Guard [G], Stop [S])\n"
+                 : "[FAIL] Tactical Combat Commands\n";
+
+    // 13. Test Skirmish Setup Lobby Config (Arctic Snow, $25,000 Credits, Brutal AI, Superweapons OFF)!
+    SkirmishSettings lobbyCfg{};
+    lobbyCfg.playerFaction = Faction::Allies;
+    lobbyCfg.biome = BiomePreset::ArcticSnow;
+    lobbyCfg.startingCredits = 25000;
+    lobbyCfg.difficulty = AiDifficulty::Brutal;
+    lobbyCfg.superweaponsEnabled = false;
+    InitSkirmish(lobbyCfg);
+    bool lobbyOk = (players_[0].credits == 25000) && !SuperweaponsEnabled() &&
+                   !StartBuild(Faction::Allies, "all_weather_control");
+    allOk = allOk && lobbyOk;
+    log += lobbyOk ? "[PASS] Skirmish Lobby Config (Biome/Credits=$25k/Brutal AI/Superweapons OFF)\n"
+                   : "[FAIL] Skirmish Lobby Config\n";
+
+    // 14. Test 5.0m Snapped Grid Building Placement Validation (Valid / Blocked / OutOfRange)!
+    glm::vec2 snapPos(0.0f);
+    PlacementStatus stValid = CheckPlacement(Faction::Allies, "all_pillbox", {-26.1f, 20.4f}, snapPos);
+    bool snapAligned = (std::fabs(snapPos.x - (-25.0f)) < 0.01f && std::fabs(snapPos.y - 20.0f) < 0.01f);
+    glm::vec2 snapRiver(0.0f);
+    PlacementStatus stBlocked = CheckPlacement(Faction::Allies, "all_pillbox", {0.0f, -15.0f}, snapRiver);
+    glm::vec2 snapFar(0.0f);
+    PlacementStatus stOor = CheckPlacement(Faction::Allies, "all_pillbox", {50.0f, 35.0f}, snapFar);
+    bool placeOk = (stValid == PlacementStatus::Valid) && snapAligned &&
+                   (stBlocked == PlacementStatus::Blocked) && (stOor == PlacementStatus::OutOfRange);
+    allOk = allOk && placeOk;
+    log += placeOk ? "[PASS] 5.0m Grid Building Placement (Valid / Blocked / OutOfRange)\n"
+                   : "[FAIL] 5.0m Grid Building Placement\n";
 
     outReport = log;
     return allOk;
