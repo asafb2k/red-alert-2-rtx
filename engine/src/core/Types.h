@@ -208,6 +208,7 @@ struct AppConfig {
     bool baseAttackProof = false;   // --base-attack-proof: 104/104 4K proof (Base-Under-Attack Red Radar Ping, Force-Fire & Alt+RMB Patrol)!
     bool garrisonProof = false;     // --garrison-proof: 108/108 4K proof (Urban Garrison [4/5] Fortified Fire + [F11] Live Scoreboard)!
     bool desertEngineerProof = false; // --desert-engineer-proof: 112/112 4K proof (4th Map Desert Canyon Oasis + Engineer Capture/Repair)!
+    bool superweaponClashProof = false; // --superweapon-clash-proof: 116/116 4K proof (All 4 Superweapons + Procedural Cameos)!
 };
 
 struct PassTimingsMs {

@@ -40,6 +40,7 @@ struct HudInputState {
     bool repairMode = false;
     bool sellMode = false;
     bool superweaponAimMode = false;
+    SuperweaponKind activeSuperweaponKind = SuperweaponKind::LightningStorm;
     bool draggingMarquee = false;
     glm::vec2 marqueeStart{0.0f};
     glm::vec2 marqueeEnd{0.0f};

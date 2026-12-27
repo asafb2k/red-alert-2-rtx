@@ -237,10 +237,13 @@ struct PlayerEconomy {
     bool queueActive[5]{false, false, false, false, false};
     std::vector<std::string> pendingQueues[5]{}; // Classic RA2 multi-unit queue (+1 / Shift+Click +5)!
 
-    // Superweapon readiness (0..1)
+    // Superweapon readiness (0..1) — Primary (Storm/Nuke) & Secondary (Chronosphere/Iron Curtain)!
     bool  hasSuperweapon = false;
     float superweaponCharge = 0.0f;
     float superweaponCooldown = 90.0f;
+    bool  hasSecondarySuperweapon = false;
+    float secondarySuperweaponCharge = 0.0f;
+    float secondarySuperweaponCooldown = 75.0f;
 
     // Match statistics
     int totalCreditsHarvested = 0;
@@ -367,8 +370,10 @@ public:
     bool SaveQuickSave(const std::string& path, BiomePreset biome) const;
     bool LoadQuickSave(const std::string& path, BiomePreset& outBiome);
     bool FireSuperweapon(Faction faction, glm::vec2 targetXZ);
+    bool FireSuperweaponKind(Faction faction, SuperweaponKind kind, glm::vec2 targetXZ);
     void TriggerDemoSuperweapon(Faction faction, glm::vec2 targetXZ);
     void TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ);
+    void InitSuperweaponClashProofShowcase();
 
     // Classic RA2 Control Groups (Ctrl+1..9 assign, 1..9 recall, double-tap center) & Same-Type Double-Click
     void AssignControlGroup(int slot, const std::vector<uint32_t>& ids);

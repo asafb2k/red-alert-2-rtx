@@ -847,25 +847,49 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
             ImGui::PopStyleColor();
         }
 
-        if (econ.hasSuperweapon) {
+        if (econ.hasSuperweapon || econ.hasSecondarySuperweapon) {
+            float pulse = 0.72f + 0.28f * std::sin(sim.SimTime() * 6.5f);
+            SuperweaponKind priKind = isSoviet ? SuperweaponKind::Nuke        : SuperweaponKind::LightningStorm;
+            SuperweaponKind secKind = isSoviet ? SuperweaponKind::IronCurtain : SuperweaponKind::Chronosphere;
             const char* swPrimary   = isSoviet ? "NUCLEAR MISSILE [F8]" : "LIGHTNING STORM [F7]";
             const char* swSecondary = isSoviet ? "IRON CURTAIN [F10]"   : "CHRONOSPHERE [F9]";
-            if (econ.superweaponCharge >= 0.99f) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.95f, 0.52f, 0.08f, 1.0f));
-                if (ImGui::Button(state.superweaponAimMode ? "CLICK TARGET ON MAP!" : (std::string("FIRE ") + swPrimary).c_str(),
-                                  ImVec2(-1.0f, 28.0f * scale))) {
-                    state.superweaponAimMode = !state.superweaponAimMode;
-                    state.placingDefId.clear();
+            if (econ.hasSuperweapon) {
+                if (econ.superweaponCharge >= 0.99f) {
+                    bool aimPri = state.superweaponAimMode && (state.activeSuperweaponKind == priKind);
+                    ImVec4 colPri = isSoviet ? ImVec4(0.95f * pulse, 0.22f, 0.10f, 1.0f)
+                                             : ImVec4(0.14f, 0.62f * pulse, 0.98f * pulse, 1.0f);
+                    ImGui::PushStyleColor(ImGuiCol_Button, aimPri ? ImVec4(1.0f, 0.82f, 0.14f, 1.0f) : colPri);
+                    if (ImGui::Button(aimPri ? "CLICK MAP TO UNLEASH!" : (std::string("READY: ") + swPrimary).c_str(),
+                                      ImVec2(-1.0f, 28.0f * scale))) {
+                        state.superweaponAimMode = !aimPri;
+                        state.activeSuperweaponKind = priKind;
+                        state.placingDefId.clear();
+                    }
+                    ImGui::PopStyleColor();
+                } else {
+                    char swBuf[64];
+                    snprintf(swBuf, sizeof(swBuf), "%s %d%%", isSoviet ? "NUCLEAR MISSILE" : "LIGHTNING STORM", int(econ.superweaponCharge * 100.0f));
+                    ImGui::ProgressBar(econ.superweaponCharge, ImVec2(-1.0f, 18.0f * scale), swBuf);
                 }
-                ImGui::PopStyleColor();
-                if (ImGui::Button(swSecondary, ImVec2(-1.0f, 24.0f * scale))) {
-                    if (isSoviet) state.requestDemoIron = true;
-                    else          state.requestDemoChrono = true;
+            }
+            if (econ.hasSecondarySuperweapon) {
+                if (econ.secondarySuperweaponCharge >= 0.99f) {
+                    bool aimSec = state.superweaponAimMode && (state.activeSuperweaponKind == secKind);
+                    ImVec4 colSec = isSoviet ? ImVec4(0.76f * pulse, 0.08f, 0.14f, 1.0f)
+                                             : ImVec4(0.10f, 0.78f * pulse, 0.95f * pulse, 1.0f);
+                    ImGui::PushStyleColor(ImGuiCol_Button, aimSec ? ImVec4(1.0f, 0.82f, 0.14f, 1.0f) : colSec);
+                    if (ImGui::Button(aimSec ? "CLICK TARGET TO ACTIVATE!" : (std::string("READY: ") + swSecondary).c_str(),
+                                      ImVec2(-1.0f, 26.0f * scale))) {
+                        state.superweaponAimMode = !aimSec;
+                        state.activeSuperweaponKind = secKind;
+                        state.placingDefId.clear();
+                    }
+                    ImGui::PopStyleColor();
+                } else {
+                    char sw2Buf[64];
+                    snprintf(sw2Buf, sizeof(sw2Buf), "%s %d%%", isSoviet ? "IRON CURTAIN" : "CHRONOSPHERE", int(econ.secondarySuperweaponCharge * 100.0f));
+                    ImGui::ProgressBar(econ.secondarySuperweaponCharge, ImVec2(-1.0f, 18.0f * scale), sw2Buf);
                 }
-            } else {
-                char swBuf[64];
-                snprintf(swBuf, sizeof(swBuf), "%s %d%%", isSoviet ? "NUCLEAR MISSILE" : "LIGHTNING STORM", int(econ.superweaponCharge * 100.0f));
-                ImGui::ProgressBar(econ.superweaponCharge, ImVec2(-1.0f, 18.0f * scale), swBuf);
             }
         }
 

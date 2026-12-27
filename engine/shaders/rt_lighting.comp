@@ -239,14 +239,17 @@ void main() {
         float edgeFeather = smoothstep(0.0, 0.16, waterDepth);
 
         // Underwater Beer-Lambert refraction + subtle solar caustics + coastal shallow-to-deep tint
-        vec3 bedAlbedo = (depth < 0.99999) ? texelFetch(gAlbedo, px, 0).rgb : vec3(0.04, 0.08, 0.11);
-        float caustic = pow(noise2D(waterPos.xz * 2.4 + vec2(ubo.cameraPosTime.w * 0.7, -ubo.cameraPosTime.w * 0.5)), 3.0) * 0.55 * shoreDepthFade;
-        vec3 transmittance = exp(-vec3(0.55, 0.24, 0.16) * waterDepth * (1.2 / max(ubo.waterParams.w, 0.2)));
+        bool isDesertOasis = (ubo.terrainTexIds.y == 3u);
+        vec3 bedAlbedo = (depth < 0.99999) ? texelFetch(gAlbedo, px, 0).rgb : (isDesertOasis ? vec3(0.42, 0.34, 0.22) : vec3(0.04, 0.08, 0.11));
+        float causticStr = isDesertOasis ? 0.95 : 0.55;
+        float caustic = pow(noise2D(waterPos.xz * 2.4 + vec2(ubo.cameraPosTime.w * 0.7, -ubo.cameraPosTime.w * 0.5)), 3.0) * causticStr * shoreDepthFade;
+        vec3 absorb = isDesertOasis ? vec3(0.32, 0.13, 0.11) : vec3(0.55, 0.24, 0.16);
+        vec3 transmittance = exp(-absorb * waterDepth * (1.2 / max(ubo.waterParams.w, 0.2)));
         float deepMix = smoothstep(0.35, 2.55, waterDepth);
-        vec3 shallowTint = vec3(0.026, 0.118, 0.150);
-        vec3 abyssTint   = vec3(0.011, 0.052, 0.096);
-        vec3 deepWaterCol = mix(shallowTint, abyssTint, deepMix) * (0.45 + 0.55 * max(sunDir.y, 0.15));
-        vec3 bedLit = bedAlbedo * (0.35 + 0.85 * max(sunDir.y, 0.1) + caustic);
+        vec3 shallowTint = isDesertOasis ? vec3(0.075, 0.380, 0.360) : vec3(0.026, 0.118, 0.150);
+        vec3 abyssTint   = isDesertOasis ? vec3(0.032, 0.185, 0.235) : vec3(0.011, 0.052, 0.096);
+        vec3 deepWaterCol = mix(shallowTint, abyssTint, deepMix) * ((isDesertOasis ? 0.65 : 0.45) + 0.55 * max(sunDir.y, 0.15));
+        vec3 bedLit = bedAlbedo * ((isDesertOasis ? 0.55 : 0.35) + (isDesertOasis ? 1.05 : 0.85) * max(sunDir.y, 0.1) + caustic);
         vec3 refracted = mix(deepWaterCol, bedLit, transmittance);
 
         // Subtle depth-based shoreline & bridge-pier foam with animated wave lap (zero hard rings, zero fireflies!)

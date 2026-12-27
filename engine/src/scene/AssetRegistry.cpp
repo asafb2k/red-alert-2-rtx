@@ -897,7 +897,7 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
             }
         }
 
-        // Load cameo icon (2026 review/cameo.png if available, else 2000 reference render)
+        // Load cameo icon (2026 review/cameo.png if available, else 2000 reference render, else crisp procedural emblem!)
         std::string cameoPath = FindFirstExisting({
             assetsRoot + "/" + def.id + "/review/cameo.png",
             assetsRoot + "/" + def.id + "/review/" + def.id + "_cameo.png",
@@ -905,6 +905,73 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
         });
         if (!cameoPath.empty()) {
             entry.cameoTexIdx = texMgr.LoadTexture(cameoPath, true);
+        } else {
+            // Crisp 128x96 procedural tactical cameo so ZERO sidebar cameos or Unit Card thumbnails ever appear blank!
+            const uint32_t cw = 128, ch = 96;
+            std::vector<uint8_t> px(cw * ch * 4, 255);
+            bool isSov = (def.faction == Faction::Soviet);
+            bool isEng = (def.id == "all_engineer" || def.id == "sov_engineer");
+            glm::vec3 bgTop = isSov ? glm::vec3(0.54f, 0.10f, 0.10f) : glm::vec3(0.09f, 0.28f, 0.62f);
+            glm::vec3 bgBot = isSov ? glm::vec3(0.16f, 0.04f, 0.05f) : glm::vec3(0.04f, 0.09f, 0.20f);
+            glm::vec3 goldC = glm::vec3(0.96f, 0.80f, 0.22f);
+            glm::vec3 hatC  = isSov ? glm::vec3(0.95f, 0.72f, 0.16f) : glm::vec3(0.98f, 0.86f, 0.24f);
+            glm::vec3 steel = glm::vec3(0.84f, 0.88f, 0.94f);
+            for (uint32_t y = 0; y < ch; ++y) {
+                float fy = float(y) / float(ch - 1);
+                for (uint32_t x = 0; x < cw; ++x) {
+                    float fx = float(x) / float(cw - 1);
+                    glm::vec3 c = glm::mix(bgTop, bgBot, fy);
+                    // Subtle metallic scanlines & radial studio spotlight
+                    float dC = std::sqrt((fx - 0.5f) * (fx - 0.5f) + (fy - 0.48f) * (fy - 0.48f));
+                    c *= (1.18f - dC * 0.65f);
+                    if ((y % 4) == 0) c *= 0.92f;
+                    // Beveled metallic border
+                    if (x < 3 || x >= cw - 3 || y < 3 || y >= ch - 3) {
+                        c = glm::mix(steel, goldC, 0.35f) * 0.65f;
+                    }
+                    if (isEng) {
+                        // Crisp Safety Hard-Hat Dome + Brim (upper-left/center)
+                        float hx = (fx - 0.42f) * 1.33f;
+                        float hy = (fy - 0.46f);
+                        float rHat = std::sqrt(hx * hx + hy * hy);
+                        if (rHat < 0.24f && hy <= 0.04f) {
+                            float shade = 0.72f + 0.38f * std::clamp(1.0f - std::fabs(hx + 0.06f) * 3.0f, 0.0f, 1.0f);
+                            c = hatC * shade;
+                            if (std::fabs(hx) < 0.035f && hy < 0.02f) c = hatC * 1.15f; // center helmet ridge
+                        }
+                        if (std::fabs(hx) < 0.30f && hy > 0.01f && hy < 0.085f) {
+                            c = hatC * 0.82f; // hard-hat brim
+                        }
+                        // Bold Diagonal Steel Wrench (lower-right)
+                        float wx = (fx - 0.64f) * 1.33f;
+                        float wy = (fy - 0.62f);
+                        float u = (wx + wy) * 0.7071f;
+                        float v = (-wx + wy) * 0.7071f;
+                        bool shaft = (std::fabs(v) < 0.042f && std::fabs(u) < 0.22f);
+                        float dJaw1 = std::sqrt((u - 0.20f) * (u - 0.20f) + v * v);
+                        float dJaw2 = std::sqrt((u + 0.20f) * (u + 0.20f) + v * v);
+                        bool jaw1 = (dJaw1 < 0.105f) && !(u > 0.22f && std::fabs(v) < 0.045f);
+                        bool jaw2 = (dJaw2 < 0.095f) && !(u < -0.22f && std::fabs(v) < 0.040f);
+                        if (shaft || jaw1 || jaw2) {
+                            c = steel * (0.85f + 0.20f * (0.5f - v * 4.0f));
+                        }
+                    } else {
+                        // Stylized Faction Star Emblem fallback
+                        float sx = (fx - 0.5f) * 1.33f;
+                        float sy = (fy - 0.5f);
+                        float r = std::sqrt(sx * sx + sy * sy);
+                        float a = std::atan2(sy, sx);
+                        float starR = 0.22f + 0.10f * std::cos(a * 5.0f);
+                        if (r < starR) c = goldC;
+                    }
+                    size_t idx = (y * cw + x) * 4;
+                    px[idx + 0] = static_cast<uint8_t>(std::clamp(c.r, 0.0f, 1.0f) * 255.0f);
+                    px[idx + 1] = static_cast<uint8_t>(std::clamp(c.g, 0.0f, 1.0f) * 255.0f);
+                    px[idx + 2] = static_cast<uint8_t>(std::clamp(c.b, 0.0f, 1.0f) * 255.0f);
+                    px[idx + 3] = 255;
+                }
+            }
+            entry.cameoTexIdx = texMgr.CreateTextureRGBA8("cameo_" + def.id, cw, ch, px.data(), true, true);
         }
 
         entries_[def.id] = entry;

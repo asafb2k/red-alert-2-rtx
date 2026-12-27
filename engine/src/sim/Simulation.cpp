@@ -1966,11 +1966,23 @@ void Simulation::PushAlert(const std::string& text, const glm::vec3& color, SfxT
 }
 
 bool Simulation::FireSuperweapon(Faction faction, glm::vec2 targetXZ) {
+    return FireSuperweaponKind(faction,
+        faction == Faction::Allies ? SuperweaponKind::LightningStorm : SuperweaponKind::Nuke,
+        targetXZ);
+}
+
+bool Simulation::FireSuperweaponKind(Faction faction, SuperweaponKind kind, glm::vec2 targetXZ) {
     auto& econ = players_[static_cast<int>(faction) % 2];
-    if (!econ.hasSuperweapon || econ.superweaponCharge < 0.99f) return false;
-    econ.superweaponCharge = 0.0f;
+    bool isSecondary = (kind == SuperweaponKind::Chronosphere || kind == SuperweaponKind::IronCurtain);
+    if (isSecondary) {
+        if (!econ.hasSecondarySuperweapon || econ.secondarySuperweaponCharge < 0.99f) return false;
+        econ.secondarySuperweaponCharge = 0.0f;
+    } else {
+        if (!econ.hasSuperweapon || econ.superweaponCharge < 0.99f) return false;
+        econ.superweaponCharge = 0.0f;
+    }
     econ.superweaponsFired++;
-    TriggerDemoSuperweapon(faction, targetXZ);
+    TriggerSuperweapon(kind, targetXZ);
     return true;
 }
 
@@ -2079,17 +2091,19 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
             }
         }
         if (audio_) audio_->PlaySfx(SfxType::TeslaArc, {targetXZ.x, ty, targetXZ.y}, 0.95f);
+        popups_.push_back({{targetXZ.x, ty + 5.8f, targetXZ.y}, "LIGHTNING STORM CREATED!", {0.38f, 0.85f, 1.0f}, 0.0f, 3.2f});
         PushAlert("WARNING: WEATHER CONTROL DETECTED", {0.38f, 0.85f, 1.0f}, SfxType::EvaWarning, true, targetXZ, true);
         LogEvent("lightning_storm", {targetXZ.x, ty, targetXZ.y}, 1.5f);
     } else if (kind == SuperweaponKind::Nuke) {
         // Open friendly Nuclear Missile Silo doors & launch MISSILE_0 vertically!
         for (auto& e : entities_) {
             if (!e.isHulk && e.defId == "sov_nuke_silo" && e.buildProgress >= 0.99f) {
-                e.siloLaunchTimer = 2.8f;
-                explosions_.push_back({e.pos + glm::vec3(0, 2.0f, 0), {1.0f, 0.58f, 0.15f}, 3.6f, 0.0f, 1.2f, false});
+                e.siloLaunchTimer = 3.2f;
+                explosions_.push_back({e.pos + glm::vec3(0, 2.2f, 0), {1.0f, 0.62f, 0.16f}, 4.2f, 0.0f, 1.4f, false});
                 break;
             }
         }
+        popups_.push_back({{targetXZ.x, ty + 5.8f, targetXZ.y}, "NUCLEAR MISSILE LAUNCHED!", {1.0f, 0.42f, 0.16f}, 0.0f, 3.2f});
         PushAlert("WARNING: NUCLEAR LAUNCH DETECTED", {1.0f, 0.24f, 0.18f}, SfxType::EvaWarning, true, targetXZ, true);
         // Soviet Tactical Nuclear Missile Strike descending onto target!
         glm::vec3 start = {targetXZ.x, ty + 52.0f, targetXZ.y};
@@ -2106,7 +2120,7 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
         projectiles_.push_back(nuke);
         if (audio_) audio_->PlaySfx(SfxType::NukeBlast, {targetXZ.x, ty, targetXZ.y}, 0.75f);
     } else if (kind == SuperweaponKind::Chronosphere) {
-        // Allied Chronosphere Warp: teleport up to 4 selected (or nearest Allied) armored vehicles with Chrono-rift VFX!
+        // Allied Chronosphere 3x3 Mass-Teleport: warp up to 9 selected (or Allied) armored vehicles preserving HP & selection!
         std::vector<Entity*> toWarp;
         for (auto& e : entities_) {
             if (!e.isHulk && e.faction == Faction::Allies && e.category == UnitCategory::Vehicle && e.selected) {
@@ -2117,40 +2131,50 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
             for (auto& e : entities_) {
                 if (!e.isHulk && e.faction == Faction::Allies && e.category == UnitCategory::Vehicle) {
                     toWarp.push_back(&e);
-                    if (toWarp.size() >= 3) break;
+                    if (toWarp.size() >= 9) break;
                 }
             }
         }
-        for (size_t i = 0; i < toWarp.size() && i < 4; ++i) {
+        for (size_t i = 0; i < toWarp.size() && i < 9; ++i) {
             Entity* e = toWarp[i];
             glm::vec3 oldP = e->pos;
-            float ang = float(i) * 1.5708f;
-            float rad = (toWarp.size() == 1) ? 0.0f : 3.4f;
-            float nx = std::clamp(targetXZ.x + std::cos(ang) * rad, -66.0f, 66.0f);
-            float nz = std::clamp(targetXZ.y + std::sin(ang) * rad, -66.0f, 66.0f);
+            int gx = (toWarp.size() == 1) ? 0 : (static_cast<int>(i % 3) - 1);
+            int gz = (toWarp.size() == 1) ? 0 : (static_cast<int>(i / 3) - 1);
+            float nx = std::clamp(targetXZ.x + float(gx) * 3.8f, -66.0f, 66.0f);
+            float nz = std::clamp(targetXZ.y + float(gz) * 3.8f, -66.0f, 66.0f);
             float bankSafe = (BattlefieldMap::ActiveMap() == MapId::CoastalHarbor) ? 27.5f : 14.0f;
             if (BattlefieldMap::IsInRiver(nx, nz)) nx = (nx >= 0.0f) ? bankSafe : -bankSafe;
             e->pos = {nx, BattlefieldMap::HeightAt(nx, nz), nz};
             e->path.clear();
             beams_.push_back({oldP + glm::vec3(0, 1.8f, 0), e->pos + glm::vec3(0, 1.8f, 0),
-                              {0.22f, 0.78f, 1.0f}, 0.45f, 10.5f, 0.0f, 0.90f, false});
+                              {0.22f, 0.78f, 1.0f}, 0.45f, 10.5f, 0.0f, 1.15f, false});
             beams_.push_back({e->pos + glm::vec3(0, 22.0f, 0), e->pos,
-                              {0.40f, 0.90f, 1.0f}, 0.55f, 12.0f, 0.0f, 0.85f, true});
-            explosions_.push_back({e->pos + glm::vec3(0, 1.2f, 0), {0.25f, 0.82f, 1.0f}, 2.8f, 0.0f, 0.95f, false});
+                              {0.40f, 0.90f, 1.0f}, 0.55f, 12.0f, 0.0f, 1.10f, true});
+            explosions_.push_back({e->pos + glm::vec3(0, 1.2f, 0), {0.22f, 0.84f, 1.0f}, 3.6f, 0.0f, 1.25f, false});
         }
+        // Central blue spherical Chrono time-warp dome flash!
+        explosions_.push_back({{targetXZ.x, ty + 2.2f, targetXZ.y}, {0.18f, 0.76f, 1.0f}, 6.2f, 0.0f, 1.40f, false});
+        popups_.push_back({{targetXZ.x, ty + 5.2f, targetXZ.y}, "CHRONOSPHERE ACTIVATED!", {0.30f, 0.88f, 1.0f}, 0.0f, 3.2f});
+        PushAlert("CHRONOSPHERE ACTIVATED!", {0.30f, 0.88f, 1.0f}, SfxType::PrismBeam, true, targetXZ);
         if (audio_) audio_->PlaySfx(SfxType::PrismBeam, {targetXZ.x, ty, targetXZ.y}, 0.90f);
         LogEvent("chrono_warp", {targetXZ.x, ty, targetXZ.y}, 1.3f);
     } else if (kind == SuperweaponKind::IronCurtain) {
-        // Soviet Iron Curtain: 15-second invulnerability shield on Soviet armor/buildings around targetXZ!
-        int shielded = 0;
+        // Soviet Iron Curtain 3x3: 15-second 100% invulnerability shield on closest 9 Soviet heavy armor/buildings!
+        std::vector<std::pair<float, Entity*>> cands;
         for (auto& e : entities_) {
             if (e.isHulk || e.faction != Faction::Soviet || e.category == UnitCategory::Infantry) continue;
-            if (glm::length(glm::vec2(e.pos.x - targetXZ.x, e.pos.z - targetXZ.y)) < 14.0f) {
-                e.ironCurtainTimer = 15.0f;
-                beams_.push_back({e.pos + glm::vec3(0, 18.0f, 0), e.pos + glm::vec3(0, 1.0f, 0),
-                                  {0.92f, 0.12f, 0.14f}, 0.38f, 9.0f, 0.0f, 0.85f, true});
-                shielded++;
-            }
+            float d = glm::length(glm::vec2(e.pos.x - targetXZ.x, e.pos.z - targetXZ.y));
+            if (d < 15.0f) cands.push_back({d, &e});
+        }
+        std::sort(cands.begin(), cands.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        int shielded = 0;
+        for (auto& pr : cands) {
+            if (shielded >= 9) break;
+            Entity* e = pr.second;
+            e->ironCurtainTimer = 15.0f;
+            beams_.push_back({e->pos + glm::vec3(0, 18.0f, 0), e->pos + glm::vec3(0, 1.0f, 0),
+                              {0.92f, 0.12f, 0.14f}, 0.40f, 10.0f, 0.0f, 1.05f, true});
+            shielded++;
         }
         // Fallback: shield Soviet frontline armor if clicked on empty terrain
         if (shielded == 0) {
@@ -2158,12 +2182,14 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
                 if (!e.isHulk && e.faction == Faction::Soviet && e.category == UnitCategory::Vehicle) {
                     e.ironCurtainTimer = 15.0f;
                     beams_.push_back({e.pos + glm::vec3(0, 18.0f, 0), e.pos + glm::vec3(0, 1.0f, 0),
-                                      {0.92f, 0.12f, 0.14f}, 0.38f, 9.0f, 0.0f, 0.85f, true});
-                    if (++shielded >= 3) break;
+                                      {0.92f, 0.12f, 0.14f}, 0.40f, 10.0f, 0.0f, 1.05f, true});
+                    if (++shielded >= 9) break;
                 }
             }
         }
-        explosions_.push_back({{targetXZ.x, ty + 1.5f, targetXZ.y}, {0.95f, 0.10f, 0.12f}, 3.4f, 0.0f, 1.05f, false});
+        explosions_.push_back({{targetXZ.x, ty + 1.8f, targetXZ.y}, {0.95f, 0.10f, 0.12f}, 4.8f, 0.0f, 1.25f, false});
+        popups_.push_back({{targetXZ.x, ty + 5.2f, targetXZ.y}, "IRON CURTAIN ACTIVATED!", {1.0f, 0.24f, 0.22f}, 0.0f, 3.2f});
+        PushAlert("IRON CURTAIN ACTIVATED!", {1.0f, 0.24f, 0.22f}, SfxType::TeslaArc, true, targetXZ);
         if (audio_) audio_->PlaySfx(SfxType::TeslaArc, {targetXZ.x, ty, targetXZ.y}, 0.85f);
         LogEvent("iron_curtain", {targetXZ.x, ty, targetXZ.y}, 1.3f);
     }
@@ -2176,6 +2202,7 @@ void Simulation::UpdatePowerAndQueues(float dt) {
         econ.powerGenerated = 0;
         econ.powerConsumed = 0;
         econ.hasSuperweapon = false;
+        econ.hasSecondarySuperweapon = false;
 
         for (const auto& e : entities_) {
             if (e.isHulk || static_cast<int>(e.faction) != f || e.buildProgress < 0.99f) continue;
@@ -2183,7 +2210,9 @@ void Simulation::UpdatePowerAndQueues(float dt) {
             if (!d) continue;
             if (d->powerDelta > 0) econ.powerGenerated += d->powerDelta;
             if (d->powerDelta < 0) econ.powerConsumed += -d->powerDelta;
-            if (d->isSuperweapon) econ.hasSuperweapon = true;
+            if (e.defId == "all_weather_control" || e.defId == "sov_nuke_silo") econ.hasSuperweapon = true;
+            else if (e.defId == "all_chronosphere" || e.defId == "sov_iron_curtain") econ.hasSecondarySuperweapon = true;
+            else if (d->isSuperweapon) econ.hasSuperweapon = true;
         }
         econ.lowPower = (econ.powerConsumed > econ.powerGenerated);
         if (econ.lowPower && !wasLow && econ.faction == playerFaction_) {
@@ -2194,8 +2223,15 @@ void Simulation::UpdatePowerAndQueues(float dt) {
         if (!superweaponsEnabled_) {
             econ.hasSuperweapon = false;
             econ.superweaponCharge = 0.0f;
-        } else if (econ.hasSuperweapon && !econ.lowPower) {
-            econ.superweaponCharge = std::min(1.0f, econ.superweaponCharge + dt / econ.superweaponCooldown);
+            econ.hasSecondarySuperweapon = false;
+            econ.secondarySuperweaponCharge = 0.0f;
+        } else if (!econ.lowPower) {
+            if (econ.hasSuperweapon) {
+                econ.superweaponCharge = std::min(1.0f, econ.superweaponCharge + dt / econ.superweaponCooldown);
+            }
+            if (econ.hasSecondarySuperweapon) {
+                econ.secondarySuperweaponCharge = std::min(1.0f, econ.secondarySuperweaponCharge + dt / econ.secondarySuperweaponCooldown);
+            }
         }
 
         // Advance 5 production tabs (0=BLDG, 1=DEF, 2=INF, 3=VEH/AIR, 4=NAV)
@@ -4728,6 +4764,49 @@ void Simulation::InitBaseAttackProofShowcase() {
 
     UpdateFogOfWar();
     RA2R_INFO("Simulation: Base-Under-Attack Radar Ping + Force-Fire + Continuous Patrol Proof Showcase initialized");
+}
+
+void Simulation::InitSuperweaponClashProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    // Both Allied Superweapons (Weather Control + Chronosphere) 100% READY in the Sidebar!
+    players_[0].hasSuperweapon = true;
+    players_[0].superweaponCharge = 1.0f;
+    players_[0].hasSecondarySuperweapon = true;
+    players_[0].secondarySuperweaponCharge = 1.0f;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. Iron-Curtained Soviet Apocalypse & Rhino Tank Vanguard charging west across the bridge!
+    uint32_t apocIC = SpawnEntity("sov_apocalypse", Faction::Soviet, { 3.5f, -1.0f}, -kPi * 0.5f);
+    uint32_t rhinIC = SpawnEntity("sov_rhino",      Faction::Soviet, { 8.5f,  2.2f}, -kPi * 0.5f);
+    if (Entity* a = FindEntity(apocIC)) a->ironCurtainTimer = 15.0f;
+    if (Entity* r = FindEntity(rhinIC)) r->ironCurtainTimer = 15.0f;
+    TriggerSuperweapon(SuperweaponKind::IronCurtain, {5.5f, 0.0f});
+
+    // 2. Chronosphered Allied Prism & Grizzly Squad warping onto the west bridgehead with blue Chrono domes!
+    uint32_t g1 = SpawnEntity("all_grizzly",    Faction::Allies, {-30.0f, -4.0f}, kPi * 0.5f);
+    uint32_t p1 = SpawnEntity("all_prism_tank", Faction::Allies, {-30.0f,  0.0f}, kPi * 0.5f);
+    uint32_t g2 = SpawnEntity("all_grizzly",    Faction::Allies, {-30.0f,  4.0f}, kPi * 0.5f);
+    if (Entity* e = FindEntity(g1)) e->selected = true;
+    if (Entity* e = FindEntity(p1)) e->selected = true;
+    if (Entity* e = FindEntity(g2)) e->selected = true;
+    TriggerSuperweapon(SuperweaponKind::Chronosphere, {-15.5f, 0.0f});
+
+    // 3. Live Allied Weather Control Lightning Storm shattering Soviet eastern ridge + Rising Nuclear Flash!
+    TriggerSuperweapon(SuperweaponKind::LightningStorm, {15.5f, -9.5f});
+    explosions_.push_back({{24.0f, BattlefieldMap::HeightAt(24.0f, 12.0f) + 2.5f, 12.0f},
+                           {1.0f, 0.52f, 0.14f}, 11.5f, 0.18f, 3.8f, true});
+    popups_.push_back({{24.0f, BattlefieldMap::HeightAt(24.0f, 12.0f) + 11.5f, 12.0f},
+                       "NUCLEAR DETONATION!", {1.0f, 0.45f, 0.16f}, 0.0f, 4.0f});
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: All-4 Superweapon Clash Proof Showcase initialized");
 }
 
 void Simulation::InitDesertEngineerProofShowcase() {
@@ -7515,6 +7594,55 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && eng112Ok;
     log += eng112Ok ? "[PASS] Desert Canyon Oasis Showcase + 39/39 Audio Palette (EngineerCapture) Parity\n"
                     : "[FAIL] Desert Canyon Oasis Showcase Parity\n";
+
+    // 113. Test Chronosphere 3x3 Mass-Teleport (Preserves HP & Selection)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t cT1 = SpawnEntity("all_grizzly", Faction::Allies, {-40.0f, -2.0f}, kPi * 0.5f);
+    uint32_t cT2 = SpawnEntity("all_prism_tank", Faction::Allies, {-40.0f, 2.0f}, kPi * 0.5f);
+    if (Entity* e = FindEntity(cT1)) { e->hp = 240.0f; e->selected = true; }
+    if (Entity* e = FindEntity(cT2)) { e->hp = 190.0f; e->selected = true; }
+    TriggerSuperweapon(SuperweaponKind::Chronosphere, {24.0f, 0.0f});
+    Entity* w1 = FindEntity(cT1);
+    Entity* w2 = FindEntity(cT2);
+    bool sw113Ok = w1 && w2 && (w1->pos.x > 16.0f) && (w2->pos.x > 16.0f) &&
+                   (std::fabs(w1->hp - 240.0f) < 0.5f) && (std::fabs(w2->hp - 190.0f) < 0.5f) &&
+                   w1->selected && w2->selected;
+    allOk = allOk && sw113Ok;
+    log += sw113Ok ? "[PASS] Chronosphere 3x3 Mass-Teleport (Preserves HP & Selection)\n"
+                   : "[FAIL] Chronosphere 3x3 Mass-Teleport\n";
+
+    // 114. Test Iron Curtain 15s 100% Invulnerability Blocks Lethal Damage!
+    uint32_t icApoc = SpawnEntity("sov_apocalypse", Faction::Soviet, {22.0f, 0.0f}, -kPi * 0.5f);
+    float icHpBefore = FindEntity(icApoc)->hp;
+    TriggerSuperweapon(SuperweaponKind::IronCurtain, {22.0f, 0.0f});
+    if (Entity* a = FindEntity(icApoc)) ApplyDamage(*a, 1500.0f, a->pos);
+    Entity* aPost = FindEntity(icApoc);
+    bool sw114Ok = aPost && (aPost->ironCurtainTimer >= 14.5f) && (std::fabs(aPost->hp - icHpBefore) < 0.01f);
+    allOk = allOk && sw114Ok;
+    log += sw114Ok ? "[PASS] Iron Curtain 15s 100% Invulnerability Shield Blocks Lethal Damage\n"
+                   : "[FAIL] Iron Curtain 15s Invulnerability\n";
+
+    // 115. Test Nuclear Missile ICBM Descent -> Blast Splash Damage & Scorch Crater!
+    uint32_t nukeVictim = SpawnEntity("all_refinery", Faction::Allies, {-26.0f, 12.0f}, 0.0f);
+    float nvHp0 = FindEntity(nukeVictim)->hp;
+    TriggerSuperweapon(SuperweaponKind::Nuke, {-26.0f, 12.0f});
+    for (int step = 0; step < 50; ++step) Tick(0.05f);
+    Entity* nvPost = FindEntity(nukeVictim);
+    bool sw115Ok = !nvPost || nvPost->isHulk || (nvPost->hp < nvHp0 - 350.0f);
+    allOk = allOk && sw115Ok;
+    log += sw115Ok ? "[PASS] Nuclear Missile ICBM Descent -> Massive Blast Splash Damage\n"
+                   : "[FAIL] Nuclear Missile ICBM Blast\n";
+
+    // 116. Test Lightning Storm Multi-Bolt Strike + Dual Sidebar Superweapon Ready States!
+    InitSuperweaponClashProofShowcase();
+    const auto& swEcon = Economy(Faction::Allies);
+    bool sw116Ok = swEcon.hasSuperweapon && (swEcon.superweaponCharge >= 0.99f) &&
+                   swEcon.hasSecondarySuperweapon && (swEcon.secondarySuperweaponCharge >= 0.99f) &&
+                   (stormWeatherTimer_ > 5.0f) && (beams_.size() >= 8);
+    allOk = allOk && sw116Ok;
+    log += sw116Ok ? "[PASS] Lightning Storm Multi-Bolt Strike + Dual Sidebar Superweapon Ready States\n"
+                   : "[FAIL] Lightning Storm / Dual Sidebar Superweapons\n";
 
     outReport = log;
     return allOk;
