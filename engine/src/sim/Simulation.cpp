@@ -2476,8 +2476,22 @@ void Simulation::UpdateEntities(float dt) {
         }
 
         // Low power shuts down ALL powered base defenses (Prism/Tesla/Patriot/Flak/Gap) & Air Command HQ Radar!
-        e.lowPower = (econ.lowPower && ((def->powerDelta < 0 && def->category == UnitCategory::Defense) ||
-                                        e.defId == "all_air_command"));
+        // Iconic RA2 Exception: a friendly Soviet Tesla Trooper within 7.5m SUPERCHARGES a Tesla Coil, keeping it ONLINE & boosted (+35% range/dmg)!
+        e.supercharged = false;
+        Entity* trooperCharger = nullptr;
+        if (e.defId == "sov_tesla_coil" && e.buildProgress >= 0.99f) {
+            for (auto* ally : active) {
+                if (!ally || ally->isHulk || ally->faction != e.faction || ally->defId != "sov_tesla_trooper") continue;
+                if (glm::length(glm::vec2(ally->pos.x - e.pos.x, ally->pos.z - e.pos.z)) <= 7.5f) {
+                    e.supercharged = true;
+                    trooperCharger = ally;
+                    break;
+                }
+            }
+        }
+        e.lowPower = (econ.lowPower && !e.supercharged &&
+                      ((def->powerDelta < 0 && def->category == UnitCategory::Defense) ||
+                       e.defId == "all_air_command"));
 
         // Decay recoil, weapon glow, cloak shimmer, Iron Curtain shield & Nuke Silo launch timer; spin aircraft rotors/radars/chronosphere
         e.recoilOffset      = std::max(0.0f, e.recoilOffset - dt * 2.4f);
@@ -2835,7 +2849,7 @@ void Simulation::UpdateEntities(float dt) {
         if (!showcaseMode_ && IsHeavyCrusher(e.defId)) {
             for (auto* o : active) {
                 if (!o || o->isHulk || o->faction == e.faction || o->category != UnitCategory::Infantry) continue;
-                if (o->deployed) continue; // Classic RA2: Deployed G.I. sandbag bunker cannot be crushed!
+                if (o->deployed || o->defId == "sov_tesla_trooper") continue; // Classic RA2: Deployed G.I. & Heavy Faraday Tesla Trooper are strictly CRUSH-IMMUNE!
                 if (glm::length(glm::vec2(e.pos.x - o->pos.x, e.pos.z - o->pos.z)) < 2.2f) {
                     glm::vec3 crushPos = o->pos + glm::vec3(0.0f, 0.4f, 0.0f);
                     ApplyDamage(*o, o->maxHp * 10.0f, crushPos, e.id);
@@ -3009,10 +3023,12 @@ void Simulation::UpdateEntities(float dt) {
         Entity* tgt = (e.targetEntityId != 0) ? FindEntity(e.targetEntityId) : nullptr;
         if (tgt && tgt->faction == e.faction) tgt = nullptr;
 
-        // Soviet Tesla Coil Overcharge Check (nearby Tesla Tank / Tesla Reactor boosts range +20%, damage +40%!)
-        bool teslaOvercharged = false;
-        Entity* overchargeSource = nullptr;
-        if (e.defId == "sov_tesla_coil" && !e.lowPower) {
+        // Soviet Tesla Coil Overcharge / Trooper Supercharge Check
+        // - Adjacent Tesla Trooper (<= 7.5m): +35% range & +35% damage + overrides Low Power!
+        // - Nearby Tesla Tank / Tesla Reactor (< 20m): +20% range & +40% damage
+        bool teslaOvercharged = e.supercharged;
+        Entity* overchargeSource = trooperCharger;
+        if (e.defId == "sov_tesla_coil" && !e.lowPower && !teslaOvercharged) {
             for (auto* ally : active) {
                 if (ally->id != e.id && ally->faction == e.faction &&
                     (ally->defId == "sov_tesla_tank" || ally->defId == "sov_tesla_reactor")) {
@@ -3025,7 +3041,8 @@ void Simulation::UpdateEntities(float dt) {
             }
         }
 
-        float effRange = def->range * (e.deployed ? 1.35f : 1.0f) * (teslaOvercharged ? 1.20f : 1.0f)
+        float effRange = def->range * (e.deployed ? 1.35f : 1.0f)
+                       * (e.supercharged ? 1.35f : (teslaOvercharged ? 1.20f : 1.0f))
                        * ((e.isGarrisonBunker && !e.garrisonOccupants.empty()) ? 1.35f : 1.0f);
         if (!tgt && e.stance != UnitStance::HoldFire) {
             float searchMult = (e.stance == UnitStance::Aggressive) ? 1.45f : 1.10f;
@@ -3166,13 +3183,14 @@ void Simulation::UpdateEntities(float dt) {
                     if (audio_) audio_->PlaySfx(SfxType::Explosion, hitPos, 0.48f);
                 }
             } else if (def->weapon == WeaponKind::TeslaArc) {
-                float ovMult = teslaOvercharged ? 1.40f : 1.0f;
-                if (teslaOvercharged && overchargeSource) {
-                    glm::vec3 srcP = overchargeSource->pos + glm::vec3(0.0f, 3.6f, 0.0f);
-                    beams_.push_back({srcP, muzzle, {0.38f, 0.88f, 1.0f}, 0.14f, 7.5f, 0.0f, 0.45f, true});
+                float ovMult = e.supercharged ? 1.35f : (teslaOvercharged ? 1.40f : 1.0f);
+                if ((e.supercharged || teslaOvercharged) && overchargeSource) {
+                    float srcY = (overchargeSource->defId == "sov_tesla_trooper") ? 1.45f : 3.6f;
+                    glm::vec3 srcP = overchargeSource->pos + glm::vec3(0.0f, srcY, 0.0f);
+                    beams_.push_back({srcP, muzzle, {0.38f, 0.88f, 1.0f}, 0.14f, 8.2f, 0.0f, 0.48f, true});
                 }
-                beams_.push_back({muzzle, hitPos, {0.22f, 0.78f, 1.0f}, teslaOvercharged ? 0.34f : 0.28f,
-                                  teslaOvercharged ? 11.2f : 8.8f, 0.0f, 0.48f, true});
+                beams_.push_back({muzzle, hitPos, {0.22f, 0.78f, 1.0f}, (e.supercharged || teslaOvercharged) ? 0.34f : 0.24f,
+                                  (e.supercharged || teslaOvercharged) ? 11.5f : 8.8f, 0.0f, 0.48f, true});
                 ApplyDamage(*tgt, def->damage * ovMult * vetDmgMult, hitPos, e.id);
                 if (audio_) audio_->PlaySfx(SfxType::TeslaArc, muzzle, 0.60f);
                 LogEvent("tesla_arc", muzzle, (e.defId == "sov_tesla_coil") ? 1.25f : 1.0f);
@@ -4807,6 +4825,52 @@ Simulation::BattleReelV3ShotState Simulation::EvalBattleReelV3Shot(float tFrac) 
         s.camDist = glm::mix(52.0f, 44.0f, u); s.camPitch = 31.0f; s.camYaw = glm::mix(-10.0f, 12.0f, u);
     }
     return s;
+}
+
+void Simulation::InitTeslaTrooperProofShowcase() {
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO: Gold Stamp #43 Soviet Tesla Trooper Squad (sov_tesla_trooper v1.3b, 9.03/10!)
+    //    Standing beside the Soviet forward Tesla Coil at (16.0, -8.8), SUPERCHARGING it with crackling blue arcs!
+    uint32_t ttHero = SpawnEntity("sov_tesla_trooper", Faction::Soviet, {12.5f, -6.5f}, -kPi * 0.5f);
+    uint32_t ttWing = SpawnEntity("sov_tesla_trooper", Faction::Soviet, {13.8f, -10.8f}, -kPi * 0.65f);
+    uint32_t ttLead = SpawnEntity("sov_tesla_trooper", Faction::Soviet, {10.5f, -2.5f}, -kPi * 0.5f);
+    if (Entity* h = FindEntity(ttHero)) { h->selected = true; h->veterancy = 1; h->kills = 3; }
+    if (Entity* w = FindEntity(ttWing)) { w->selected = true; }
+    if (Entity* l = FindEntity(ttLead)) { l->selected = true; }
+
+    // 2. Incoming Allied Grizzly Tanks crossing the bridge -> blasted by BOTH the Supercharged Tesla Coil AND foreground Tesla Trooper ARC_0!
+    uint32_t gTgt1 = SpawnEntity("all_grizzly", Faction::Allies, {-2.5f, -3.0f}, kPi * 0.5f);
+    uint32_t gTgt2 = SpawnEntity("all_grizzly", Faction::Allies, { 1.5f,  2.2f}, kPi * 0.5f);
+    if (Entity* g1 = FindEntity(gTgt1)) g1->hp = g1->maxHp * 0.45f;
+    if (Entity* g2 = FindEntity(gTgt2)) g2->hp = g2->maxHp * 0.62f;
+
+    glm::vec3 coilTop(16.0f, BattlefieldMap::HeightAt(16.0f, -8.8f) + 7.4f, -8.8f);
+    glm::vec3 tt1Muz(12.5f, BattlefieldMap::HeightAt(12.5f, -6.5f) + 1.45f, -6.5f);
+    glm::vec3 tt2Muz(13.8f, BattlefieldMap::HeightAt(13.8f, -10.8f) + 1.45f, -10.8f);
+    glm::vec3 tt3Muz(10.5f, BattlefieldMap::HeightAt(10.5f, -2.5f) + 1.45f, -2.5f);
+    glm::vec3 g1Pos(-2.5f, BattlefieldMap::HeightAt(-2.5f, -3.0f) + 1.4f, -3.0f);
+    glm::vec3 g2Pos( 1.5f, BattlefieldMap::HeightAt( 1.5f,  2.2f) + 1.4f,  2.2f);
+
+    // Blue supercharge arcs channeling from Tesla Troopers into the Soviet Tesla Coil + massive supercharged bolt onto Allied tank!
+    beams_.push_back({tt1Muz, coilTop, {0.35f, 0.88f, 1.0f}, 0.14f, 8.8f, 0.0f, 4.0f, true});
+    beams_.push_back({tt2Muz, coilTop, {0.35f, 0.88f, 1.0f}, 0.14f, 8.8f, 0.0f, 4.0f, true});
+    beams_.push_back({coilTop, g1Pos,  {0.24f, 0.80f, 1.0f}, 0.34f, 12.5f, 0.0f, 4.0f, true});
+    // Direct gauntlet ARC_0 lightning bolt from foreground Tesla Trooper onto incoming Allied Grizzly!
+    beams_.push_back({tt3Muz, g2Pos,   {0.28f, 0.84f, 1.0f}, 0.22f, 9.6f, 0.0f, 4.0f, true});
+    explosions_.push_back({g1Pos, {0.28f, 0.82f, 1.0f}, 3.2f, 0.0f, 3.5f, false});
+    popups_.push_back({coilTop + glm::vec3(0.0f, 1.2f, 0.0f), "SUPERCHARGED! (+35%)", {0.34f, 0.90f, 1.0f}, 0.0f, 4.0f});
+    PushAlert("TESLA COIL SUPERCHARGED BY TESLA TROOPERS!", {0.34f, 0.90f, 1.0f}, SfxType::TeslaArc, false, {16.0f, -8.8f});
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #43 Soviet Tesla Trooper + Tesla Coil Supercharge Proof Showcase initialized");
 }
 
 void Simulation::InitSuperweaponClashProofShowcase() {
@@ -7735,6 +7799,60 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && final120Ok;
     log += final120Ok ? "[PASS] 120/120 End-to-End 4-Map + All-4-Superweapon + 40/40 Audio Suite Integrity\n"
                       : "[FAIL] 120/120 End-to-End Integrity\n";
+
+    // 121. Test Gold #43 Soviet Tesla Trooper (SHK, $500, 130 HP) Registered in Soviet INF Sidebar & Trainable!
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    const UnitDef* ttDef = rules_.Find("sov_tesla_trooper");
+    bool ttQueued = StartBuild(Faction::Soviet, "sov_tesla_trooper", 1);
+    bool tt121Ok = ttDef && (ttDef->ra2Id == "SHK") && (ttDef->category == UnitCategory::Infantry) &&
+                   (ttDef->cost == 500) && ttQueued;
+    allOk = allOk && tt121Ok;
+    log += tt121Ok ? "[PASS] Gold #43 Soviet Tesla Trooper (SHK, $500) Soviet INF Sidebar & Train Parity\n"
+                   : "[FAIL] Soviet Tesla Trooper INF Sidebar / Train\n";
+
+    // 122. Test Tesla Trooper Un-Crushable Heavy Faraday Armor (Enemy Heavy Tank Cannot Crush)!
+    entities_.clear();
+    uint32_t ttUncrush = SpawnEntity("sov_tesla_trooper", Faction::Soviet, {0.0f, 0.0f}, 0.0f);
+    uint32_t grCrusher = SpawnEntity("all_grizzly",       Faction::Allies, {0.4f, 0.0f}, 0.0f);
+    SetStance({ttUncrush, grCrusher}, UnitStance::HoldFire);
+    float ttHp0 = FindEntity(ttUncrush)->hp;
+    for (int step = 0; step < 6; ++step) Tick(0.05f);
+    Entity* ttAfterCrush = FindEntity(ttUncrush);
+    bool tt122Ok = ttAfterCrush && !ttAfterCrush->isHulk && (std::fabs(ttAfterCrush->hp - ttHp0) < 0.5f);
+    allOk = allOk && tt122Ok;
+    log += tt122Ok ? "[PASS] Soviet Tesla Trooper Un-Crushable Heavy Faraday Suit Resists Tank Crush\n"
+                   : "[FAIL] Tesla Trooper Un-Crushable Suit\n";
+
+    // 123. Test Tesla Trooper Electric Arc Combat (ARC_0 Lightning Bolt Damages Enemy Tank)!
+    entities_.clear();
+    uint32_t ttFighter = SpawnEntity("sov_tesla_trooper", Faction::Soviet, { 8.0f, 0.0f}, -kPi * 0.5f);
+    uint32_t grTarget  = SpawnEntity("all_grizzly",       Faction::Allies, {-2.0f, 0.0f},  kPi * 0.5f);
+    SetStance({grTarget}, UnitStance::HoldFire);
+    float grHp0 = FindEntity(grTarget)->hp;
+    for (int step = 0; step < 30; ++step) Tick(0.05f);
+    Entity* grAfter = FindEntity(grTarget);
+    bool tt123Ok = grAfter && (grAfter->hp < grHp0 - 30.0f);
+    allOk = allOk && tt123Ok;
+    log += tt123Ok ? "[PASS] Soviet Tesla Trooper ARC_0 Electric Arc Combat Damages Enemy Armor\n"
+                   : "[FAIL] Tesla Trooper Electric Arc Combat\n";
+
+    // 124. Test Tesla Coil Supercharge: Powers Coil Through Low Power & Boosts Range/Damage (+35%)!
+    entities_.clear();
+    // Spawn Soviet Tesla Coil with NO power plants -> Soviet Low Power active!
+    uint32_t lpCoil    = SpawnEntity("sov_tesla_coil",    Faction::Soviet, {16.0f, 0.0f}, kPi);
+    uint32_t ttCharger = SpawnEntity("sov_tesla_trooper", Faction::Soviet, {13.0f, 0.0f}, kPi);
+    // Enemy tank at 34m (beyond base 28m coil range, inside 37.8m +35% supercharged range!)
+    uint32_t farGrizz  = SpawnEntity("all_grizzly",       Faction::Allies, {-18.0f, 0.0f}, 0.0f);
+    SetStance({ttCharger, farGrizz}, UnitStance::HoldFire); // keep trooper parked beside coil charging it!
+    float fgHp0 = FindEntity(farGrizz)->hp;
+    for (int step = 0; step < 50; ++step) Tick(0.05f);
+    Entity* coilPost = FindEntity(lpCoil);
+    Entity* fgPost   = FindEntity(farGrizz);
+    bool tt124Ok = players_[1].lowPower && coilPost && coilPost->supercharged && !coilPost->lowPower &&
+                   (!fgPost || fgPost->isHulk || (fgPost->hp < fgHp0 - 140.0f));
+    allOk = allOk && tt124Ok;
+    log += tt124Ok ? "[PASS] Tesla Trooper Supercharges Tesla Coil Through Low Power (+35% Range & Damage)\n"
+                   : "[FAIL] Tesla Coil Low-Power Supercharge\n";
 
     outReport = log;
     return allOk;

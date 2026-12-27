@@ -95,6 +95,8 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
          100, 1.6f, 125.0f, 5.0f, 0.75f, 1.9f, 0, WeaponKind::Bullet, 15.0f, 15.0f, 0.50f, false, true, false, false, false, false, 0.0f, "sov_barracks"},
         {"sov_engineer", "ENGINEER", "Engineer", Faction::Soviet, UnitCategory::Infantry,
          500, 2.5f, 100.0f, 4.2f, 0.75f, 1.9f, 0, WeaponKind::None, 0.0f, 0.0f, 1.0f, false, false, false, false, false, false, 0.0f, "sov_barracks"},
+        {"sov_tesla_trooper", "SHK", "Tesla Trooper", Faction::Soviet, UnitCategory::Infantry,
+         500, 3.2f, 130.0f, 3.6f, 0.85f, 2.0f, 0, WeaponKind::TeslaArc, 42.0f, 16.0f, 1.35f, false, true, false, false, false, false, 0.0f, "sov_barracks"},
 
         // ---- SOVIET VEHICLES & AIR ----
         {"sov_mcv", "SMCV", "Soviet MCV", Faction::Soviet, UnitCategory::Vehicle,

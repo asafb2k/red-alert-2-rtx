@@ -211,6 +211,7 @@ struct AppConfig {
     bool superweaponClashProof = false; // --superweapon-clash-proof: 116/116 4K proof (All 4 Superweapons + Procedural Cameos)!
     bool desertTurquoiseProof = false; // --desert-turquoise-proof: 120/120 4K proof (Turquoise Desert Oasis + Procedural Engineer Cameo)!
     bool battleReelV3 = false;         // --battle-reel-v3: Native 4K60 5-Shot Multi-Map Live Hardware-RT Trailer Choreography!
+    bool teslaTrooperProof = false;    // --tesla-trooper-proof: 124/124 4K proof (Gold #43 sov_tesla_trooper + Tesla Coil Supercharge)!
 };
 
 struct PassTimingsMs {

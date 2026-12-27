@@ -100,6 +100,7 @@ struct Entity {
     uint32_t targetEntityId = 0;
     float fireTimer = 0.0f;
     float rutTimer = 0.0f;
+    bool  supercharged = false; // true = sov_tesla_coil supercharged by adjacent sov_tesla_trooper (overrides Low Power!)
     bool  guardMode = false;
     glm::vec2 guardAnchor = glm::vec2(0.0f);
     bool  attackMove = false;
@@ -374,6 +375,7 @@ public:
     void TriggerDemoSuperweapon(Faction faction, glm::vec2 targetXZ);
     void TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ);
     void InitSuperweaponClashProofShowcase();
+    void InitTeslaTrooperProofShowcase();
     struct BattleReelV3ShotState {
         int shotIndex = 0;
         MapId mapId = MapId::RiverCrossing;
