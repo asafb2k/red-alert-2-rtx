@@ -1404,11 +1404,29 @@ void Simulation::UpdateEntities(float dt) {
         e.lowPower = (econ.lowPower && ((def->powerDelta < -50 && def->category == UnitCategory::Defense) ||
                                         e.defId == "all_air_command"));
 
-        // Decay recoil, weapon glow, Iron Curtain shield & Nuke Silo launch timer; spin aircraft rotors/radars/chronosphere
-        e.recoilOffset     = std::max(0.0f, e.recoilOffset - dt * 2.4f);
-        e.weaponGlow       = std::max(0.0f, e.weaponGlow - dt * 1.8f);
-        e.ironCurtainTimer = std::max(0.0f, e.ironCurtainTimer - dt);
-        e.siloLaunchTimer  = std::max(0.0f, e.siloLaunchTimer - dt);
+        // Decay recoil, weapon glow, cloak shimmer, Iron Curtain shield & Nuke Silo launch timer; spin aircraft rotors/radars/chronosphere
+        e.recoilOffset      = std::max(0.0f, e.recoilOffset - dt * 2.4f);
+        e.weaponGlow        = std::max(0.0f, e.weaponGlow - dt * 1.8f);
+        e.cloakShimmerTimer = std::max(0.0f, e.cloakShimmerTimer - dt);
+        e.ironCurtainTimer  = std::max(0.0f, e.ironCurtainTimer - dt);
+        e.siloLaunchTimer   = std::max(0.0f, e.siloLaunchTimer - dt);
+
+        // Authentic RA2 Mirage Tank Stationary Pine-Tree Optical Disguise (>= 1.5s idle)!
+        if (e.defId == "all_mirage") {
+            if (e.path.empty() && e.weaponGlow < 0.15f) {
+                e.idleTimer += dt;
+                if (e.idleTimer >= 1.5f && !e.disguised) {
+                    e.disguised = true;
+                    e.cloakShimmerTimer = 0.65f;
+                }
+            } else {
+                if (e.disguised) {
+                    e.disguised = false;
+                    e.cloakShimmerTimer = 0.70f;
+                }
+                e.idleTimer = 0.0f;
+            }
+        }
         if (def->category == UnitCategory::Aircraft ||
             (!e.lowPower && (e.defId == "all_weather_control" || e.defId == "all_chronosphere" ||
                              e.defId == "sov_iron_curtain" || e.defId == "all_conyard" ||
@@ -1565,11 +1583,28 @@ void Simulation::UpdateEntities(float dt) {
         Entity* tgt = (e.targetEntityId != 0) ? FindEntity(e.targetEntityId) : nullptr;
         if (tgt && tgt->faction == e.faction) tgt = nullptr;
 
-        float effRange = def->range * (e.deployed ? 1.35f : 1.0f);
+        // Soviet Tesla Coil Overcharge Check (nearby Tesla Tank / Tesla Reactor boosts range +20%, damage +40%!)
+        bool teslaOvercharged = false;
+        Entity* overchargeSource = nullptr;
+        if (e.defId == "sov_tesla_coil" && !e.lowPower) {
+            for (auto* ally : active) {
+                if (ally->id != e.id && ally->faction == e.faction &&
+                    (ally->defId == "sov_tesla_tank" || ally->defId == "sov_tesla_reactor")) {
+                    if (glm::length(ally->pos - e.pos) < 20.0f) {
+                        teslaOvercharged = true;
+                        overchargeSource = ally;
+                        break;
+                    }
+                }
+            }
+        }
+
+        float effRange = def->range * (e.deployed ? 1.35f : 1.0f) * (teslaOvercharged ? 1.20f : 1.0f);
         if (!tgt) {
             float bestD = effRange * 1.25f;
             for (auto* cand : active) {
                 if (cand->faction == e.faction) continue;
+                if (cand->disguised) continue; // Disguised Mirage Tank is invisible to enemy auto-target!
                 const UnitDef* cd = rules_.Find(cand->defId);
                 bool candAir = cd && cd->flyAltitude > 0.5f;
                 if (candAir && !def->antiAir) continue;
@@ -1624,7 +1659,20 @@ void Simulation::UpdateEntities(float dt) {
             }
             glm::vec3 hitPos = tgt->pos + glm::vec3(0.0f, 1.4f, 0.0f);
 
-            if (def->weapon == WeaponKind::Parasite) {
+            if (e.defId == "all_mirage") {
+                // Mirage Tank Ambush Reveal: breaks pine-tree disguise with blue-gold shimmer + blazing thermal beam!
+                if (e.disguised) {
+                    e.disguised = false;
+                    e.cloakShimmerTimer = 0.85f;
+                    popups_.push_back({e.pos + glm::vec3(0.0f, 3.2f, 0.0f), "MIRAGE AMBUSH!", {0.38f, 0.88f, 1.0f}, 0.0f, 1.8f});
+                }
+                e.idleTimer = 0.0f;
+                beams_.push_back({muzzle, hitPos, {1.0f, 0.62f, 0.16f}, 0.18f, 9.5f, 0.0f, 0.36f, false});
+                explosions_.push_back({hitPos, {1.0f, 0.52f, 0.14f}, 2.2f, 0.0f, 0.60f, false});
+                ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
+                if (audio_) audio_->PlaySfx(SfxType::PrismBeam, muzzle, 0.60f);
+                LogEvent("prism_beam", muzzle, 1.15f);
+            } else if (def->weapon == WeaponKind::Parasite) {
                 // Authentic RA2 Soviet Terror Drone Leap/Burrow-Parasite & Anti-Infantry Melee!
                 beams_.push_back({muzzle, hitPos, {1.0f, 0.18f, 0.14f}, 0.10f, 7.5f, 0.0f, 0.24f, true});
                 if (tgt->category == UnitCategory::Vehicle && !tgt->infectedByDrone && tgt->ironCurtainTimer <= 0.0f) {
@@ -1646,29 +1694,56 @@ void Simulation::UpdateEntities(float dt) {
                     if (audio_) audio_->PlaySfx(SfxType::Explosion, hitPos, 0.48f);
                 }
             } else if (def->weapon == WeaponKind::TeslaArc) {
-                beams_.push_back({muzzle, hitPos, {0.22f, 0.78f, 1.0f}, 0.28f, 8.8f, 0.0f, 0.48f, true});
-                ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
+                float ovMult = teslaOvercharged ? 1.40f : 1.0f;
+                if (teslaOvercharged && overchargeSource) {
+                    glm::vec3 srcP = overchargeSource->pos + glm::vec3(0.0f, 3.6f, 0.0f);
+                    beams_.push_back({srcP, muzzle, {0.38f, 0.88f, 1.0f}, 0.14f, 7.5f, 0.0f, 0.45f, true});
+                }
+                beams_.push_back({muzzle, hitPos, {0.22f, 0.78f, 1.0f}, teslaOvercharged ? 0.34f : 0.28f,
+                                  teslaOvercharged ? 11.2f : 8.8f, 0.0f, 0.48f, true});
+                ApplyDamage(*tgt, def->damage * ovMult * vetDmgMult, hitPos, e.id);
                 if (audio_) audio_->PlaySfx(SfxType::TeslaArc, muzzle, 0.60f);
                 LogEvent("tesla_arc", muzzle, (e.defId == "sov_tesla_coil") ? 1.25f : 1.0f);
             } else if (def->weapon == WeaponKind::PrismBeam) {
-                // Prism Tower chaining boost from nearby friendly Prism Towers!
+                // Authentic RA2 Prism Tower Beam Chaining (+50% dmg per supporting tower, up to 4 towers!)
                 float chainMult = 1.0f;
+                int chainCount = 0;
                 if (e.defId == "all_prism_tower") {
                     for (auto* ally : active) {
+                        if (chainCount >= 4) break;
                         if (ally->id != e.id && ally->faction == e.faction && ally->defId == "all_prism_tower" && !ally->lowPower) {
                             float ad = glm::length(ally->pos - e.pos);
-                            if (ad < 22.0f) {
+                            if (ad < 24.0f) {
                                 beams_.push_back({ally->pos + glm::vec3(0, 7.8f, 0), muzzle,
-                                                  {0.95f, 0.92f, 0.55f}, 0.16f, 6.2f, 0.0f, 0.42f, false});
-                                chainMult += 0.45f;
+                                                  {1.0f, 0.94f, 0.62f}, 0.16f, 7.2f, 0.0f, 0.48f, false});
+                                ally->weaponGlow = 1.0f;
+                                chainMult += 0.50f;
+                                chainCount++;
                             }
                         }
                     }
                 }
-                beams_.push_back({muzzle, hitPos, {1.0f, 0.90f, 0.48f}, 0.24f, 8.2f, 0.0f, 0.45f, false});
+                float mainW = 0.22f + 0.05f * float(chainCount);
+                float mainI = 8.2f + 1.8f * float(chainCount);
+                beams_.push_back({muzzle, hitPos, {1.0f, 0.90f, 0.48f}, mainW, mainI, 0.0f, 0.48f, false});
                 ApplyDamage(*tgt, def->damage * chainMult * vetDmgMult, hitPos, e.id);
+
+                // Authentic RA2 Prism Tank Refracted Split Beams (up to 3 secondary lasers from impact point!)
+                if (e.defId == "all_prism_tank") {
+                    int splits = 0;
+                    for (auto* sec : active) {
+                        if (splits >= 3) break;
+                        if (sec->id == tgt->id || sec->faction == e.faction || sec->isHulk) continue;
+                        if (glm::length(sec->pos - tgt->pos) < 11.5f) {
+                            glm::vec3 secHit = sec->pos + glm::vec3(0.0f, 1.3f, 0.0f);
+                            beams_.push_back({hitPos, secHit, {1.0f, 0.94f, 0.60f}, 0.11f, 6.8f, 0.0f, 0.40f, false});
+                            ApplyDamage(*sec, def->damage * 0.45f * vetDmgMult, secHit, e.id);
+                            splits++;
+                        }
+                    }
+                }
                 if (audio_) audio_->PlaySfx(SfxType::PrismBeam, muzzle, 0.55f);
-                LogEvent("prism_beam", muzzle, chainMult > 1.05f ? 1.3f : 1.0f);
+                LogEvent("prism_beam", muzzle, chainMult > 1.05f ? 1.35f : 1.0f);
             } else if (def->weapon == WeaponKind::Bullet || def->weapon == WeaponKind::FlakAA) {
                 glm::vec3 col = (def->weapon == WeaponKind::FlakAA) ? glm::vec3(1.0f, 0.65f, 0.25f) : glm::vec3(1.0f, 0.85f, 0.45f);
                 beams_.push_back({muzzle, hitPos, col, 0.08f, 4.5f, 0.0f, 0.14f, false});
@@ -2050,6 +2125,53 @@ void Simulation::InitProofDemoShowcase() {
     map_.PaintScorchCrater(3.0f, -2.2f, 3.0f, 0.90f);
     map_.PaintScorchCrater(2.0f,  2.2f, 3.0f, 0.88f);
     RA2R_INFO("Simulation: Proof-Demo Showcase initialized (3-state _D/_HULK + G.I./MCV Deploy + 4/4 Superweapons)");
+}
+
+void Simulation::InitSignatureMechanicsShowcase() {
+    InitSkirmish(Faction::Allies);
+    showcaseMode_ = true;
+
+    // 1. 3-Tower Allied Prism Tower Chaining Array feeding the lead Prism Tower (+extra Power Plant for GREEN power!)
+    SpawnEntity("all_power_plant", Faction::Allies, {-55.5f, -5.0f}, 0.0f);
+    SpawnEntity("all_prism_tower", Faction::Allies, {-23.0f, -15.0f}, 0.0f);
+    glm::vec3 ptLead(-16.0f, BattlefieldMap::HeightAt(-16.0f, -8.8f) + 7.1f, -8.8f);
+    glm::vec3 ptSup1(-16.0f, BattlefieldMap::HeightAt(-16.0f,  8.8f) + 7.1f,  8.8f);
+    glm::vec3 ptSup2(-23.0f, BattlefieldMap::HeightAt(-23.0f, -15.0f) + 7.1f, -15.0f);
+    glm::vec3 rhinoHit(7.5f, 2.2f, -1.8f);
+    SpawnEntity("sov_rhino", Faction::Soviet, {7.5f, -1.8f}, -kPi * 0.5f);
+    beams_.push_back({ptSup1, ptLead, {1.0f, 0.95f, 0.65f}, 0.14f, 8.5f, 0.0f, 3.0f, false});
+    beams_.push_back({ptSup2, ptLead, {1.0f, 0.95f, 0.65f}, 0.14f, 8.5f, 0.0f, 3.0f, false});
+    beams_.push_back({ptLead, rhinoHit, {1.0f, 0.90f, 0.48f}, 0.28f, 12.5f, 0.0f, 3.0f, false});
+
+    // 2. Allied Prism Tank Refracted Split Beams (Primary + 3 Secondary Lasers!)
+    SpawnEntity("all_prism_tank", Faction::Allies, {-11.0f, 2.2f}, kPi * 0.5f);
+    SpawnEntity("sov_apocalypse", Faction::Soviet, { 3.5f, 2.2f}, -kPi * 0.5f);
+    SpawnEntity("sov_terror_drone", Faction::Soviet, { 8.0f, 4.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_conscript", Faction::Soviet, { 6.5f, 6.2f}, -kPi * 0.5f);
+    glm::vec3 pTankMuz(-9.2f, 3.3f, 2.2f);
+    glm::vec3 pMainHit(3.5f, 2.4f, 2.2f);
+    beams_.push_back({pTankMuz, pMainHit, {1.0f, 0.90f, 0.50f}, 0.18f, 9.5f, 0.0f, 3.0f, false});
+    beams_.push_back({pMainHit, {8.0f, 1.8f, 4.5f}, {1.0f, 0.95f, 0.62f}, 0.11f, 7.2f, 0.0f, 3.0f, false});
+    beams_.push_back({pMainHit, {6.5f, 1.8f, 6.2f}, {1.0f, 0.95f, 0.62f}, 0.11f, 7.2f, 0.0f, 3.0f, false});
+    beams_.push_back({pMainHit, rhinoHit,           {1.0f, 0.95f, 0.62f}, 0.11f, 7.2f, 0.0f, 3.0f, false});
+
+    // 3. Allied Mirage Tank Pair: One Disguised as a Real Gold Pine Tree + One Ambush-Revealing in Blue-Gold Shimmer!
+    uint32_t mCloaked = SpawnEntity("all_mirage", Faction::Allies, {-12.5f, -11.5f}, kPi * 0.45f);
+    if (Entity* e = FindEntity(mCloaked)) { e->disguised = true; e->idleTimer = 3.0f; e->selected = true; }
+    uint32_t mAmbush  = SpawnEntity("all_mirage", Faction::Allies, {-9.5f, -6.5f}, kPi * 0.35f);
+    if (Entity* e = FindEntity(mAmbush))  { e->cloakShimmerTimer = 1.6f; e->selected = true; e->kills = 3; e->veterancy = 2; }
+    beams_.push_back({{-8.0f, 2.5f, -6.0f}, rhinoHit, {1.0f, 0.60f, 0.15f}, 0.16f, 10.5f, 0.0f, 3.0f, false});
+    popups_.push_back({{-9.5f, 5.2f, -6.5f}, "MIRAGE AMBUSH!", {0.38f, 0.92f, 1.0f}, 0.0f, 3.5f});
+
+    // 4. Overcharged Soviet Tesla Coil fed by nearby Tesla Tank!
+    SpawnEntity("sov_tesla_tank", Faction::Soviet, {19.5f, -4.5f}, -kPi * 0.5f);
+    glm::vec3 tcLead(16.0f, BattlefieldMap::HeightAt(16.0f, -8.8f) + 8.5f, -8.8f);
+    beams_.push_back({{19.5f, 3.5f, -4.5f}, tcLead, {0.38f, 0.90f, 1.0f}, 0.14f, 8.5f, 0.0f, 3.0f, true});
+    beams_.push_back({tcLead, {-3.5f, 2.2f, -2.0f}, {0.22f, 0.80f, 1.0f}, 0.24f, 11.5f, 0.0f, 3.0f, true});
+
+    for (auto& e : entities_) e.fireTimer = 10.0f; // hold crystal-clear signature beam composition!
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Signature Mechanics Showcase initialized (Prism Chaining + Split Beams + Mirage Tree Ambush + Tesla Overcharge)");
 }
 
 bool Simulation::RunGameplaySelfTest(std::string& outReport) {
@@ -2444,6 +2566,88 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && paraOk;
     log += paraOk ? "[PASS] Terror Drone Vehicle-Parasite (Burrow -> Internal DoT -> _HULK -> Burst Out)\n"
                   : "[FAIL] Terror Drone Vehicle-Parasite\n";
+
+    // 23. Test Authentic RA2 Prism Tower Beam Chaining (+50% per supporting tower, up to 4 towers)!
+    InitSkirmish(Faction::Allies);
+    SpawnEntity("all_power_plant", Faction::Allies, {-55.5f, -5.0f}, 0.0f); // keep GREEN power for 3 extra Prism Towers!
+    uint32_t ptLeadId = SpawnEntity("all_prism_tower", Faction::Allies, {-22.0f, -48.0f}, 0.0f);
+    SpawnEntity("all_prism_tower", Faction::Allies, {-28.0f, -44.0f}, 0.0f);
+    SpawnEntity("all_prism_tower", Faction::Allies, {-28.0f, -52.0f}, 0.0f);
+    uint32_t ptTarget = SpawnEntity("sov_apocalypse", Faction::Soviet, {-6.0f, -48.0f}, kPi);
+    if (Entity* t = FindEntity(ptTarget)) t->fireTimer = 10.0f;
+    float hpBeforeChain = FindEntity(ptTarget) ? FindEntity(ptTarget)->hp : 920.0f;
+    size_t beamsPreChain = beams_.size();
+    OrderAttack({ptLeadId}, ptTarget);
+    for (int step = 0; step < 5; ++step) Tick(0.05f);
+    float dmgDealtChain = hpBeforeChain - (FindEntity(ptTarget) ? FindEntity(ptTarget)->hp : 0.0f);
+    bool prismChainOk = (dmgDealtChain >= 220.0f) && (beams_.size() >= beamsPreChain + 3);
+    allOk = allOk && prismChainOk;
+    log += prismChainOk ? "[PASS] Prism Tower Beam Chaining (+50%/tower Amplified Beam & Support Links)\n"
+                        : "[FAIL] Prism Tower Beam Chaining\n";
+
+    // 24. Test Authentic RA2 Prism Tank Refracted Split Beams (Primary + 2-3 Secondary Lasers)!
+    InitSkirmish(Faction::Allies);
+    uint32_t ptkId = SpawnEntity("all_prism_tank", Faction::Allies, {-22.0f, -48.0f}, kPi * 0.5f);
+    uint32_t sMain = SpawnEntity("sov_rhino", Faction::Soviet, {-8.0f, -48.0f}, -kPi * 0.5f);
+    uint32_t sSub1 = SpawnEntity("sov_conscript", Faction::Soviet, {-5.0f, -44.0f}, -kPi * 0.5f);
+    uint32_t sSub2 = SpawnEntity("sov_conscript", Faction::Soviet, {-5.0f, -52.0f}, -kPi * 0.5f);
+    float sub1Hp0 = FindEntity(sSub1)->hp;
+    float sub2Hp0 = FindEntity(sSub2)->hp;
+    OrderAttack({ptkId}, sMain);
+    for (int step = 0; step < 5; ++step) Tick(0.05f);
+    bool hitSub1 = (!FindEntity(sSub1) || FindEntity(sSub1)->hp < sub1Hp0 - 5.0f);
+    bool hitSub2 = (!FindEntity(sSub2) || FindEntity(sSub2)->hp < sub2Hp0 - 5.0f);
+    bool splitOk = hitSub1 && hitSub2;
+    allOk = allOk && splitOk;
+    log += splitOk ? "[PASS] Prism Tank Refracted Split Beams (Primary + Multi-Target Secondary Lasers)\n"
+                   : "[FAIL] Prism Tank Refracted Split Beams\n";
+
+    // 25. Test Authentic RA2 Mirage Tank Stationary Pine-Tree Disguise -> Stealth -> Ambush Reveal!
+    InitSkirmish(Faction::Allies);
+    uint32_t mId = SpawnEntity("all_mirage", Faction::Allies, {-16.0f, -48.0f}, kPi * 0.5f);
+    for (int step = 0; step < 36; ++step) Tick(0.05f); // 1.8s stationary -> morphs into pine tree!
+    Entity* mE = FindEntity(mId);
+    bool cloakedAsTree = (mE && mE->disguised);
+    // Spawn enemy Rhino within range — should NOT auto-target cloaked Mirage Tank while fireTimer holds mirage!
+    if (mE) mE->fireTimer = 5.0f;
+    uint32_t patrolRhino = SpawnEntity("sov_rhino", Faction::Soviet, {-4.0f, -48.0f}, -kPi * 0.5f);
+    float mirageHpBefore = mE ? mE->hp : 300.0f;
+    for (int step = 0; step < 10; ++step) Tick(0.05f);
+    mE = FindEntity(mId);
+    bool stayedStealthed = (mE && mE->disguised && std::fabs(mE->hp - mirageHpBefore) < 0.01f);
+    // Now Mirage Tank springs ambush!
+    if (mE) mE->fireTimer = 0.0f;
+    OrderAttack({mId}, patrolRhino);
+    for (int step = 0; step < 5; ++step) Tick(0.05f);
+    mE = FindEntity(mId);
+    bool ambushRevealed = (mE && !mE->disguised && mE->cloakShimmerTimer > 0.1f);
+    bool mirageOk = cloakedAsTree && stayedStealthed && ambushRevealed;
+    allOk = allOk && mirageOk;
+    log += mirageOk ? "[PASS] Mirage Tank Stationary Pine-Tree Disguise -> Stealth -> Ambush Reveal\n"
+                    : "[FAIL] Mirage Tank Disguise / Ambush\n";
+
+    // 26. 300-Tick Live AI-vs-AI Full-Match Stability Soak Test (0 NaNs, 0 Crashes, Bounded State)!
+    InitSkirmish(Faction::Allies);
+    SkirmishAI aiAllies, aiSoviet;
+    aiAllies.Reset(Faction::Allies, AiDifficulty::Normal);
+    aiSoviet.Reset(Faction::Soviet, AiDifficulty::Normal);
+    bool soakClean = true;
+    for (int step = 0; step < 300; ++step) {
+        Tick(0.05f);
+        aiAllies.Update(*this, 0.05f);
+        aiSoviet.Update(*this, 0.05f);
+        for (const auto& e : entities_) {
+            if (!std::isfinite(e.pos.x) || !std::isfinite(e.pos.y) || !std::isfinite(e.pos.z) || !std::isfinite(e.hp)) {
+                soakClean = false;
+                break;
+            }
+        }
+        if (!soakClean) break;
+    }
+    soakClean = soakClean && (entities_.size() < 400) && (projectiles_.size() < 200);
+    allOk = allOk && soakClean;
+    log += soakClean ? "[PASS] 300-Tick Live AI-vs-AI Full-Match Stability Soak (0 NaNs, Bounded State)\n"
+                     : "[FAIL] 300-Tick Stability Soak\n";
 
     outReport = log;
     return allOk;

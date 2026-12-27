@@ -89,6 +89,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--battle-reel")  { cfg.battleReel = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--trailer-32gold") { cfg.trailer32Gold = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "skirmish"; explicitMode = true; }
         else if (a == "--proof-demo")   { cfg.proofDemo = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--sig-proof")    { cfg.sigProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -347,25 +348,33 @@ int main(int argc, char** argv) {
                 RA2R_ERROR("Gameplay self-test FAILED!");
                 return 3;
             }
-            sim.InitProofDemoShowcase();
-            if (startBiome == ra2r::BiomePreset::UrbanTwilight) {
-                // Hero framing showcasing Gold #33 all_air_command v2.7 (9.37/10) + Allied Base + Urban Twilight!
-                scene.Camera().target   = {-23.0f, 2.0f, -15.5f};
-                scene.Camera().distance = 44.0f;
+            if (cfg.sigProof) {
+                sim.InitSignatureMechanicsShowcase();
+                scene.Camera().target   = {-3.0f, 1.8f, -3.5f};
+                scene.Camera().distance = 48.0f;
                 scene.Camera().pitchDeg = 35.0f;
-                scene.Camera().yawDeg   = -16.0f;
-            } else if (startFaction == ra2r::Faction::Soviet) {
-                // Hero framing showcasing Gold #34 sov_terror_drone v1.3 (9.25/10) + Soviet East Base & Bridge!
-                scene.Camera().target   = {12.5f, 1.5f, -1.5f};
-                scene.Camera().distance = 46.0f;
-                scene.Camera().pitchDeg = 36.0f;
-                scene.Camera().yawDeg   = 12.0f;
+                scene.Camera().yawDeg   = -6.0f;
             } else {
-                scene.Camera().target   = (startBiome == ra2r::BiomePreset::ArcticSnow)
-                                        ? glm::vec3{-4.0f, 1.5f, 1.5f} : glm::vec3{1.5f, 1.5f, -3.5f};
-                scene.Camera().distance = (startBiome == ra2r::BiomePreset::ArcticSnow) ? 62.0f : 58.0f;
-                scene.Camera().pitchDeg = 37.0f;
-                scene.Camera().yawDeg   = -4.0f;
+                sim.InitProofDemoShowcase();
+                if (startBiome == ra2r::BiomePreset::UrbanTwilight) {
+                    // Hero framing showcasing Gold #33 all_air_command v2.7 (9.37/10) + Allied Base + Urban Twilight!
+                    scene.Camera().target   = {-23.0f, 2.0f, -15.5f};
+                    scene.Camera().distance = 44.0f;
+                    scene.Camera().pitchDeg = 35.0f;
+                    scene.Camera().yawDeg   = -16.0f;
+                } else if (startFaction == ra2r::Faction::Soviet) {
+                    // Hero framing showcasing Gold #34 sov_terror_drone v1.3 (9.25/10) + Soviet East Base & Bridge!
+                    scene.Camera().target   = {12.5f, 1.5f, -1.5f};
+                    scene.Camera().distance = 46.0f;
+                    scene.Camera().pitchDeg = 36.0f;
+                    scene.Camera().yawDeg   = 12.0f;
+                } else {
+                    scene.Camera().target   = (startBiome == ra2r::BiomePreset::ArcticSnow)
+                                            ? glm::vec3{-4.0f, 1.5f, 1.5f} : glm::vec3{1.5f, 1.5f, -3.5f};
+                    scene.Camera().distance = (startBiome == ra2r::BiomePreset::ArcticSnow) ? 62.0f : 58.0f;
+                    scene.Camera().pitchDeg = 37.0f;
+                    scene.Camera().yawDeg   = -4.0f;
+                }
             }
         } else if (cfg.trailer32Gold) {
             sim.InitTrailer32Gold();
@@ -978,7 +987,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.forceHud) {
+                if (cfg.sigProof) {
+                    proofName = "/proof_signature_mechanics_4k.png";
+                } else if (cfg.forceHud) {
                     if (startFaction == ra2r::Faction::Soviet)               proofName = "/proof_soviet_terrordrone_4k.png";
                     else if (startBiome == ra2r::BiomePreset::ArcticSnow)    proofName = "/proof_snow_skirmish_4k.png";
                     else if (startBiome == ra2r::BiomePreset::DesertBasin)   proofName = "/proof_desert_tactical_4k.png";

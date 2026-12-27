@@ -169,6 +169,7 @@ struct AppConfig {
     bool battleReel = false;      // --battle-reel: 35.5s scripted 5-act viral battle showcase + NVENC pipe
     bool trailer32Gold = false;   // --trailer-32gold: 30.5s v2 Master 32/32 Gold-Lock trailer capture (+4s end card)
     bool proofDemo = false;       // --proof-demo: automated gameplay/deploy/damage/superweapon self-test + 4K proof still
+    bool sigProof = false;        // --sig-proof: 4K proof showcase of Prism chaining, Prism split beams & Mirage tree ambush!
 };
 
 struct PassTimingsMs {

@@ -967,6 +967,15 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
             }
         }
 
+        if (e.disguised && e.faction == state.playerFaction) {
+            ImU32 dc = IM_COL32(75, 225, 255, 230);
+            dl->AddRectFilled(ImVec2(sx - 44.0f * uiScale, sy - 20.0f * uiScale),
+                              ImVec2(sx + 44.0f * uiScale, sy - 4.0f * uiScale),
+                              IM_COL32(8, 22, 28, 210), 3.0f);
+            dl->AddRect(ImVec2(sx - 44.0f * uiScale, sy - 20.0f * uiScale),
+                        ImVec2(sx + 44.0f * uiScale, sy - 4.0f * uiScale), dc, 3.0f, 0, 1.3f * uiScale);
+            dl->AddText(ImGui::GetFont(), 11.0f * uiScale, ImVec2(sx - 36.0f * uiScale, sy - 18.0f * uiScale), dc, "MIRAGE CLOAK");
+        }
         if (e.infectedByDrone) {
             float pulse = 0.55f + 0.45f * std::sin(sim.SimTime() * 14.0f);
             ImU32 ic = IM_COL32(255, 62, 42, int(pulse * 255.0f));

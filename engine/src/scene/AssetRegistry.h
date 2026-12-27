@@ -43,6 +43,7 @@ struct BattlefieldRenderAssets {
     uint32_t waterMat = 0;
     uint32_t bridgeMat = 0;
     uint32_t bridgeRailMat = 0;
+    int pineTreeModelIdx = -1; // Gold prop_pine_tree_lod0.glb used for Mirage Tank optical disguise!
 
     uint32_t splatDecalTex = TextureManager::TEX_BLACK;
     // 7 4K PBR Terrain Layers: 0=grass, 1=dirt, 2=pebbles, 3=cliff, 4=asphalt, 5=concrete, 6=ore_gold

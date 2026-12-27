@@ -40,6 +40,9 @@ struct Entity {
     bool  infectedByDrone = false; // true = Soviet Terror Drone burrowed inside vehicle dealing internal cutting DoT!
     float parasiteTickTimer = 0.0f;
     Faction parasiteFaction = Faction::Soviet;
+    float idleTimer = 0.0f;        // tracks stationary time for Mirage Tank pine-tree disguise (>= 1.5s)
+    bool  disguised = false;       // true = Mirage Tank optically cloaked as a real temperate pine tree!
+    float cloakShimmerTimer = 0.0f;// > 0 = blue-gold optical cloak/ambush reveal shimmer burst!
     float ironCurtainTimer = 0.0f; // > 0 = Soviet Iron Curtain invulnerability shield active!
     float siloLaunchTimer = 0.0f;  // > 0 = sov_nuke_silo doors open + MISSILE_0 vertical launch!
 
@@ -181,6 +184,7 @@ public:
     void InitSkirmish(Faction playerFaction);
     void InitSkirmish(const SkirmishSettings& settings);
     void InitProofDemoShowcase();
+    void InitSignatureMechanicsShowcase();
     bool RunGameplaySelfTest(std::string& outReport);
 
     void SetEventLog(std::vector<BattleAudioEvent>* log) { eventLog_ = log; }

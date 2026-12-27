@@ -629,13 +629,21 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             modelIdx = ae->lod1ModelIdx;
         }
 
+        bool isMirageTree = (e.defId == "all_mirage" && e.disguised && !e.isHulk &&
+                             registry_.Battlefield().pineTreeModelIdx >= 0);
+        if (isMirageTree) {
+            modelIdx = registry_.Battlefield().pineTreeModelIdx;
+        }
+
         const LoadedModel* model = registry_.GetModel(modelIdx);
         if (!model) continue;
 
         // Bold unmistakable Allied Cobalt (#1D63D8) and Soviet Crimson (#C81E1E) linear team colors
-        glm::vec4 teamCol = (e.faction == Faction::Allies)
-            ? glm::vec4(0.06f, 0.28f, 0.92f, 1.0f)
-            : glm::vec4(0.86f, 0.06f, 0.05f, 1.0f);
+        glm::vec4 teamCol = isMirageTree
+            ? glm::vec4(0.0f)
+            : ((e.faction == Faction::Allies)
+                ? glm::vec4(0.06f, 0.28f, 0.92f, 1.0f)
+                : glm::vec4(0.86f, 0.06f, 0.05f, 1.0f));
         if (e.ironCurtainTimer > 0.0f) {
             // Iconic gleaming dark-obsidian / crimson Iron Curtain invulnerability field!
             float pulse = 0.70f + 0.30f * std::sin(timeSec * 10.0f);
@@ -655,18 +663,19 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         if (e.lowPower) extraFlags |= INST_FLAG_LOW_POWER;
 
         glm::vec3 worldPos = e.pos;
-        if (ae->isRealGlb) {
-            // Use active variant's true grounded minY when swapping to _D / _HULK
+        float effScale = isMirageTree ? 0.78f : ae->autoScale;
+        if (ae->isRealGlb || isMirageTree) {
+            // Use active variant's true grounded minY when swapping to _D / _HULK / Pine Tree Disguise
             float variantOffY = (def->category == UnitCategory::Aircraft) ? 0.0f : -model->boundsMin.y;
-            worldPos.y += variantOffY * ae->autoScale;
+            worldPos.y += variantOffY * effScale;
         }
         glm::mat4 rootW = glm::translate(glm::mat4(1.0f), worldPos);
         // Blender GLB vehicles/aircraft use +X forward (per bible/ASSET_CONTRACT.md); procedural proxies use +Z forward
-        float modelYawOffset = (ae->isRealGlb && (def->category == UnitCategory::Vehicle || def->category == UnitCategory::Aircraft))
+        float modelYawOffset = (!isMirageTree && ae->isRealGlb && (def->category == UnitCategory::Vehicle || def->category == UnitCategory::Aircraft))
             ? -1.5707963f : 0.0f;
         rootW = glm::rotate(rootW, e.headingRad + modelYawOffset, {0, 1, 0});
-        if (ae->isRealGlb && std::fabs(ae->autoScale - 1.0f) > 0.005f) {
-            rootW = glm::scale(rootW, glm::vec3(ae->autoScale));
+        if ((ae->isRealGlb || isMirageTree) && std::fabs(effScale - 1.0f) > 0.005f) {
+            rootW = glm::scale(rootW, glm::vec3(effScale));
         }
         if (e.isHulk && ae->hulkModelIdx < 0) {
             rootW = glm::rotate(rootW, 0.18f, {0, 0, 1}); // tilt fallback wreck only (real _HULK is pre-collapsed!)
@@ -876,6 +885,26 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 gpuLights_.push_back({{launchP.x, launchP.y + 4.5f, launchP.z, 38.0f},
                                       {1.0f, 0.58f, 0.16f, 65.0f},
                                       {1.2f, 1.0f, 0.0f, 0.0f}});
+            }
+        }
+
+        // Blue-Gold Optical Shimmer Burst when Mirage Tank enters/breaks Pine-Tree Disguise!
+        if (!e.isHulk && e.cloakShimmerTimer > 0.0f) {
+            float sf = std::clamp(e.cloakShimmerTimer / 0.85f, 0.0f, 1.0f);
+            glm::vec3 cPos = e.pos + glm::vec3(0.0f, 1.8f, 0.0f);
+            AppendRadialPuff(vfxVertices_, cPos, 2.8f * (0.6f + 0.5f * sf), glm::vec3(0.35f, 0.88f, 1.2f), 0.45f * sf, camPos);
+            AppendRadialPuff(vfxVertices_, cPos + glm::vec3(0.0f, 0.4f, 0.0f), 1.7f * sf, glm::vec3(1.1f, 0.90f, 0.42f), 0.55f * sf, camPos);
+            uint32_t sSeed = static_cast<uint32_t>(timeSec * 18.0f) + e.id * 43u;
+            for (int k = 0; k < 4; ++k) {
+                float a = float(k) * 1.5708f + timeSec * 4.0f;
+                glm::vec3 pA = e.pos + glm::vec3(std::cos(a) * 1.9f, 0.4f, std::sin(a) * 1.9f);
+                glm::vec3 pB = e.pos + glm::vec3(std::cos(a + 0.5f) * 1.6f, 3.2f, std::sin(a + 0.5f) * 1.6f);
+                AppendLightningArc(vfxVertices_, pA, pB, glm::vec3(0.32f, 0.85f, 1.0f), 7.5f * sf, 0.06f, camPos, sSeed + k * 29u);
+            }
+            if (gpuLights_.size() < 28) {
+                gpuLights_.push_back({{cPos.x, cPos.y + 0.5f, cPos.z, 16.0f},
+                                      {0.35f, 0.86f, 1.0f, 22.0f * sf},
+                                      {0.6f, 1.0f, 0.0f, 0.0f}});
             }
         }
 

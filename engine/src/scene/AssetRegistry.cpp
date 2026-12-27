@@ -854,6 +854,7 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
     };
 
     int pineModel = loadRealProp("prop_pine_tree");
+    bf_.pineTreeModelIdx = pineModel;
     int oakModel  = loadRealProp("prop_oak_tree");
     int oreModel  = loadRealProp("prop_ore_crystal_cluster");
     int gemModel  = loadRealProp("prop_gem_crystal_cluster");
