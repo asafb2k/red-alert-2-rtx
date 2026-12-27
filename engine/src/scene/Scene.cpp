@@ -674,6 +674,21 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * 2.2f + float(e.id)) * 0.12f, {0, 0, 1});
             } else if (u.find("CRYSTAL") != std::string::npos && !e.isHulk && !e.lowPower && e.category == UnitCategory::Vehicle) {
                 loc = loc * glm::rotate(glm::mat4(1), timeSec * 1.1f, {0, 1, 0});
+            } else if (e.defId == "sov_nuke_silo" && e.siloLaunchTimer > 0.0f) {
+                // Animate Nuclear Missile Silo blast doors opening & MISSILE_0 launching vertically!
+                float elapsed = 2.8f - e.siloLaunchTimer;
+                float openFrac = std::clamp(elapsed / 0.55f, 0.0f, 1.0f);
+                if (u == "DOOR_L") {
+                    loc = glm::translate(loc, {-1.45f * openFrac, 0.35f * openFrac, 0.0f}) *
+                          glm::rotate(glm::mat4(1), 0.72f * openFrac, {0, 0, 1});
+                } else if (u == "DOOR_R") {
+                    loc = glm::translate(loc, {1.45f * openFrac, 0.35f * openFrac, 0.0f}) *
+                          glm::rotate(glm::mat4(1), -0.72f * openFrac, {0, 0, 1});
+                } else if (u.find("MISSILE") != std::string::npos && elapsed > 0.35f) {
+                    float lt = elapsed - 0.35f;
+                    float climb = lt * lt * 16.0f + lt * 3.5f;
+                    loc = glm::translate(loc, {0.0f, climb, 0.0f});
+                }
             }
 
             glm::mat4 pM = (n.parentIndex >= 0 && n.parentIndex < static_cast<int>(model->nodes.size()))
@@ -772,21 +787,59 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             }
         }
 
-        // Damaged (<50% HP) & Wreck towering dark smoke + flickering flame plumes!
+        // Nuclear Missile Silo launch exhaust plume + RT flash from FX_LAUNCH_0 socket!
+        if (e.defId == "sov_nuke_silo" && e.siloLaunchTimer > 0.0f && !e.isHulk) {
+            glm::vec3 launchP = e.pos + glm::vec3(0.0f, 1.2f, 0.0f);
+            for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                if (model->nodes[ni].name == "FX_LAUNCH_0") { launchP = glm::vec3(nodeW[ni][3]); break; }
+            }
+            float elapsed = 2.8f - e.siloLaunchTimer;
+            float lt = std::max(0.0f, elapsed - 0.35f);
+            float climb = lt * lt * 16.0f + lt * 3.5f;
+            glm::vec3 tailP = launchP + glm::vec3(0.0f, std::min(climb, 36.0f), 0.0f);
+            AppendBeamShaft(vfxVertices_, launchP, tailP + glm::vec3(0.0f, 3.2f, 0.0f),
+                            glm::vec3(1.0f, 0.62f, 0.16f), 11.0f, 0.72f, camPos);
+            AppendRadialPuff(vfxVertices_, launchP + glm::vec3(0.0f, 1.8f, 0.0f), 3.4f,
+                             glm::vec3(1.6f, 0.72f, 0.22f), 0.72f, camPos);
+            if (gpuLights_.size() < 28) {
+                gpuLights_.push_back({{launchP.x, launchP.y + 4.5f, launchP.z, 38.0f},
+                                      {1.0f, 0.58f, 0.16f, 65.0f},
+                                      {1.2f, 1.0f, 0.0f, 0.0f}});
+            }
+        }
+
+        // Socket-Driven Damaged (<50% HP) & Wreck (_HULK) towering dark smoke + flickering flame plumes!
         if (e.isHulk || (e.hp < e.maxHp * 0.5f && e.buildProgress >= 0.99f)) {
-            int plumeN = (e.category == UnitCategory::Building || e.category == UnitCategory::Defense) ? 6 : 4;
-            float riseH = (e.category == UnitCategory::Building) ? 8.2f : 5.6f;
+            std::vector<glm::vec3> smokeSockets;
+            for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                const std::string& nm = model->nodes[ni].name;
+                if (nm.rfind("SMOKE_", 0) == 0 || nm.rfind("FIRE_", 0) == 0) {
+                    smokeSockets.push_back(glm::vec3(nodeW[ni][3]));
+                }
+            }
+            glm::vec3 origin = smokeSockets.empty() ? (e.pos + glm::vec3(0.0f, 1.0f, 0.0f)) : smokeSockets[0];
+            int plumeN = (e.category == UnitCategory::Building || e.category == UnitCategory::Defense) ? 5 : 4;
+            float riseH = (e.category == UnitCategory::Building) ? 6.4f : 4.2f;
             for (int k = 0; k < plumeN; ++k) {
+                glm::vec3 baseP = smokeSockets.empty() ? origin : smokeSockets[k % smokeSockets.size()];
                 float ph = std::fmod(timeSec * 0.36f + float(k) / float(plumeN) + float(e.id) * 0.19f, 1.0f);
-                glm::vec3 sp = e.pos + glm::vec3(
-                    std::sin(ph * 5.0f + float(k)) * (0.45f + ph * 0.85f),
-                    1.0f + ph * riseH,
-                    std::cos(ph * 4.2f + float(k)) * (0.45f + ph * 0.85f));
-                glm::vec3 col = (ph < 0.22f)
-                    ? glm::vec3(3.0f, 0.90f, 0.16f)
-                    : glm::mix(glm::vec3(0.14f, 0.06f, 0.03f), glm::vec3(0.025f, 0.024f, 0.022f), std::clamp((ph - 0.22f) * 2.5f, 0.0f, 1.0f));
-                float sz = (0.85f + ph * 1.95f) * (e.category == UnitCategory::Building ? 1.35f : 1.0f);
-                AppendRadialPuff(vfxVertices_, sp, sz, col, std::sin(ph * 3.14159f) * 0.86f, camPos);
+                glm::vec3 sp = baseP + glm::vec3(
+                    std::sin(ph * 5.0f + float(k)) * (0.20f + ph * 0.45f),
+                    0.15f + ph * riseH,
+                    std::cos(ph * 4.2f + float(k)) * (0.20f + ph * 0.45f));
+                glm::vec3 col = (ph < 0.20f)
+                    ? glm::vec3(1.55f, 0.48f, 0.10f)
+                    : glm::mix(glm::vec3(0.08f, 0.045f, 0.03f), glm::vec3(0.022f, 0.022f, 0.022f), std::clamp((ph - 0.20f) * 2.5f, 0.0f, 1.0f));
+                float sz = ((ph < 0.20f) ? (0.40f + ph * 1.10f) : (0.52f + ph * 1.05f))
+                         * (e.category == UnitCategory::Building ? 1.15f : 0.85f);
+                float alpha = std::sin(ph * 3.14159f) * ((ph < 0.20f) ? 0.58f : 0.65f);
+                AppendRadialPuff(vfxVertices_, sp, sz, col, alpha, camPos);
+            }
+            if (gpuLights_.size() < 28) {
+                float flk = 0.80f + 0.25f * std::sin(timeSec * 14.0f + float(e.id * 7));
+                gpuLights_.push_back({{origin.x, origin.y + 0.9f, origin.z, 10.0f},
+                                      {1.0f, 0.42f, 0.10f, 9.0f * flk},
+                                      {0.4f, 1.0f, 0.0f, 0.0f}});
             }
         }
     }

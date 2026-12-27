@@ -36,6 +36,7 @@ struct Entity {
     bool  lowPower = false;
     bool  repairing = false;
     float ironCurtainTimer = 0.0f; // > 0 = Soviet Iron Curtain invulnerability shield active!
+    float siloLaunchTimer = 0.0f;  // > 0 = sov_nuke_silo doors open + MISSILE_0 vertical launch!
 
     // Movement & Orders
     std::vector<glm::vec2> path;
@@ -120,6 +121,8 @@ public:
     void InitShowcaseBattle();
     void InitBattleReel();
     void InitSkirmish(Faction playerFaction);
+    void InitProofDemoShowcase();
+    bool RunGameplaySelfTest(std::string& outReport);
 
     void SetEventLog(std::vector<BattleAudioEvent>* log) { eventLog_ = log; }
     void Tick(float dt);

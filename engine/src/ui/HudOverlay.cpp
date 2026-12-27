@@ -369,19 +369,33 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
             scene.Camera().target.z = hb.y;
         }
 
+        // True RA2 Deploy Button whenever G.I.s or MCV are selected!
+        if (sim.HasSelectedDeployable()) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.58f, 0.24f, 1.0f));
+            if (ImGui::Button("DEPLOY SELECTED UNIT [D]", ImVec2(-1.0f, 28.0f * scale))) {
+                sim.OrderDeploy(sim.SelectedIds());
+            }
+            ImGui::PopStyleColor();
+        }
+
         if (econ.hasSuperweapon) {
-            const char* swName = isSoviet ? "NUCLEAR MISSILE" : "LIGHTNING STORM";
+            const char* swPrimary   = isSoviet ? "NUCLEAR MISSILE [F8]" : "LIGHTNING STORM [F7]";
+            const char* swSecondary = isSoviet ? "IRON CURTAIN [F10]"   : "CHRONOSPHERE [F9]";
             if (econ.superweaponCharge >= 0.99f) {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.95f, 0.52f, 0.08f, 1.0f));
-                if (ImGui::Button(state.superweaponAimMode ? "CLICK TARGET ON MAP!" : (std::string("FIRE ") + swName).c_str(),
-                                  ImVec2(-1.0f, 30.0f * scale))) {
+                if (ImGui::Button(state.superweaponAimMode ? "CLICK TARGET ON MAP!" : (std::string("FIRE ") + swPrimary).c_str(),
+                                  ImVec2(-1.0f, 28.0f * scale))) {
                     state.superweaponAimMode = !state.superweaponAimMode;
                     state.placingDefId.clear();
                 }
                 ImGui::PopStyleColor();
+                if (ImGui::Button(swSecondary, ImVec2(-1.0f, 24.0f * scale))) {
+                    if (isSoviet) state.requestDemoIron = true;
+                    else          state.requestDemoChrono = true;
+                }
             } else {
                 char swBuf[64];
-                snprintf(swBuf, sizeof(swBuf), "%s %d%%", swName, int(econ.superweaponCharge * 100.0f));
+                snprintf(swBuf, sizeof(swBuf), "%s %d%%", isSoviet ? "NUCLEAR MISSILE" : "LIGHTNING STORM", int(econ.superweaponCharge * 100.0f));
                 ImGui::ProgressBar(econ.superweaponCharge, ImVec2(-1.0f, 18.0f * scale), swBuf);
             }
         }

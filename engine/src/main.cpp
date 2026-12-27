@@ -85,6 +85,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--fps")          { cfg.videoFps = std::clamp<uint32_t>(static_cast<uint32_t>(std::stoul(nextVal())), 15u, 120u); }
         else if (a == "--orbit")        { cfg.cinematicOrbit = true; }
         else if (a == "--battle-reel")  { cfg.battleReel = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--proof-demo")   { cfg.proofDemo = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -260,7 +261,20 @@ int main(int argc, char** argv) {
         scene.LoadAssetLabScene(scenePath, accelMgr, texMgr, cfg.todPreset);
     } else {
         scene.InitBattlefield(accelMgr, texMgr, sim.Rules(), cfg.todPreset);
-        if (startMode == ra2r::GameMode::Skirmish) {
+        if (cfg.proofDemo) {
+            std::string testReport;
+            bool ok = sim.RunGameplaySelfTest(testReport);
+            RA2R_INFO("==================== GAMEPLAY SELF-TEST ====================\n%s============================================================", testReport.c_str());
+            if (!ok) {
+                RA2R_ERROR("Gameplay self-test FAILED!");
+                return 3;
+            }
+            sim.InitProofDemoShowcase();
+            scene.Camera().target   = {1.5f, 1.5f, -3.5f};
+            scene.Camera().distance = 58.0f;
+            scene.Camera().pitchDeg = 37.0f;
+            scene.Camera().yawDeg   = -4.0f;
+        } else if (startMode == ra2r::GameMode::Skirmish) {
             sim.InitSkirmish(startFaction);
             ai.Reset(startFaction == ra2r::Faction::Allies ? ra2r::Faction::Soviet : ra2r::Faction::Allies);
             float baseCenterX = (startFaction == ra2r::Faction::Allies) ? -36.5f : 36.5f;
@@ -617,11 +631,15 @@ int main(int argc, char** argv) {
 
         if (!cfg.outDir.empty() && !cfg.saveAllFrames) {
             std::filesystem::create_directories(cfg.outDir);
-            std::string tag = cfg.mode;
-            if (cfg.splitWipe) tag += "_split_wipe";
-            else if (cfg.forceHud) tag += "_hud";
-            else tag += "_rtx_on";
-            renderer.SaveScreenshotPNG(cfg.outDir + "/capture_4k_" + tag + ".png");
+            if (cfg.proofDemo) {
+                renderer.SaveScreenshotPNG(cfg.outDir + "/proof_damage_deploy_4k.png");
+            } else {
+                std::string tag = cfg.mode;
+                if (cfg.splitWipe) tag += "_split_wipe";
+                else if (cfg.forceHud) tag += "_hud";
+                else tag += "_rtx_on";
+                renderer.SaveScreenshotPNG(cfg.outDir + "/capture_4k_" + tag + ".png");
+            }
         }
 
         ra2r::PassTimingsMs avg{};

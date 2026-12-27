@@ -669,17 +669,45 @@ void Simulation::OrderAttackMove(const std::vector<uint32_t>& ids, glm::vec2 goa
 
 void Simulation::OrderDeploy(const std::vector<uint32_t>& ids) {
     bool toggled = false;
+    std::vector<uint32_t> mcvToRemove;
+    struct PendingConYard { std::string defId; Faction faction; glm::vec2 xz; float heading; };
+    std::vector<PendingConYard> newYards;
+
     for (uint32_t id : ids) {
         Entity* e = FindEntity(id);
         if (!e) continue;
         const UnitDef* d = rules_.Find(e->defId);
-        if (d && d->canDeploy) {
+        if (!d || !d->canDeploy) continue;
+
+        if (e->defId == "all_mcv" || e->defId == "sov_mcv") {
+            // Deploy MCV -> Construction Yard on clear ground!
+            if (map_.IsBuildable(e->pos.x, e->pos.z, 4.5f)) {
+                std::string cyId = (e->faction == Faction::Allies) ? "all_conyard" : "sov_conyard";
+                newYards.push_back({cyId, e->faction, {e->pos.x, e->pos.z}, e->faction == Faction::Allies ? 0.0f : kPi});
+                mcvToRemove.push_back(e->id);
+                toggled = true;
+            }
+        } else {
+            // Toggle Allied G.I. Standing <-> Deployed 300-deg Sandbag Bunker (all_gi_D.glb)
             e->deployed = !e->deployed;
             e->path.clear();
             toggled = true;
         }
     }
-    if (toggled && audio_) audio_->PlayUi(SfxType::UiClick);
+
+    if (!mcvToRemove.empty()) {
+        entities_.erase(std::remove_if(entities_.begin(), entities_.end(),
+                                       [&](const Entity& ent) {
+                                           return std::find(mcvToRemove.begin(), mcvToRemove.end(), ent.id) != mcvToRemove.end();
+                                       }),
+                        entities_.end());
+        for (const auto& cy : newYards) {
+            SpawnEntity(cy.defId, cy.faction, cy.xz, cy.heading, 0.12f); // unfolds via bottom-up construction reveal!
+        }
+        if (audio_) audio_->PlayUi(SfxType::BuildComplete);
+    } else if (toggled && audio_) {
+        audio_->PlayUi(SfxType::UiClick);
+    }
 }
 
 bool Simulation::HasSelectedDeployable() const {
@@ -748,7 +776,15 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
         if (audio_) audio_->PlaySfx(SfxType::TeslaArc, {targetXZ.x, ty, targetXZ.y}, 0.95f);
         LogEvent("lightning_storm", {targetXZ.x, ty, targetXZ.y}, 1.5f);
     } else if (kind == SuperweaponKind::Nuke) {
-        // Soviet Tactical Nuclear Missile Strike!
+        // Open friendly Nuclear Missile Silo doors & launch MISSILE_0 vertically!
+        for (auto& e : entities_) {
+            if (!e.isHulk && e.defId == "sov_nuke_silo" && e.buildProgress >= 0.99f) {
+                e.siloLaunchTimer = 2.8f;
+                explosions_.push_back({e.pos + glm::vec3(0, 2.0f, 0), {1.0f, 0.58f, 0.15f}, 3.6f, 0.0f, 1.2f, false});
+                break;
+            }
+        }
+        // Soviet Tactical Nuclear Missile Strike descending onto target!
         glm::vec3 start = {targetXZ.x, ty + 52.0f, targetXZ.y};
         ActiveProjectile nuke{};
         nuke.pos = start;
@@ -761,6 +797,7 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
         nuke.life = 3.0f;
         nuke.isNuke = true;
         projectiles_.push_back(nuke);
+        if (audio_) audio_->PlaySfx(SfxType::NukeBlast, {targetXZ.x, ty, targetXZ.y}, 0.75f);
     } else if (kind == SuperweaponKind::Chronosphere) {
         // Allied Chronosphere Warp: teleport up to 4 selected (or nearest Allied) armored vehicles with Chrono-rift VFX!
         std::vector<Entity*> toWarp;
@@ -940,10 +977,11 @@ void Simulation::UpdateEntities(float dt) {
         // Low power shuts down Prism Towers & Tesla Coils!
         e.lowPower = (econ.lowPower && def->powerDelta < -50 && def->category == UnitCategory::Defense);
 
-        // Decay recoil, weapon glow & Iron Curtain shield; spin aircraft rotors/radars/chronosphere
+        // Decay recoil, weapon glow, Iron Curtain shield & Nuke Silo launch timer; spin aircraft rotors/radars/chronosphere
         e.recoilOffset     = std::max(0.0f, e.recoilOffset - dt * 2.4f);
         e.weaponGlow       = std::max(0.0f, e.weaponGlow - dt * 1.8f);
         e.ironCurtainTimer = std::max(0.0f, e.ironCurtainTimer - dt);
+        e.siloLaunchTimer  = std::max(0.0f, e.siloLaunchTimer - dt);
         if (def->category == UnitCategory::Aircraft || e.defId == "all_weather_control" ||
             e.defId == "all_chronosphere" || e.defId == "sov_iron_curtain" || e.defId == "all_conyard") {
             e.rotorSpinRad += dt * (def->category == UnitCategory::Aircraft ? 11.0f : 2.2f);
@@ -1331,6 +1369,142 @@ std::vector<uint32_t> Simulation::SelectedIds() const {
         if (e.selected && !e.isHulk) ids.push_back(e.id);
     }
     return ids;
+}
+
+void Simulation::InitProofDemoShowcase() {
+    InitSkirmish(Faction::Allies);
+    showcaseMode_ = true; // disable victory check during proof staging
+
+    // Stage unmistakable 3-state damage progression (Intact -> _D <50% HP -> _HULK wreck) + Deploy + 4/4 Superweapons!
+    // 1. Bridge & Highway 3-state Damage Showcase (Grizzly Intact / _D / _HULK + Rhino _D + Apocalypse Iron-Curtained!)
+    uint32_t gIntact = SpawnEntity("all_grizzly", Faction::Allies, {-9.0f, -2.2f}, kPi * 0.5f);
+    (void)gIntact;
+    uint32_t gDmg = SpawnEntity("all_grizzly", Faction::Allies, {-3.0f, -2.2f}, kPi * 0.5f);
+    if (Entity* e = FindEntity(gDmg)) e->hp = e->maxHp * 0.35f; // -> real all_grizzly_D.glb + socket smoke/fire!
+    uint32_t gHulk = SpawnEntity("all_grizzly", Faction::Allies, {3.0f, -2.2f}, kPi * 0.5f);
+    if (Entity* e = FindEntity(gHulk)) { e->hp = 0.0f; e->isHulk = true; e->hulkTimer = 60.0f; } // -> real all_grizzly_HULK.glb!
+
+    uint32_t rDmg = SpawnEntity("sov_rhino", Faction::Soviet, {8.5f, 2.2f}, -kPi * 0.5f);
+    if (Entity* e = FindEntity(rDmg)) e->hp = e->maxHp * 0.32f; // -> real sov_rhino_D.glb + socket smoke/fire!
+    uint32_t rHulk = SpawnEntity("sov_rhino", Faction::Soviet, {2.0f, 2.2f}, -kPi * 0.5f);
+    if (Entity* e = FindEntity(rHulk)) { e->hp = 0.0f; e->isHulk = true; e->hulkTimer = 60.0f; } // -> real sov_rhino_HULK.glb!
+
+    // Damaged Allied Prism Tower (_D) & Wrecked Soviet Tesla Coil (_HULK) flanking the bridge!
+    for (auto& e : entities_) {
+        if (e.defId == "all_prism_tower" && e.pos.z > 0.0f) e.hp = e.maxHp * 0.35f; // -> real all_prism_tower_D.glb!
+        if (e.defId == "sov_tesla_coil"  && e.pos.z > 0.0f) { e.hp = 0.0f; e.isHulk = true; e.hulkTimer = 60.0f; } // -> real sov_tesla_coil_HULK.glb!
+    }
+
+    // 2. Live Deploy Mechanics Showcase: Standing G.I. + Deployed 300-deg Sandbag Bunker + Intact MCV + Deploying MCV->ConYard!
+    SpawnEntity("all_gi", Faction::Allies, {-13.5f, -9.0f}, kPi * 0.45f); // standing G.I. (all_gi.glb)
+    uint32_t giDeployId = SpawnEntity("all_gi", Faction::Allies, {-10.2f, -9.5f}, kPi * 0.45f);
+    OrderDeploy({giDeployId}); // deployed 300-deg sandbag bunker (all_gi_D.glb) right beside standing G.I.!
+    SpawnEntity("all_mcv", Faction::Allies, {-18.5f, -12.5f}, kPi * 0.35f); // intact Allied MCV in open foreground!
+    uint32_t mcvDeployId = SpawnEntity("all_mcv", Faction::Allies, {-26.0f, 0.0f}, kPi * 0.5f);
+    OrderDeploy({mcvDeployId}); // deploys live into all_conyard rising with construction reveal!
+
+    // 3. Live 4/4 Superweapon Payloads Showcase:
+    //    - Soviet Iron Curtain crimson invulnerability sheen on Apocalypse Tank!
+    uint32_t apocShield = SpawnEntity("sov_apocalypse", Faction::Soviet, {13.5f, -1.6f}, -kPi * 0.5f);
+    if (Entity* e = FindEntity(apocShield)) e->ironCurtainTimer = 15.0f;
+    //    - Allied Chronosphere cyan warp rift on Prism Tank!
+    SpawnEntity("all_prism_tank", Faction::Allies, {-14.0f, 1.8f}, kPi * 0.5f);
+    beams_.push_back({{-14.0f, 18.0f, 1.8f}, {-14.0f, 1.2f, 1.8f}, {0.22f, 0.85f, 1.0f}, 0.36f, 9.0f, 0.0f, 2.5f, true});
+    //    - Allied Weather Control Lightning Storm bolt in northern river!
+    beams_.push_back({{1.5f, 36.0f, -13.5f}, {0.0f, 0.5f, -13.5f}, {0.42f, 0.78f, 1.0f}, 0.42f, 11.0f, 0.0f, 2.5f, true});
+    //    - Soviet Nuclear Silo doors open + vertical missile launch (framed cleanly inside 4K view)!
+    for (auto& e : entities_) {
+        if (e.defId == "sov_nuke_silo") e.siloLaunchTimer = 2.65f;
+        e.fireTimer = 10.0f; // keep proof frame crystal-clear without random overlapping bridge blast spheres
+    }
+
+    map_.PaintScorchCrater(3.0f, -2.2f, 3.0f, 0.90f);
+    map_.PaintScorchCrater(2.0f,  2.2f, 3.0f, 0.88f);
+    RA2R_INFO("Simulation: Proof-Demo Showcase initialized (3-state _D/_HULK + G.I./MCV Deploy + 4/4 Superweapons)");
+}
+
+bool Simulation::RunGameplaySelfTest(std::string& outReport) {
+    InitSkirmish(Faction::Allies);
+    bool allOk = true;
+    std::string log;
+
+    // 1. Test Allied G.I. Deploy / Undeploy toggle
+    uint32_t giId = SpawnEntity("all_gi", Faction::Allies, {-20.0f, 2.0f}, 0.0f);
+    Entity* gi = FindEntity(giId);
+    bool giStart = (gi && !gi->deployed);
+    OrderDeploy({giId});
+    gi = FindEntity(giId);
+    bool giDeployed = (gi && gi->deployed);
+    OrderDeploy({giId});
+    gi = FindEntity(giId);
+    bool giUndeployed = (gi && !gi->deployed);
+    bool giOk = giStart && giDeployed && giUndeployed;
+    allOk = allOk && giOk;
+    log += giOk ? "[PASS] all_gi Deploy/Undeploy (all_gi.glb <-> all_gi_D.glb)\n"
+                : "[FAIL] all_gi Deploy/Undeploy\n";
+
+    // 2. Test Allied MCV Deploy -> all_conyard
+    size_t cyBefore = 0;
+    for (const auto& e : entities_) if (e.defId == "all_conyard") cyBefore++;
+    uint32_t mcvId = SpawnEntity("all_mcv", Faction::Allies, {-38.0f, 0.0f}, 0.0f);
+    OrderDeploy({mcvId});
+    size_t cyAfter = 0;
+    bool mcvGone = (FindEntity(mcvId) == nullptr);
+    for (const auto& e : entities_) if (e.defId == "all_conyard") cyAfter++;
+    bool mcvOk = mcvGone && (cyAfter == cyBefore + 1);
+    allOk = allOk && mcvOk;
+    log += mcvOk ? "[PASS] all_mcv Deploy -> all_conyard\n"
+                 : "[FAIL] all_mcv Deploy -> all_conyard\n";
+
+    // 3. Test 3-State Damage Transitions (Intact -> _D <50% HP -> _HULK 0 HP)
+    uint32_t tankId = SpawnEntity("all_grizzly", Faction::Allies, {-10.0f, 0.0f}, 0.0f);
+    Entity* tk = FindEntity(tankId);
+    float maxHp = tk ? tk->maxHp : 380.0f;
+    ApplyDamage(*tk, maxHp * 0.60f, tk->pos);
+    bool dmgOk = (tk && !tk->isHulk && tk->hp < tk->maxHp * 0.5f);
+    ApplyDamage(*tk, maxHp * 0.60f, tk->pos);
+    bool hulkOk = false;
+    for (const auto& e : entities_) if (e.id == tankId && e.isHulk && e.hp <= 0.0f) hulkOk = true;
+    allOk = allOk && dmgOk && hulkOk;
+    log += (dmgOk && hulkOk) ? "[PASS] Live Damage States (Intact -> _D <50% HP -> _HULK 0 HP)\n"
+                             : "[FAIL] Live Damage States\n";
+
+    // 4. Test Iron Curtain (F10) 100% Invulnerability Shield
+    uint32_t apocId = SpawnEntity("sov_apocalypse", Faction::Soviet, {22.0f, 0.0f}, kPi);
+    TriggerSuperweapon(SuperweaponKind::IronCurtain, {22.0f, 0.0f});
+    Entity* ap = FindEntity(apocId);
+    float hpBefore = ap ? ap->hp : 0.0f;
+    if (ap) ApplyDamage(*ap, 500.0f, ap->pos);
+    bool ironOk = (ap && ap->ironCurtainTimer > 10.0f && std::fabs(ap->hp - hpBefore) < 0.01f);
+    allOk = allOk && ironOk;
+    log += ironOk ? "[PASS] Iron Curtain (F10) invulnerability blocks 500 dmg\n"
+                  : "[FAIL] Iron Curtain\n";
+
+    // 5. Test Chronosphere (F9) Armored Vehicle Warp
+    uint32_t warpId = SpawnEntity("all_prism_tank", Faction::Allies, {-25.0f, 0.0f}, 0.0f);
+    if (Entity* w = FindEntity(warpId)) w->selected = true;
+    TriggerSuperweapon(SuperweaponKind::Chronosphere, {14.0f, 2.0f});
+    Entity* wAfter = FindEntity(warpId);
+    bool chronoOk = (wAfter && glm::length(glm::vec2(wAfter->pos.x - 14.0f, wAfter->pos.z - 2.0f)) < 1.0f);
+    allOk = allOk && chronoOk;
+    log += chronoOk ? "[PASS] Chronosphere (F9) warped selected vehicle to target XZ\n"
+                    : "[FAIL] Chronosphere\n";
+
+    // 6. Test Lightning Storm (F7) & Nuclear Missile (F8) Silo Launch + Payload
+    size_t beamsBefore = beams_.size();
+    TriggerSuperweapon(SuperweaponKind::LightningStorm, {15.0f, 0.0f});
+    bool stormOk = (beams_.size() >= beamsBefore + 9);
+    size_t projBefore = projectiles_.size();
+    TriggerSuperweapon(SuperweaponKind::Nuke, {-20.0f, 0.0f});
+    bool siloLaunching = false;
+    for (const auto& e : entities_) if (e.defId == "sov_nuke_silo" && e.siloLaunchTimer > 2.0f) siloLaunching = true;
+    bool nukeOk = (projectiles_.size() == projBefore + 1) && siloLaunching;
+    allOk = allOk && stormOk && nukeOk;
+    log += (stormOk && nukeOk) ? "[PASS] Lightning Storm (F7) + Nuke Silo Launch & ICBM Payload (F8)\n"
+                               : "[FAIL] Lightning Storm / Nuke\n";
+
+    outReport = log;
+    return allOk;
 }
 
 } // namespace ra2r
