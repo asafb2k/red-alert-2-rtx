@@ -202,6 +202,7 @@ struct AppConfig {
     bool depotGapProof = false;     // --depot-gap-proof: 4K proof of Gold #41 all_service_depot Repair Pad + Gold #42 all_gap_generator Shroud!
     bool skirmishLoopProof = false; // --skirmish-loop-proof: 4K proof of 5x Queue, Rally Flag, Chrono Miner Warp, Squad Tabs [1..9] & AI Director!
     bool veterancyProof = false;    // --veterancy-proof: 4K proof of Elite (***) Veterancy, Low-Power Consequences & Skirmish Setup!
+    bool repairSellProof = false;   // --repair-sell-proof: 4K proof of REPAIR Wrench [K], SELL Reverse-Unfold [L], Tooltips & Minimap!
 };
 
 struct PassTimingsMs {

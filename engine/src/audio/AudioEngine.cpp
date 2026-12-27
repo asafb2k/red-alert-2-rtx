@@ -370,6 +370,20 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                     s = (servo + FastNoise(v.seed) * 0.18f * (1.0f - normT) + lockThump) * env * 0.68f;
                     break;
                 }
+                case SfxType::RepairTick: {
+                    // Crisp rhythmic metallic wrench-ratchet & welding spark tick!
+                    float ping = std::sin(t * kTwoPi * 1680.0f) * std::exp(-t * 22.0f) * 0.55f;
+                    float spark = FastNoise(v.seed) * std::exp(-t * 16.0f) * 0.25f;
+                    s = (ping + spark) * env * 0.58f;
+                    break;
+                }
+                case SfxType::SellClick: {
+                    // Crisp RA2 cash-refund chime + descending hydraulic pack-up latch!
+                    float f = (normT < 0.45f) ? 880.0f : 659.25f;
+                    float chime = std::sin(t * kTwoPi * f) * 0.52f + std::sin(t * kTwoPi * f * 2.0f) * 0.18f;
+                    s = chime * env * 0.54f;
+                    break;
+                }
                 case SfxType::CratePickup: {
                     // Authentic RA2 celebratory ascending 3-step crate power-up chime (C5 -> E5 -> G5 -> C6)
                     float f = (normT < 0.25f) ? 523.25f : ((normT < 0.50f) ? 659.25f : ((normT < 0.75f) ? 783.99f : 1046.5f));
@@ -448,7 +462,7 @@ bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
     const SfxType allTypes[] = {
         SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::FlakCannon, SfxType::TeslaArc, SfxType::PrismBeam,
         SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::TorpedoLaunch, SfxType::SonarPing, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::KirovBombDrop, SfxType::ChronoWarp,
-        SfxType::TerrorDrone, SfxType::TankCrush, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete, SfxType::BuildUnfold, SfxType::CratePickup, SfxType::TechCapture,
+        SfxType::TerrorDrone, SfxType::TankCrush, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete, SfxType::BuildUnfold, SfxType::RepairTick, SfxType::SellClick, SfxType::CratePickup, SfxType::TechCapture,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,
         SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::UnitPromoted, SfxType::SelectAck, SfxType::MoveAck,
         SfxType::AttackAck, SfxType::DeployAck

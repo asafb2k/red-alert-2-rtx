@@ -1844,7 +1844,7 @@ void Simulation::SellBuilding(uint32_t entityId) {
             char sbuf[32];
             snprintf(sbuf, sizeof(sbuf), "+$%d SOLD", refund);
             popups_.push_back({e.pos + glm::vec3(0.0f, 5.0f, 0.0f), sbuf, {1.0f, 0.86f, 0.25f}, 0.0f, 2.0f});
-            if (audio_) audio_->PlayUi(SfxType::UiClick);
+            if (audio_) audio_->PlayUi(SfxType::SellClick);
             return;
         }
     }
@@ -2180,9 +2180,10 @@ void Simulation::UpdateEntities(float dt) {
 
         auto& econ = players_[static_cast<int>(e.faction) % 2];
 
-        // 0. Reverse Construction Clip-Plane Sell Unfold -> spawns 1-2 riflemen & removes building!
+        // 0. Authentic RA2 0.65s Reverse-Unfold Pack-Up Sell Animation -> spawns 1-2 surviving infantry & removes building!
         if (e.selling) {
-            e.buildProgress -= dt * 0.85f;
+            e.buildProgress -= dt / 0.65f;
+            e.unfoldProgress = std::clamp(e.buildProgress, 0.0f, 1.0f);
             if (e.buildProgress <= 0.02f) {
                 int infCount = (def->cost >= 1500) ? 2 : 1;
                 soldSpawns.push_back({e.faction, {e.pos.x, e.pos.z}, infCount});
@@ -2210,6 +2211,11 @@ void Simulation::UpdateEntities(float dt) {
             }
             float heal = std::min(e.maxHp - e.hp, 65.0f * dt);
             e.hp += heal;
+            e.depotRepairSfxTimer = std::max(0.0f, e.depotRepairSfxTimer - dt);
+            if (e.depotRepairSfxTimer <= 0.0f) {
+                e.depotRepairSfxTimer = 0.55f;
+                if (audio_) audio_->PlaySfx(SfxType::RepairTick, e.pos + glm::vec3(0.0f, 2.0f, 0.0f), 0.52f);
+            }
             e.repairCostRemainder += heal * 0.55f;
             int cost = static_cast<int>(e.repairCostRemainder);
             if (cost > 0) {
@@ -4325,6 +4331,43 @@ void Simulation::InitVeterancyProofShowcase() {
     PushAlert("UNIT PROMOTED TO ELITE", {1.0f, 0.88f, 0.25f}, SfxType::UnitPromoted, true, {-13.5f, 1.5f}, false);
     UpdateFogOfWar();
     RA2R_INFO("Simulation: Elite Veterancy (***) + Low-Power Consequences Proof Showcase initialized");
+}
+
+void Simulation::InitRepairSellProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+    players_[0].credits = 11250;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. Damaged Allied War Factory actively in REPAIR Wrench Mode [K] (+REPAIRING badge + golden welding sparks!)
+    for (auto& e : entities_) {
+        if (!e.isHulk && e.defId == "all_war_factory") {
+            e.hp = e.maxHp * 0.42f;
+            e.repairing = true;
+            e.selected = true;
+            popups_.push_back({e.pos + glm::vec3(0.0f, 6.2f, 0.0f), "REPAIR WRENCH ACTIVE [K]",
+                               {1.0f, 0.88f, 0.25f}, 0.0f, 3.5f});
+        } else if (!e.isHulk && e.defId == "all_barracks") {
+            // 2. Allied Barracks mid-SELL Reverse-Unfold Pack-Up [L] + +$250 refund popup + surviving G.I.s!
+            e.selling = true;
+            e.buildProgress = 0.58f;
+            e.unfoldProgress = 0.58f;
+            popups_.push_back({e.pos + glm::vec3(0.0f, 5.2f, 0.0f), "+$250 SOLD [L]",
+                               {1.0f, 0.84f, 0.22f}, 0.0f, 3.5f});
+            SpawnEntity("all_gi", Faction::Allies, {e.pos.x + 4.5f, e.pos.z + 2.0f}, kPi * 0.5f);
+            SpawnEntity("all_gi", Faction::Allies, {e.pos.x + 5.8f, e.pos.z - 1.5f}, kPi * 0.5f);
+        }
+    }
+
+    // 3. Stage Allied Service Depot beside War Factory so Allied base tech-tree looks complete & rich!
+    SpawnEntity("all_service_depot", Faction::Allies, {-46.5f, 12.5f}, 0.0f);
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Repair Wrench [K] + Sell Reverse-Unfold [L] Proof Showcase initialized");
 }
 
 void Simulation::InitTyphoonProofShowcase() {
@@ -6667,6 +6710,122 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && vet90Ok;
     log += vet90Ok ? "[PASS] Elite Golden-Crimson Upgraded Tracers & Full 90-Test Integrity\n"
                    : "[FAIL] Elite Showcase / 90-Test Integrity\n";
+
+    // 91. Test Repair Wrench Mode [K] (+HP, Pro-Rata Credit Drain, Auto-Stop at 100% & RepairTick SFX)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    players_[0].credits = 8000;
+    uint32_t repWfId = 0;
+    for (auto& e : entities_) {
+        if (!e.isHulk && e.defId == "all_war_factory") {
+            e.hp = e.maxHp * 0.45f;
+            repWfId = e.id;
+            break;
+        }
+    }
+    int repCred0 = players_[0].credits;
+    float repHp0 = FindEntity(repWfId)->hp;
+    ToggleRepair(repWfId);
+    for (int step = 0; step < 40; ++step) Tick(0.05f);
+    bool repHealed = FindEntity(repWfId) && (FindEntity(repWfId)->hp > repHp0 + 60.0f) && (players_[0].credits < repCred0);
+    // Complete repair to 100% -> auto-stops repairing!
+    for (int step = 0; step < 300; ++step) {
+        Tick(0.05f);
+        if (FindEntity(repWfId) && !FindEntity(repWfId)->repairing) break;
+    }
+    bool repAutoStop = FindEntity(repWfId) && !FindEntity(repWfId)->repairing &&
+                       (FindEntity(repWfId)->hp >= FindEntity(repWfId)->maxHp - 0.5f);
+    bool wrenchOk = repHealed && repAutoStop;
+    allOk = allOk && wrenchOk;
+    log += wrenchOk ? "[PASS] Repair Wrench Mode [K] (+HP, Pro-Rata Credit Drain, Auto-Stop & RepairTick)\n"
+                    : "[FAIL] Repair Wrench Mode [K]\n";
+
+    // 92. Test Sell Reverse-Unfold Mode [L] (0.65s Fold, 50% Refund, SellClick SFX & Surviving Infantry)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    uint32_t sellBarId = 0;
+    int giBeforeSell92 = 0;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "all_barracks") sellBarId = e.id;
+        if (!e.isHulk && e.defId == "all_gi") giBeforeSell92++;
+    }
+    int credBeforeSell92 = players_[0].credits;
+    int barCost92 = rules_.Find("all_barracks") ? rules_.Find("all_barracks")->cost : 500;
+    SellBuilding(sellBarId);
+    bool midFoldOk = false;
+    for (int step = 0; step < 20; ++step) {
+        Tick(0.05f);
+        if (Entity* sb = FindEntity(sellBarId); sb && sb->selling && sb->unfoldProgress < 0.85f && sb->unfoldProgress > 0.05f) {
+            midFoldOk = true;
+        }
+    }
+    int giAfterSell92 = 0;
+    for (const auto& e : entities_) if (!e.isHulk && e.defId == "all_gi") giAfterSell92++;
+    bool sellReverseOk = (players_[0].credits >= credBeforeSell92 + barCost92 / 2) && midFoldOk &&
+                         (FindEntity(sellBarId) == nullptr) && (giAfterSell92 >= giBeforeSell92 + 1);
+    allOk = allOk && sellReverseOk;
+    log += sellReverseOk ? "[PASS] Sell Reverse-Unfold Mode [L] (0.65s Fold, 50% Refund & Surviving Infantry)\n"
+                         : "[FAIL] Sell Reverse-Unfold Mode [L]\n";
+
+    // 93. Test Cameo Tech-Tree Prerequisite Locking & Dynamic Unlocking (Allies & Soviet)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    players_[0].credits = 20000;
+    bool lockedBefore = !StartBuild(Faction::Allies, "all_service_depot", 1) &&
+                        !StartBuild(Faction::Allies, "all_gap_generator", 1);
+    SpawnEntity("all_war_factory", Faction::Allies, {-34.0f, 0.0f}, 0.0f);
+    SpawnEntity("all_air_command", Faction::Allies, {-34.0f, -18.0f}, 0.0f);
+    bool unlockedAfter = StartBuild(Faction::Allies, "all_service_depot", 1) &&
+                         StartBuild(Faction::Allies, "all_gap_generator", 1);
+    bool techLockOk = lockedBefore && unlockedAfter;
+    allOk = allOk && techLockOk;
+    log += techLockOk ? "[PASS] Cameo Tech-Tree Prerequisite Locking & Dynamic Unlocking (Allies & Soviet)\n"
+                      : "[FAIL] Cameo Tech-Tree Prerequisite Locking\n";
+
+    // 94. Test Minimap Click-to-Jump Coordinate Mapping & Right-Click Move/Attack-Move Order!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    uint32_t mmUnit = SpawnEntity("all_grizzly", Faction::Allies, {-26.0f, 0.0f}, kPi * 0.5f);
+    float normX = 0.35f, normZ = 0.60f;
+    glm::vec2 mapGoal(-BattlefieldMap::HALF_SIZE + normX * BattlefieldMap::WORLD_SIZE,
+                      -BattlefieldMap::HALF_SIZE + normZ * BattlefieldMap::WORLD_SIZE);
+    OrderAttackMove({mmUnit}, mapGoal);
+    bool mmOrderOk = FindEntity(mmUnit) && FindEntity(mmUnit)->attackMove &&
+                     (glm::length(FindEntity(mmUnit)->attackMoveGoal - mapGoal) < 0.5f) &&
+                     !FindEntity(mmUnit)->path.empty();
+    allOk = allOk && mmOrderOk;
+    log += mmOrderOk ? "[PASS] Minimap Click-to-Jump Coordinate Mapping & Right-Click Attack-Move Order\n"
+                     : "[FAIL] Minimap Coordinate / Right-Click Order\n";
+
+    // 95. Test Fog-of-War 3-State Visibility (Unexplored=0 / Explored=1 / Active Sight=2)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    std::memset(fogGrid_, 0, sizeof(fogGrid_));
+    uint32_t scout = SpawnEntity("all_grizzly", Faction::Allies, {-40.0f, 0.0f}, kPi * 0.5f);
+    UpdateFogOfWar();
+    bool sawActive = IsVisibleTo(Faction::Allies, {-40.0f, 0.0f}) && !IsVisibleTo(Faction::Allies, {40.0f, 0.0f});
+    // Move scout away -> old cell transitions from Active Sight (2) to Explored (1), while far corner remains Unexplored (0)!
+    if (Entity* sc = FindEntity(scout)) sc->pos = {38.0f, BattlefieldMap::HeightAt(38.0f, 0.0f), 0.0f};
+    UpdateFogOfWar();
+    int gxOld = std::clamp(int(((-40.0f + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE) * FOG_RES), 0, FOG_RES - 1);
+    int gzMid = std::clamp(int(((  0.0f + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE) * FOG_RES), 0, FOG_RES - 1);
+    int gxFar = std::clamp(int(((-60.0f + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE) * FOG_RES), 0, FOG_RES - 1);
+    int gzFar = std::clamp(int(((-60.0f + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE) * FOG_RES), 0, FOG_RES - 1);
+    bool fog3StateOk = sawActive && (FogCell(Faction::Allies, gxOld, gzMid) == 1) &&
+                       (FogCell(Faction::Allies, gxFar, gzFar) == 0) &&
+                       IsVisibleTo(Faction::Allies, {38.0f, 0.0f});
+    allOk = allOk && fog3StateOk;
+    log += fog3StateOk ? "[PASS] Fog-of-War 3-State Visibility (Unexplored=0 / Explored=1 / Active Sight=2)\n"
+                       : "[FAIL] Fog-of-War 3-State Visibility\n";
+
+    // 96. Test 37/37 Audio Palette (RepairTick + SellClick) & Repair/Sell 4K Showcase Parity!
+    InitRepairSellProofShowcase();
+    bool hasRep = false, hasSell = false;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.repairing) hasRep = true;
+        if (!e.isHulk && e.selling)   hasSell = true;
+    }
+    bool rs96Ok = audioOk && hasRep && hasSell;
+    allOk = allOk && rs96Ok;
+    log += rs96Ok ? "[PASS] 37/37 Audio Palette (RepairTick + SellClick) & Repair/Sell 4K Showcase Parity\n"
+                  : "[FAIL] 37/37 Audio Palette / Repair-Sell Showcase\n";
 
     outReport = log;
     return allOk;

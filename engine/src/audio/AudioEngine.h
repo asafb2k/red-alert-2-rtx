@@ -31,6 +31,8 @@ enum class SfxType {
     UiClick,
     BuildComplete,
     BuildUnfold,
+    RepairTick,
+    SellClick,
     CratePickup,
     TechCapture,
     LowPower,

@@ -1373,6 +1373,20 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             AppendRadialPuff(vfxVertices_, spOrigin, 0.85f, glm::vec3(2.4f, 0.45f, 0.12f), 0.70f, camPos);
         }
 
+        // Golden repair welding sparks around any actively repairing friendly building!
+        if (!e.isHulk && e.repairing) {
+            uint32_t rSeed = static_cast<uint32_t>(timeSec * 18.0f) + e.id * 41u;
+            glm::vec3 rp = e.pos + glm::vec3(std::sin(timeSec * 3.1f + float(e.id)) * (def->radius * 0.45f),
+                                             def->height * 0.55f,
+                                             std::cos(timeSec * 2.7f + float(e.id)) * (def->radius * 0.45f));
+            AppendRadialPuff(vfxVertices_, rp, 0.48f, glm::vec3(3.2f, 2.4f, 0.85f), 0.85f, camPos);
+            for (int rk = 0; rk < 4; ++rk) {
+                float a = float((rSeed + rk * 83u) % 360u) * 0.017453f;
+                glm::vec3 tip = rp + glm::vec3(std::cos(a) * 1.15f, 0.45f, std::sin(a) * 1.15f);
+                AppendBeamShaft(vfxVertices_, rp, tip, glm::vec3(1.0f, 0.86f, 0.30f), 5.5f, 0.038f, camPos);
+            }
+        }
+
         // Socket-Driven Damaged (<50% HP) & Wreck (_HULK) towering dark smoke + flickering flame plumes!
         if (e.isHulk || (e.hp < e.maxHp * 0.5f && e.buildProgress >= 0.99f)) {
             std::vector<glm::vec3> smokeSockets;

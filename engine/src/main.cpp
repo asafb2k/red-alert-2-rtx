@@ -111,6 +111,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--depot-gap-proof") { cfg.depotGapProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--skirmish-loop-proof") { cfg.skirmishLoopProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--veterancy-proof") { cfg.veterancyProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--repair-sell-proof") { cfg.repairSellProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -390,7 +391,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.veterancyProof) {
+            if (cfg.repairSellProof) {
+                sim.InitRepairSellProofShowcase();
+                // Dramatic 4K Proof of REPAIR Wrench [K] + SELL Reverse-Unfold [L] + Surviving Infantry + Minimap!
+                scene.Camera().target   = {-34.0f, 2.2f,  6.0f};
+                scene.Camera().distance = 40.0f;
+                scene.Camera().pitchDeg = 31.0f;
+                scene.Camera().yawDeg   = 18.0f;
+                scene.Camera().fovDeg   = 38.0f;
+            } else if (cfg.veterancyProof) {
                 sim.InitVeterancyProofShowcase();
                 // Dramatic 4K Proof of Elite (***) Veterancy + Golden-Crimson Tracers + Low-Power Consequences!
                 scene.Camera().target   = {-16.5f, 2.2f,  1.0f};
@@ -1085,9 +1094,9 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof);
         hudState.showProfiler = cfg.polishProof;
-        if (cfg.depotGapProof) hudState.preferredBuildTab = 0; // BLDG tab showing Service Depot $800 cameo!
+        if (cfg.depotGapProof || cfg.repairSellProof) hudState.preferredBuildTab = 0; // BLDG tab showing Service Depot $800 & Tech Tree!
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
         if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof || cfg.skirmishLoopProof || cfg.veterancyProof) hudState.preferredBuildTab = 3; // VEH tab showing live 3x queue badge!
         if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof || cfg.typhoonProof || cfg.sonarProof) hudState.preferredBuildTab = 4; // NAV tab showing Typhoon Sub $1000 + Dreadnought $2000 cameos!
@@ -1183,7 +1192,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.veterancyProof) {
+                if (cfg.repairSellProof) {
+                    proofName = "/proof_repair_sell_4k.png";
+                } else if (cfg.veterancyProof) {
                     proofName = "/proof_veterancy_lowpower_4k.png";
                 } else if (cfg.skirmishLoopProof) {
                     proofName = "/proof_skirmish_loop_4k.png";
@@ -1432,6 +1443,18 @@ int main(int argc, char** argv) {
         else if (key == GLFW_KEY_TAB && c->hud) {
             c->hudState->preferredBuildTab = (c->hud->ActiveBuildTab() + 1) % 5;
             if (c->audio) c->audio->PlayUi(ra2r::SfxType::UiClick, 0.35f);
+        }
+        else if (key == GLFW_KEY_K) {
+            c->hudState->repairMode = !c->hudState->repairMode;
+            c->hudState->sellMode = false;
+            c->hudState->placingDefId.clear();
+            if (c->audio) c->audio->PlayUi(ra2r::SfxType::UiClick, 0.4f);
+        }
+        else if (key == GLFW_KEY_L) {
+            c->hudState->sellMode = !c->hudState->sellMode;
+            c->hudState->repairMode = false;
+            c->hudState->placingDefId.clear();
+            if (c->audio) c->audio->PlayUi(ra2r::SfxType::UiClick, 0.4f);
         }
         else if (key == GLFW_KEY_F9)  { c->hudState->requestDemoChrono = true; }
         else if (key == GLFW_KEY_F10) { c->hudState->requestDemoIron   = true; }

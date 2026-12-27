@@ -286,6 +286,7 @@ public:
     void InitDepotGapProofShowcase();
     void InitSkirmishLoopProofShowcase();
     void InitVeterancyProofShowcase();
+    void InitRepairSellProofShowcase();
     static constexpr float GAP_SHROUD_RADIUS = 35.0f;
     glm::vec2 ServiceDepotPadPos(const Entity& depot) const;
     bool IsHiddenByGapGenerator(Faction viewerFaction, glm::vec2 worldXZ) const;

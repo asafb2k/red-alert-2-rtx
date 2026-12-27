@@ -479,7 +479,7 @@ void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         row("F11 / F12",            "Atomic JSON QuickSave / QuickLoad Skirmish");
         row("F2 / F3 / F4 / - +",   "Cinematic Orbit / Photo Mode / RT Profiler / Speed");
         row("Shift+LMB / RMB Cameo","Queue +5 Units / Right-Click Cancel & Refund");
-        row("Tab",                  "Cycle Build Sidebar Tabs (BLDG..NAV)");
+        row("Tab / K / L",          "Cycle Sidebar Tabs / Repair Wrench / Sell Building");
         row("F6 / F7-F10",          "Toggle Fog-of-War Shroud / Superweapon Payloads");
         row("R / V / Shift+1..4",   "Toggle Hardware RTX / Split-Wipe / Time of Day");
         row("ESC / M / F1",         "Pause & Master Audio / Mute SFX / Toggle Help");
@@ -973,16 +973,22 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
             }
 
             if (hovered) {
+                ImGui::SetNextWindowPos(ImVec2(winPos.x - 256.0f * scale, std::clamp(p0.y, 12.0f * scale, float(h) - 140.0f * scale)), ImGuiCond_Always);
                 ImGui::BeginTooltip();
-                ImGui::SetWindowFontScale(scale * 0.88f);
+                ImGui::SetWindowFontScale(scale * 0.86f);
                 ImGui::TextColored(ImVec4(0.95f, 0.98f, 1.0f, 1.0f), "%s  ($%d)", def->displayName.c_str(), def->cost);
+                ImGui::TextColored(ImVec4(0.76f, 0.86f, 0.96f, 1.0f), "HP: %.0f%s", def->maxHp,
+                                   def->speed > 0.1f ? "  |  Mobile Unit" : "  |  Structure");
+                if (def->speed > 0.1f) {
+                    ImGui::TextColored(ImVec4(0.72f, 0.90f, 1.0f, 1.0f), "Speed: %.1f m/s  |  Dmg: %.0f", def->speed, def->damage);
+                }
                 if (def->powerDelta != 0) {
                     ImGui::TextColored(def->powerDelta > 0 ? ImVec4(0.35f, 1.0f, 0.52f, 1.0f) : ImVec4(1.0f, 0.72f, 0.30f, 1.0f),
                                        "Power: %+d MW", def->powerDelta);
                 }
                 if (!prereqLabel.empty()) {
-                    ImGui::TextColored(prereqMet ? ImVec4(0.45f, 0.95f, 0.55f, 1.0f) : ImVec4(1.0f, 0.30f, 0.25f, 1.0f),
-                                       "Requires: %s%s", prereqLabel.c_str(), prereqMet ? " [OK]" : " [LOCKED]");
+                    ImGui::TextColored(prereqMet ? ImVec4(0.45f, 0.95f, 0.55f, 1.0f) : ImVec4(1.0f, 0.74f, 0.22f, 1.0f),
+                                       "REQUIRES: %s%s", prereqLabel.c_str(), prereqMet ? " [OK]" : " [LOCKED]");
                 }
                 if (econ.lowPower) {
                     ImGui::TextColored(ImVec4(1.0f, 0.32f, 0.25f, 1.0f), "Low Power: 0.5x Build Speed");
