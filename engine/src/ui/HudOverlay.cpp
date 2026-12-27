@@ -1246,6 +1246,9 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
                 snprintf(stBuf, sizeof(stBuf), "DEPTH: %s  |  TWIN TORPEDOES", sub ? "SUBMERGED [STEALTH]" : "SURFACED [ATTACK]");
                 stCol = sub ? IM_COL32(82, 222, 255, 255) : IM_COL32(255, 128, 72, 255);
             }
+        } else if (lead->defId == "sov_mcv" || lead->defId == "all_mcv") {
+            snprintf(stBuf, sizeof(stBuf), "MOBILE CONSTRUCTION VEHICLE  |  SPEED %.1f m/s", def->speed);
+            stCol = IM_COL32(255, 206, 72, 255);
         } else if (def->isHarvester) {
             snprintf(stBuf, sizeof(stBuf), "CARGO: $%d %s", int(lead->cargoCredits), lead->cargoHasGems ? "GEMS" : "ORE");
             stCol = lead->cargoHasGems ? IM_COL32(210, 120, 255, 255) : IM_COL32(255, 210, 68, 255);
@@ -1274,11 +1277,15 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
             ImGui::PopStyleColor(2);
             ImGui::SetWindowFontScale(1.0f);
         }
-        const char* hint = def->canDeploy
-            ? "[A] Atk-Move  [G] Guard  [C] Stance  [D] Deploy"
-            : ((def->category == UnitCategory::Building)
-               ? "[RMB] Set Rally Point  |  REPAIR / SELL"
-               : "[A] Atk-Move  [X] Scatter  [C] Stance  [Ctrl+1..9]");
+        const char* hint = (lead->defId == "sov_mcv" || lead->defId == "all_mcv")
+            ? "[D] Deploy -> Construction Yard  |  [X] Scatter"
+            : ((lead->defId == "sov_conyard" || lead->defId == "all_conyard")
+               ? "[D] Pack Up -> MCV  |  REPAIR / SELL"
+               : (def->canDeploy
+                  ? "[A] Atk-Move  [G] Guard  [C] Stance  [D] Deploy"
+                  : ((def->category == UnitCategory::Building)
+                     ? "[RMB] Set Rally Point  |  REPAIR / SELL"
+                     : "[A] Atk-Move  [X] Scatter  [C] Stance  [Ctrl+1..9]")));
         dl->AddText(ImGui::GetFont(), 10.6f * scale, ImVec2(tx, barY + barH + 22.0f * scale), IM_COL32(175, 192, 212, 220), hint);
     }
     ImGui::End();

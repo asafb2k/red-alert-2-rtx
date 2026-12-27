@@ -107,6 +107,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--polish-proof") { cfg.polishProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--typhoon-proof") { cfg.typhoonProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--sonar-proof") { cfg.sonarProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--mcv-proof") { cfg.mcvProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -386,7 +387,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.sonarProof) {
+            if (cfg.mcvProof) {
+                sim.InitMcvProofShowcase();
+                // Dramatic 4K Hero Showcase of Gold #40 sov_mcv v2.5 (SMCV) + Unfolding sov_conyard + Soviet Expansion!
+                scene.Camera().target   = { 30.0f, 2.2f,  1.5f};
+                scene.Camera().distance = 36.5f;
+                scene.Camera().pitchDeg = 28.5f;
+                scene.Camera().yawDeg   = -16.0f;
+                scene.Camera().fovDeg   = 38.0f;
+            } else if (cfg.sonarProof) {
                 sim.InitSonarProofShowcase();
                 // Dramatic 4K Pure-PBR Selection Brackets + Anti-Submarine Sonar Ping Reveal showcase in Coastal Harbor Basin!
                 scene.Camera().target   = { 0.5f, 2.2f, 5.5f};
@@ -1049,10 +1058,10 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof);
         hudState.showProfiler = cfg.polishProof;
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
-        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof) hudState.preferredBuildTab = 3; // VEH tab showing armor/air cameos!
+        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof) hudState.preferredBuildTab = 3; // VEH tab showing Soviet MCV $3000 & armor cameos!
         if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof || cfg.typhoonProof || cfg.sonarProof) hudState.preferredBuildTab = 4; // NAV tab showing Typhoon Sub $1000 + Dreadnought $2000 cameos!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
@@ -1146,7 +1155,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.sonarProof) {
+                if (cfg.mcvProof) {
+                    proofName = "/proof_sov_mcv_4k.png";
+                } else if (cfg.sonarProof) {
                     proofName = "/proof_sonar_reveal_4k.png";
                 } else if (cfg.typhoonProof) {
                     proofName = "/proof_typhoon_sub_4k.png";

@@ -910,9 +910,10 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                     loc = loc * glm::translate(glm::mat4(1), {0.0f, 0.0f, -e.recoilOffset});
                     loc = loc * glm::rotate(glm::mat4(1), -e.barrelPitchRad, {1, 0, 0});
                 }
-            } else if (u.find("WHEEL") != std::string::npos) {
-                if (e.defId == "sov_demo_truck") {
-                    // +X-forward 6x6 wheels roll cleanly around local Z axle!
+            } else if (u.find("WHEEL") != std::string::npos ||
+                       (e.defId == "sov_mcv" && (u.find("SPROCKET") != std::string::npos || u.find("IDLER") != std::string::npos))) {
+                if (e.defId == "sov_demo_truck" || e.defId == "sov_mcv") {
+                    // +X-forward 6x6 / quad-track wheels, sprockets & idlers roll cleanly around local Z axle!
                     loc = loc * glm::rotate(glm::mat4(1), -e.wheelRollRad, {0, 0, 1});
                 } else {
                     loc = loc * glm::rotate(glm::mat4(1), e.wheelRollRad, {1, 0, 0});
@@ -924,10 +925,10 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 } else {
                     loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {0, 0, 1});
                 }
-            } else if (u.find("CRANE") != std::string::npos && !e.isHulk && !e.lowPower) {
+            } else if (u.find("CRANE") != std::string::npos && e.defId != "sov_mcv" && !e.isHulk && !e.lowPower) {
                 loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * 0.45f + float(e.id)) * 0.35f, {0, 1, 0});
             } else if ((u.find("RADAR") != std::string::npos || u.find("DISH") != std::string::npos ||
-                        u.find("CHRONO") != std::string::npos || u.find("RING") != std::string::npos) &&
+                        u.find("CHRONO") != std::string::npos || (u.find("RING") != std::string::npos && e.defId != "sov_mcv")) &&
                        !e.isHulk && !e.lowPower && (e.category == UnitCategory::Building || def->moveDomain == MoveDomain::Naval)) {
                 loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {0, 1, 0});
             } else if (u.find("SCOOP") != std::string::npos && !e.isHulk) {
@@ -1025,8 +1026,9 @@ void Scene::SyncFromSimulation(const Simulation& sim,
 
         // Classic RA2 Glowing 3D Ground/Water Corner Selection Brackets (Pure-PBR Hulls, ZERO Green Wash!)
         if (e.selected && !e.isHulk) {
-            float halfL = (def->moveDomain == MoveDomain::Naval) ? (def->radius * 1.48f) : std::max(def->radius * 1.08f, 1.45f);
-            float halfW = (def->moveDomain == MoveDomain::Naval) ? (def->radius * 0.72f) : std::max(def->radius * 1.08f, 1.45f);
+            bool isMcv = (e.defId == "sov_mcv" || e.defId == "all_mcv");
+            float halfL = isMcv ? 5.65f : ((def->moveDomain == MoveDomain::Naval) ? (def->radius * 1.48f) : std::max(def->radius * 1.08f, 1.45f));
+            float halfW = isMcv ? 2.85f : ((def->moveDomain == MoveDomain::Naval) ? (def->radius * 0.72f) : std::max(def->radius * 1.08f, 1.45f));
             float legL  = std::clamp(halfL * 0.36f, 0.55f, 2.2f);
             float legW  = std::clamp(halfW * 0.42f, 0.55f, 1.9f);
             float by = (def->moveDomain == MoveDomain::Naval)

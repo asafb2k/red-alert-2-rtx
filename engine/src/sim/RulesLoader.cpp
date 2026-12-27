@@ -16,7 +16,7 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
     defs_ = {
         // ---- ALLIED BUILDINGS ----
         {"all_conyard", "GACNST", "Allied Construction Yard", Faction::Allies, UnitCategory::Building,
-         3000, 10.0f, 1500.0f, 0.0f, 6.8f, 9.2f, +100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
+         3000, 10.0f, 1500.0f, 0.0f, 6.8f, 9.2f, +100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, true, 0.0f, ""},
         {"all_power_plant", "GAPOWR", "Power Plant", Faction::Allies, UnitCategory::Building,
          800, 4.0f, 750.0f, 0.0f, 4.6f, 9.3f, +350, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_conyard"},
         {"all_refinery", "GAREFN", "Ore Refinery", Faction::Allies, UnitCategory::Building,
@@ -62,7 +62,7 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
 
         // ---- SOVIET BUILDINGS ----
         {"sov_conyard", "NACNST", "Soviet Construction Yard", Faction::Soviet, UnitCategory::Building,
-         3000, 10.0f, 1600.0f, 0.0f, 6.8f, 9.5f, +100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
+         3000, 10.0f, 1600.0f, 0.0f, 6.8f, 9.5f, +100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, true, 0.0f, ""},
         {"sov_tesla_reactor", "NAPOWR", "Tesla Reactor", Faction::Soviet, UnitCategory::Building,
          600, 4.0f, 800.0f, 0.0f, 5.4f, 6.4f, +350, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_conyard"},
         {"sov_refinery", "NAREFN", "Soviet Ore Refinery", Faction::Soviet, UnitCategory::Building,
@@ -89,6 +89,8 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
          100, 1.6f, 125.0f, 5.0f, 0.75f, 1.9f, 0, WeaponKind::Bullet, 15.0f, 15.0f, 0.50f, false, true, false, false, false, false, 0.0f, "sov_barracks"},
 
         // ---- SOVIET VEHICLES & AIR ----
+        {"sov_mcv", "SMCV", "Soviet MCV", Faction::Soviet, UnitCategory::Vehicle,
+         3000, 9.0f, 1000.0f, 4.8f, 3.4f, 4.9f, 0, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, true, 0.0f, "sov_war_factory"},
         {"sov_war_miner", "HARV", "War Miner", Faction::Soviet, UnitCategory::Vehicle,
          1400, 5.5f, 1150.0f, 5.2f, 2.8f, 4.1f, 0, WeaponKind::Bullet, 18.0f, 14.0f, 0.7f, false, true, true, true, false, false, 0.0f, "sov_war_factory"},
         {"sov_terror_drone", "DRON", "Terror Drone", Faction::Soviet, UnitCategory::Vehicle,
@@ -197,7 +199,7 @@ float RulesLoader::CanonicalTargetMeters(const UnitDef& def) {
     if (id == "all_chrono_miner") return 8.8f;
     if (id == "sov_war_miner")    return 9.0f;
     if (id == "sov_apocalypse")   return 9.4f;
-    if (id == "all_mcv")          return 10.4f;
+    if (id == "all_mcv" || id == "sov_mcv") return 10.4f;
     return 6.8f;
 }
 

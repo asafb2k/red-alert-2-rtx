@@ -587,6 +587,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 25.5f,  -5.5f}, -kPi * 0.5f);
         SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 25.5f,   5.5f}, -kPi * 0.5f);
         SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 25.0f,  24.5f}, -kPi * 0.5f);
+        SpawnEntity("sov_mcv",             Faction::Soviet, { 44.0f,   1.0f}, -kPi * 0.5f);
         SpawnEntity("sov_war_miner",       Faction::Soviet, { 40.0f, -42.0f}, -0.8f);
         SpawnEntity("sov_rhino",           Faction::Soviet, { 26.5f, -18.0f}, -kPi * 0.5f);
         SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 26.5f,  18.0f}, -kPi * 0.5f);
@@ -655,6 +656,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 26.5f,   6.0f}, -kPi * 0.5f);
         SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 26.0f,  19.2f}, -kPi * 0.5f);
         SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 26.0f, -19.2f}, -kPi * 0.5f);
+        SpawnEntity("sov_mcv",             Faction::Soviet, { 44.0f,   1.0f}, -kPi * 0.5f);
         SpawnEntity("sov_war_miner",       Faction::Soviet, { 40.5f, -42.0f}, -0.8f);
         SpawnEntity("sov_terror_drone",    Faction::Soviet, { 28.5f, -29.0f}, -kPi * 0.5f);
         SpawnEntity("sov_terror_drone",    Faction::Soviet, { 28.5f,  29.0f}, -kPi * 0.5f);
@@ -720,6 +722,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 22.0f,  18.5f}, -kPi * 0.5f);
     SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f,  15.8f}, kPi);
     SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f, -16.2f}, kPi);
+    SpawnEntity("sov_mcv",             Faction::Soviet, { 50.5f,   2.0f}, -kPi * 0.5f);
     SpawnEntity("sov_war_miner",       Faction::Soviet, { 31.5f, -34.5f}, -0.8f);
     SpawnEntity("sov_terror_drone",    Faction::Soviet, { 20.5f,  -5.2f}, -kPi * 0.5f);
     SpawnEntity("sov_terror_drone",    Faction::Soviet, { 20.5f,   5.2f}, -kPi * 0.5f);
@@ -796,7 +799,7 @@ void Simulation::UpdateTrailer32GoldDirector(float prevT, float curT) {
         int aLane = 0, sLane = 0;
         for (auto& e : entities_) {
             if (e.isHulk || e.category != UnitCategory::Vehicle) continue;
-            if (e.defId == "all_chrono_miner" || e.defId == "sov_war_miner" || e.defId == "all_mcv") continue;
+            if (e.defId == "all_chrono_miner" || e.defId == "sov_war_miner" || e.defId == "all_mcv" || e.defId == "sov_mcv") continue;
             if (e.faction == Faction::Allies) {
                 float tz = (aLane % 2 == 0) ? -2.2f : 2.2f;
                 e.path = {{-9.5f - float((aLane / 2) * 5), tz}};
@@ -1705,13 +1708,21 @@ std::string Simulation::EntityDefId(uint32_t id) const {
 
 void Simulation::OrderDeploy(const std::vector<uint32_t>& ids) {
     bool toggled = false;
-    std::vector<uint32_t> mcvToRemove;
-    struct PendingConYard { std::string defId; Faction faction; glm::vec2 xz; float heading; };
-    std::vector<PendingConYard> newYards;
+    std::vector<uint32_t> toRemove;
+    struct PendingSwap {
+        std::string defId;
+        Faction faction;
+        glm::vec2 xz;
+        float heading;
+        float hpFrac;
+        bool wasSelected;
+        bool isConYard;
+    };
+    std::vector<PendingSwap> pendingSwaps;
 
     for (uint32_t id : ids) {
         Entity* e = FindEntity(id);
-        if (!e) continue;
+        if (!e || e->isHulk || e->selling) continue;
         const UnitDef* d = rules_.Find(e->defId);
         if (!d || !d->canDeploy) continue;
 
@@ -1719,11 +1730,23 @@ void Simulation::OrderDeploy(const std::vector<uint32_t>& ids) {
             // Manual Tactical-Nuke Detonation on Deploy [D]!
             if (DetonateDemoTruck(e->id)) toggled = true;
         } else if (e->defId == "all_mcv" || e->defId == "sov_mcv") {
-            // Deploy MCV -> Construction Yard on clear ground!
+            // Authentic RA2 MCV Deploy -> Construction Yard (0.85s hydraulic unfold!) on clear ground!
             if (map_.IsBuildable(e->pos.x, e->pos.z, 4.5f)) {
                 std::string cyId = (e->faction == Faction::Allies) ? "all_conyard" : "sov_conyard";
-                newYards.push_back({cyId, e->faction, {e->pos.x, e->pos.z}, e->faction == Faction::Allies ? 0.0f : kPi});
-                mcvToRemove.push_back(e->id);
+                float hpFrac = std::clamp(e->hp / std::max(e->maxHp, 1.0f), 0.1f, 1.0f);
+                pendingSwaps.push_back({cyId, e->faction, {e->pos.x, e->pos.z},
+                                        e->faction == Faction::Allies ? 0.0f : kPi, hpFrac, e->selected, true});
+                toRemove.push_back(e->id);
+                toggled = true;
+            }
+        } else if (e->defId == "all_conyard" || e->defId == "sov_conyard") {
+            // Authentic RA2 Construction Yard Pack-Up -> Mobile Construction Vehicle (MCV repositioning!)
+            if (e->buildProgress >= 0.99f) {
+                std::string mcvId = (e->faction == Faction::Allies) ? "all_mcv" : "sov_mcv";
+                float hpFrac = std::clamp(e->hp / std::max(e->maxHp, 1.0f), 0.1f, 1.0f);
+                pendingSwaps.push_back({mcvId, e->faction, {e->pos.x, e->pos.z},
+                                        e->faction == Faction::Allies ? kPi * 0.5f : -kPi * 0.5f, hpFrac, e->selected, false});
+                toRemove.push_back(e->id);
                 toggled = true;
             }
         } else {
@@ -1734,18 +1757,36 @@ void Simulation::OrderDeploy(const std::vector<uint32_t>& ids) {
         }
     }
 
-    if (!mcvToRemove.empty()) {
+    if (!toRemove.empty()) {
         entities_.erase(std::remove_if(entities_.begin(), entities_.end(),
                                        [&](const Entity& ent) {
-                                           return std::find(mcvToRemove.begin(), mcvToRemove.end(), ent.id) != mcvToRemove.end();
+                                           return std::find(toRemove.begin(), toRemove.end(), ent.id) != toRemove.end();
                                        }),
                         entities_.end());
-        for (const auto& cy : newYards) {
-            uint32_t cyId = SpawnEntity(cy.defId, cy.faction, cy.xz, cy.heading, 0.12f); // unfolds via 0.85s RA2 hydraulic unfold + clip reveal!
-            if (Entity* b = FindEntity(cyId)) b->unfoldProgress = 0.0f;
-            if (audio_) audio_->PlaySfx(SfxType::BuildUnfold, {cy.xz.x, BattlefieldMap::HeightAt(cy.xz.x, cy.xz.y), cy.xz.y}, 0.80f);
+        bool deployedAnyYard = false;
+        for (const auto& sw : pendingSwaps) {
+            float initProg = sw.isConYard ? 0.12f : 1.0f;
+            uint32_t newId = SpawnEntity(sw.defId, sw.faction, sw.xz, sw.heading, initProg);
+            if (Entity* b = FindEntity(newId)) {
+                b->hp = std::max(50.0f, b->maxHp * sw.hpFrac);
+                b->selected = sw.wasSelected;
+                if (sw.isConYard) {
+                    b->unfoldProgress = 0.0f; // 0.85s RA2 hydraulic unfold + clip reveal!
+                    deployedAnyYard = true;
+                    popups_.push_back({b->pos + glm::vec3(0.0f, 5.2f, 0.0f), "DEPLOYING CONYARD!",
+                                       (sw.faction == Faction::Allies) ? glm::vec3(0.32f, 0.88f, 1.0f) : glm::vec3(1.0f, 0.42f, 0.32f),
+                                       0.0f, 2.4f});
+                    if (sw.faction == playerFaction_) {
+                        PushAlert("NEW CONSTRUCTION OPTIONS", {0.42f, 0.96f, 0.52f}, SfxType::BuildComplete, false, sw.xz, false);
+                    }
+                } else {
+                    popups_.push_back({b->pos + glm::vec3(0.0f, 4.4f, 0.0f), "CONYARD PACKED -> MCV",
+                                       {1.0f, 0.86f, 0.34f}, 0.0f, 2.2f});
+                }
+            }
+            if (audio_) audio_->PlaySfx(SfxType::BuildUnfold, {sw.xz.x, BattlefieldMap::HeightAt(sw.xz.x, sw.xz.y), sw.xz.y}, 0.80f);
         }
-        if (audio_) audio_->PlayUi(SfxType::BuildComplete);
+        if (deployedAnyYard && audio_) audio_->PlayUi(SfxType::BuildComplete);
     } else if (toggled && audio_) {
         audio_->PlayUi(SfxType::UiClick);
     }
@@ -3939,6 +3980,59 @@ void Simulation::InitSonarProofShowcase() {
     RA2R_INFO("Simulation: Pure-PBR 3D Selection Brackets + Anti-Sub Sonar Ping Reveal Showcase initialized");
 }
 
+void Simulation::InitMcvProofShowcase() {
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    showcaseMode_ = true;
+    players_[1].credits = 12500;
+
+    // Clear the sunlit eastern Soviet expansion plaza so Gold #40 sov_mcv & unfolding sov_conyard have ZERO foreground occlusion!
+    entities_.erase(std::remove_if(entities_.begin(), entities_.end(), [](const Entity& e) {
+        if (e.faction == Faction::Soviet && e.pos.x >= 16.0f && e.pos.x <= 50.0f &&
+            e.pos.z >= -18.0f && e.pos.z <= 24.0f) {
+            return true;
+        }
+        return e.defId == "sov_kirov" || e.defId == "sov_mcv";
+    }), entities_.end());
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO Gold Stamp #40 Soviet MCV v2.5 (SMCV) rolling proudly across the sunlit foreground plaza in 100% Pure 4K PBR!
+    uint32_t heroMcv = SpawnEntity("sov_mcv", Faction::Soviet, {25.5f, 3.5f}, -kPi * 0.68f);
+    if (Entity* m = FindEntity(heroMcv)) {
+        m->selected = true;
+        m->wheelRollRad = 1.85f;
+        m->path = {{19.5f, 7.5f}};
+    }
+
+    // 2. Second Soviet MCV mid-deploy unfolding live into sov_conyard right beside hero MCV (0.85s hydraulic unfold + scanlines!)
+    uint32_t unfoldCy = SpawnEntity("sov_conyard", Faction::Soviet, {36.5f, -7.5f}, kPi, 0.72f);
+    if (Entity* cy = FindEntity(unfoldCy)) {
+        cy->unfoldProgress = 0.56f;
+        popups_.push_back({cy->pos + glm::vec3(0.0f, 6.0f, 0.0f), "DEPLOYING CONYARD! [D]",
+                           {1.0f, 0.42f, 0.30f}, 0.0f, 3.5f});
+    }
+
+    // 3. Battle-damaged Soviet MCV (_D, 36% HP) with socket-driven smoke/fire + Soviet Rhino & Apocalypse escort!
+    uint32_t dmgMcv = SpawnEntity("sov_mcv", Faction::Soviet, {38.5f, 7.5f}, -kPi * 0.58f);
+    if (Entity* dm = FindEntity(dmgMcv)) {
+        dm->hp = dm->maxHp * 0.36f;
+    }
+    SpawnEntity("sov_rhino",      Faction::Soviet, {18.5f, -5.0f}, -kPi * 0.48f);
+    SpawnEntity("sov_apocalypse", Faction::Soviet, {19.0f,  9.5f}, -kPi * 0.52f);
+    SpawnEntity("sov_tesla_coil", Faction::Soviet, {16.0f, -10.5f}, kPi);
+    SpawnEntity("sov_war_factory",Faction::Soviet, {50.0f, -18.5f}, kPi);
+
+    // Subtle background Tesla Coil arc for rich live RT specular reflections on the wet asphalt & chrome cranes
+    glm::vec3 tcN(16.0f, BattlefieldMap::HeightAt(16.0f, -10.5f) + 8.4f, -10.5f);
+    beams_.push_back({tcN, {2.5f, 2.0f, -5.5f}, {0.22f, 0.80f, 1.0f}, 0.14f, 8.8f, 0.0f, 3.5f, true});
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #40 sov_mcv v2.5 (SMCV) Deploy & ConYard Unfold Proof Showcase initialized");
+}
+
 void Simulation::InitTyphoonProofShowcase() {
     InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
     showcaseMode_ = true;
@@ -5343,11 +5437,11 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     log += liveSwitchOk ? "[PASS] Live Map Switch (RiverCrossing <-> CoastalHarbor) & Terrain Sync\n"
                         : "[FAIL] Live Map Switch / Terrain Sync\n";
 
-    // 45. Test Canonical 5.0m/cell Scale Bounds Sanity Audit across all 40 RA2 Elements!
-    bool all40Positive = (rules_.AllDefs().size() >= 40);
+    // 45. Test Canonical 5.0m/cell Scale Bounds Sanity Audit across all 41 RA2 Elements!
+    bool all41Positive = (rules_.AllDefs().size() >= 41);
     for (const auto& def : rules_.AllDefs()) {
         float t = RulesLoader::CanonicalTargetMeters(def);
-        if (!std::isfinite(t) || t < 1.5f || t > 30.0f) all40Positive = false;
+        if (!std::isfinite(t) || t < 1.5f || t > 30.0f) all41Positive = false;
     }
     auto targetOf = [&](const char* id) -> float {
         const UnitDef* d = rules_.Find(id);
@@ -5361,6 +5455,7 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
         (targetOf("all_grizzly") <= targetOf("sov_rhino")) &&
         (targetOf("sov_rhino") < targetOf("sov_apocalypse")) &&
         (targetOf("sov_apocalypse") < targetOf("all_mcv")) &&
+        (std::fabs(targetOf("sov_mcv") - targetOf("all_mcv")) < 0.01f) &&
         (targetOf("all_mcv") < targetOf("sov_typhoon")) &&
         (targetOf("sov_typhoon") < targetOf("sov_dreadnought")) &&
         (targetOf("sov_dreadnought") < targetOf("sov_kirov")) &&
@@ -5368,9 +5463,9 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
         (std::fabs(targetOf("sov_tesla_reactor") - 15.0f) < 0.01f) &&
         (std::fabs(targetOf("all_conyard") - 20.0f) < 0.01f) &&
         (std::fabs(targetOf("sov_war_factory") - 25.0f) < 0.01f);
-    bool scaleAuditOk = all40Positive && hierarchyOk;
+    bool scaleAuditOk = all41Positive && hierarchyOk;
     allOk = allOk && scaleAuditOk;
-    log += scaleAuditOk ? "[PASS] Canonical Scale Bounds Sanity Audit across 40 Elements\n"
+    log += scaleAuditOk ? "[PASS] Canonical Scale Bounds Sanity Audit across 41 Elements\n"
                         : "[FAIL] Canonical Scale Bounds Audit\n";
 
     // 46. Test Ore/Gem Realistic Waist-Height Scale Bounds & Harbor Channel Clearing!
@@ -5945,6 +6040,58 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && sonarTargetOk;
     log += sonarTargetOk ? "[PASS] Submarine Sonar-Revealed Target Acquisition\n"
                          : "[FAIL] Submarine Sonar-Revealed Target Acquisition\n";
+
+    // 73. Test Gold #40 sov_mcv (SMCV) Drive + Heavy Crush + [D] Deploy -> sov_conyard 0.85s Unfold!
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t sMcv = SpawnEntity("sov_mcv", Faction::Soviet, {36.0f, 0.0f}, -kPi * 0.5f);
+    OrderMove({sMcv}, {28.0f, 0.0f});
+    for (int step = 0; step < 20; ++step) Tick(0.05f);
+    bool mcvDrove = FindEntity(sMcv) && (FindEntity(sMcv)->pos.x < 33.5f) && (FindEntity(sMcv)->wheelRollRad > 0.5f);
+    bool isHeavyCrush = IsHeavyCrusher("sov_mcv");
+    if (Entity* m = FindEntity(sMcv)) { m->path.clear(); m->selected = true; }
+    OrderDeploy({sMcv});
+    uint32_t deployedCyId = 0;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_conyard") deployedCyId = e.id;
+    }
+    bool mcvReplaced = (FindEntity(sMcv) == nullptr) && (deployedCyId != 0) &&
+                       FindEntity(deployedCyId)->unfoldProgress < 0.1f && FindEntity(deployedCyId)->selected;
+    for (int step = 0; step < 25; ++step) Tick(0.05f);
+    bool cyUnfolded = FindEntity(deployedCyId) && (FindEntity(deployedCyId)->unfoldProgress >= 0.99f);
+    bool sovMcvOk = mcvDrove && isHeavyCrush && mcvReplaced && cyUnfolded;
+    allOk = allOk && sovMcvOk;
+    log += sovMcvOk ? "[PASS] Gold #40 sov_mcv (SMCV) Drive + D Deploy -> sov_conyard Unfold\n"
+                    : "[FAIL] Gold #40 sov_mcv Drive / Deploy -> sov_conyard\n";
+
+    // 74. Test Dual-Faction ConYard Pack-Up (conyard -> MCV) & Re-Deploy Cycle (Allies & Soviet)!
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t sCy = SpawnEntity("sov_conyard", Faction::Soviet, {38.0f, 0.0f}, kPi, 1.0f);
+    uint32_t aCy = SpawnEntity("all_conyard", Faction::Allies, {-38.0f, 0.0f}, 0.0f, 1.0f);
+    if (Entity* s = FindEntity(sCy)) { s->hp = s->maxHp * 0.70f; s->selected = true; }
+    if (Entity* a = FindEntity(aCy)) { a->hp = a->maxHp * 0.60f; }
+    OrderDeploy({sCy, aCy});
+    uint32_t packedSovMcv = 0, packedAllMcv = 0;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_mcv") packedSovMcv = e.id;
+        if (!e.isHulk && e.defId == "all_mcv") packedAllMcv = e.id;
+    }
+    bool packedBoth = (FindEntity(sCy) == nullptr) && (FindEntity(aCy) == nullptr) &&
+                      (packedSovMcv != 0) && (packedAllMcv != 0) &&
+                      (std::fabs(FindEntity(packedSovMcv)->hp / FindEntity(packedSovMcv)->maxHp - 0.70f) < 0.05f) &&
+                      (std::fabs(FindEntity(packedAllMcv)->hp / FindEntity(packedAllMcv)->maxHp - 0.60f) < 0.05f);
+    // Re-deploy both packed MCVs back into Construction Yards!
+    OrderDeploy({packedSovMcv, packedAllMcv});
+    int reSovCy = 0, reAllCy = 0;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_conyard") reSovCy++;
+        if (!e.isHulk && e.defId == "all_conyard") reAllCy++;
+    }
+    bool packRedeployOk = packedBoth && (reSovCy == 1) && (reAllCy == 1);
+    allOk = allOk && packRedeployOk;
+    log += packRedeployOk ? "[PASS] Dual-Faction ConYard Pack-Up (conyard -> MCV) & Re-Deploy Cycle\n"
+                          : "[FAIL] Dual-Faction ConYard Pack-Up & Re-Deploy\n";
 
     outReport = log;
     return allOk;

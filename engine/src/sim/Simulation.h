@@ -277,6 +277,7 @@ public:
     void InitPolishProofShowcase();
     void InitTyphoonProofShowcase();
     void InitSonarProofShowcase();
+    void InitMcvProofShowcase();
     int  EmitSonarPing(Faction emitterFaction, glm::vec2 centerXZ, float radius = 26.0f);
     const std::vector<ActiveSonarRing>& SonarRings() const { return sonarRings_; }
     UnitStance CycleStance(const std::vector<uint32_t>& ids);

@@ -198,6 +198,7 @@ struct AppConfig {
     bool polishProof = false;       // --polish-proof: 4K proof of Building Unfold, Unit Stances & Live F4 Vulkan RT Profiler!
     bool typhoonProof = false;      // --typhoon-proof: 4K proof of Gold #39 sov_typhoon v1.3 Stealth Dive/Surface & Torpedoes!
     bool sonarProof = false;        // --sonar-proof: 4K proof of Pure-PBR 3D Corner Brackets & Anti-Sub Sonar Ping Reveal!
+    bool mcvProof = false;          // --mcv-proof: 4K proof of Gold #40 sov_mcv v2.5 Drive, Deploy -> sov_conyard Unfold & Pack-Up!
 };
 
 struct PassTimingsMs {
