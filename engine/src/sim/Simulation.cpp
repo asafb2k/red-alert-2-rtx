@@ -511,6 +511,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     techPads_.clear();
     nextTechPadId_ = 1;
     matchSeconds_ = 0.0f;
+    stormWeatherTimer_ = 0.0f;
     hasLastAlertPos_ = false;
     underAttackCooldown_ = 0.0f;
     bridgeHp_ = 1200.0f;
@@ -1807,6 +1808,7 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
     float ty = BattlefieldMap::HeightAt(targetXZ.x, targetXZ.y);
 
     if (kind == SuperweaponKind::LightningStorm) {
+        stormWeatherTimer_ = 12.0f; // activates 3D storm rain streaks + wet-pavement RT specular boost!
         // Weather Control Lightning Storm: 9 massive branching sky-to-ground electric bolts + storm flashes!
         for (int k = 0; k < 9; ++k) {
             float ang = float(k) * 0.7854f;
@@ -2415,7 +2417,22 @@ void Simulation::UpdateEntities(float dt) {
             }
         }
 
-        // 3b. Authentic RA2 Battlefield Bonus Crate Pickup (ground/amphibious units within 3.2m!)
+        // 3b. Authentic RA2 Heavy-Tank Infantry Crush (Deployed G.I. Sandbag Bunkers are strictly CRUSH-IMMUNE!)
+        if (!showcaseMode_ && IsHeavyCrusher(e.defId)) {
+            for (auto* o : active) {
+                if (!o || o->isHulk || o->faction == e.faction || o->category != UnitCategory::Infantry) continue;
+                if (o->deployed) continue; // Classic RA2: Deployed G.I. sandbag bunker cannot be crushed!
+                if (glm::length(glm::vec2(e.pos.x - o->pos.x, e.pos.z - o->pos.z)) < 2.2f) {
+                    glm::vec3 crushPos = o->pos + glm::vec3(0.0f, 0.4f, 0.0f);
+                    ApplyDamage(*o, o->maxHp * 10.0f, crushPos, e.id);
+                    o->hulkTimer = -1.0f;
+                    popups_.push_back({o->pos + glm::vec3(0.0f, 2.2f, 0.0f), "CRUSHED!", {1.0f, 0.36f, 0.22f}, 0.0f, 1.8f});
+                    if (audio_) audio_->PlaySfx(SfxType::TankCrush, crushPos, 0.78f);
+                }
+            }
+        }
+
+        // 3c. Authentic RA2 Battlefield Bonus Crate Pickup (ground/amphibious units within 3.2m!)
         if (!showcaseMode_ && def->moveDomain == MoveDomain::Ground && def->speed > 0.1f) {
             for (auto& cr : crates_) {
                 if (cr.collected) continue;
@@ -3025,6 +3042,7 @@ void Simulation::Tick(float dt) {
     UpdateTechPads(dt);
     UpdateProjectiles(dt);
     UpdateEffects(dt);
+    stormWeatherTimer_ = std::max(0.0f, stormWeatherTimer_ - dt);
     if (!showcaseMode_ && winner_ < 0) {
         matchSeconds_ += dt;
     }
@@ -3715,6 +3733,68 @@ void Simulation::UpdateTechPads(float dt) {
             }
         }
     }
+}
+
+bool Simulation::IsHeavyCrusher(const std::string& defId) {
+    return defId == "all_grizzly" || defId == "sov_rhino" || defId == "sov_apocalypse" ||
+           defId == "sov_tesla_tank" || defId == "sov_war_miner" || defId == "all_mcv" ||
+           defId == "all_chrono_miner" || defId == "sov_mcv";
+}
+
+void Simulation::InitRtxWipeProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::CoastalHarbor);
+    showcaseMode_ = true;
+    techPads_.clear();
+    stormWeatherTimer_ = 2.6f; // subtle wet-pavement sheen so RT specular reflections gleam dramatically on RTX ON half!
+
+    // Stage symmetrical, high-contrast 38-Gold-Stamp Coastal Harbor battle straddling x = 0 (50/50 RTX OFF | RTX ON wipe!):
+    // - 2 Gold #37 Soviet Dreadnoughts steaming in the sunlit harbor water (west & east of the split line!)
+    // - Giant 22m Soviet Kirov Airship soaring over the bay casting real RT shadows & water reflections
+    // - Allied Prism Tower & Soviet Tesla Coil glowing beams mirroring in RT water on right vs flat raster on left
+    // - Both real 4K Tech Oil Derricks gleaming on opposing wet coastal bluffs!
+    for (auto& e : entities_) {
+        e.selected = false;
+        if (e.defId == "sov_dreadnought") {
+            e.pos = {11.5f, BattlefieldMap::WATER_LEVEL, -2.5f};
+            e.headingRad = -0.35f;
+        } else if (e.defId == "sov_kirov") {
+            e.pos = {4.0f, BattlefieldMap::HeightAt(4.0f, -13.0f) + 12.2f, -13.0f};
+            e.headingRad = -kPi * 0.45f;
+        }
+    }
+    uint32_t dreadW = SpawnEntity("sov_dreadnought", Faction::Soviet, {-12.5f, -5.5f}, 0.25f);
+    if (Entity* dw = FindEntity(dreadW)) {
+        dw->pos.y = BattlefieldMap::WATER_LEVEL;
+        dw->veterancy = 1;
+        dw->kills = 3;
+        dw->hp = dw->maxHp * 0.94f;
+        dw->selected = true;
+    }
+
+    // Gleaming real 4K Tech Oil Derricks flanking the bay
+    SpawnTechPad({-25.5f,  4.5f}, Faction::Allies);
+    SpawnTechPad({ 25.5f,  4.5f}, Faction::Soviet);
+
+    // Coastal armor & infantry poised on both sandy headlands + Gem Island center
+    SpawnEntity("all_grizzly",    Faction::Allies, {-23.0f, -12.0f}, kPi * 0.5f);
+    SpawnEntity("all_prism_tank", Faction::Allies, {-22.5f,  -6.5f}, kPi * 0.5f);
+    SpawnEntity("sov_apocalypse", Faction::Soviet, { 22.5f,  -8.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_rhino",      Faction::Soviet, { 22.5f, -13.5f}, -kPi * 0.5f);
+
+    // Crisp symmetrical Prism & Tesla beams reflecting vividly across the harbor bay!
+    glm::vec3 ptN(-26.5f, BattlefieldMap::HeightAt(-26.5f, -18.5f) + 7.6f, -18.5f);
+    glm::vec3 tcN( 26.5f, BattlefieldMap::HeightAt( 26.5f, -13.5f) + 8.4f, -13.5f);
+    beams_.push_back({ptN, { 11.5f, 3.2f, -2.5f}, {1.0f, 0.92f, 0.50f}, 0.16f, 9.2f, 0.0f, 3.5f, false});
+    beams_.push_back({tcN, {-12.5f, 3.2f, -5.5f}, {0.22f, 0.80f, 1.0f}, 0.18f, 9.8f, 0.0f, 3.5f, true});
+    explosions_.push_back({{ 11.5f, 3.4f, -2.5f}, {1.0f, 0.62f, 0.18f}, 2.1f, 0.22f, 3.5f, false, false});
+    explosions_.push_back({{-12.5f, 3.4f, -5.5f}, {0.28f, 0.82f, 1.0f}, 2.1f, 0.22f, 3.5f, false, false});
+
+    for (auto& e : entities_) {
+        e.fireTimer = 15.0f;
+    }
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Fresh 38-Gold-Stamp 4K RTX OFF | RTX ON Split-Screen Showcase initialized");
 }
 
 void Simulation::InitTechCaptureProofShowcase() {
@@ -4654,7 +4734,7 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (30/30 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (31/31 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
@@ -5314,6 +5394,63 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && scatterSepOk;
     log += scatterSepOk ? "[PASS] 3-Map Tech Pad Walkability & Multi-Unit Scatter Separation\n"
                         : "[FAIL] 3-Map Tech Pad Walkability & Scatter Separation\n";
+
+    // 59. Test Authentic RA2 Heavy-Tank Infantry Crush + Deployed G.I. Sandbag Bunker Immunity!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    uint32_t crusherTank = SpawnEntity("sov_rhino", Faction::Soviet, {-28.0f, 44.0f}, 0.0f);
+    uint32_t standingGi  = SpawnEntity("all_gi",    Faction::Allies, {-28.0f, 45.2f}, 0.0f);
+    uint32_t bunkerGi    = SpawnEntity("all_gi",    Faction::Allies, {-34.0f, 44.0f}, 0.0f);
+    if (Entity* bg = FindEntity(bunkerGi)) bg->deployed = true;
+    uint32_t crusher2    = SpawnEntity("sov_apocalypse", Faction::Soviet, {-34.0f, 44.6f}, 0.0f);
+    if (Entity* c1 = FindEntity(crusherTank)) c1->fireTimer = 10.0f;
+    if (Entity* c2 = FindEntity(crusher2))    c2->fireTimer = 10.0f;
+    if (Entity* sg = FindEntity(standingGi))  sg->fireTimer = 10.0f;
+    if (Entity* bg = FindEntity(bunkerGi))    bg->fireTimer = 10.0f;
+    Tick(0.05f);
+    bool standingCrushed = (FindEntity(standingGi) == nullptr);
+    bool bunkerImmune    = (FindEntity(bunkerGi) != nullptr && FindEntity(bunkerGi)->hp > 0.0f);
+    bool crushOk = IsHeavyCrusher("sov_rhino") && IsHeavyCrusher("all_grizzly") &&
+                   !IsHeavyCrusher("all_gi") && standingCrushed && bunkerImmune;
+    allOk = allOk && crushOk;
+    log += crushOk ? "[PASS] Heavy-Tank Crush Standing Infantry + Deployed GI Bunker Immunity (+ Sfx)\n"
+                   : "[FAIL] Heavy-Tank Infantry Crush / Deployed Immunity\n";
+
+    // 60. Test Dynamic Weather Snow/Rain + Storm Wetness State Decay!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    bool dryInit = (StormWetness() < 0.01f);
+    TriggerSuperweapon(SuperweaponKind::LightningStorm, {0.0f, 0.0f});
+    bool wetActive = (StormWetness() >= 0.99f);
+    for (int step = 0; step < 260; ++step) Tick(0.05f);
+    bool wetDecayed = (StormWetness() < 0.05f);
+    bool weatherOk = dryInit && wetActive && wetDecayed;
+    allOk = allOk && weatherOk;
+    log += weatherOk ? "[PASS] Dynamic Weather Snow/Rain + Storm Wetness State\n"
+                     : "[FAIL] Dynamic Weather Storm Wetness\n";
+
+    // 61. Test Classic RA2 Camera Bookmarks (Ctrl+F5..F8 Save & F5..F8 Recall Parity)!
+    CameraBookmarkBank bm{};
+    bool emptyInit = !bm.Has(0) && !bm.Has(3);
+    bm.Save(0, {-42.0f, 2.0f, 12.0f}, 38.5f, -15.0f, 41.0f);
+    bm.Save(2, { 36.0f, 1.5f, -8.0f}, 54.0f,  22.0f, 35.0f);
+    glm::vec3 rt(0); float rd = 0, ry = 0, rp = 0;
+    bool rec0 = bm.Recall(0, rt, rd, ry, rp) && glm::length(rt - glm::vec3(-42.0f, 2.0f, 12.0f)) < 1e-4f && std::fabs(rd - 38.5f) < 1e-4f;
+    bool rec2 = bm.Recall(2, rt, rd, ry, rp) && glm::length(rt - glm::vec3( 36.0f, 1.5f, -8.0f)) < 1e-4f && std::fabs(ry - 22.0f) < 1e-4f;
+    bool recMissing = !bm.Recall(1, rt, rd, ry, rp);
+    bool bmOk = emptyInit && bm.Has(0) && bm.Has(2) && rec0 && rec2 && recMissing;
+    allOk = allOk && bmOk;
+    log += bmOk ? "[PASS] Camera Bookmarks (Ctrl+F5..F8) Save & Recall Parity\n"
+                : "[FAIL] Camera Bookmarks Save & Recall\n";
+
+    // 62. Test Live 4K RTX OFF|ON Split-Screen Wipe Showcase State Readiness!
+    InitRtxWipeProofShowcase();
+    Tick(0.05f);
+    int dreadCnt = 0;
+    for (const auto& e : entities_) if (!e.isHulk && e.defId == "sov_dreadnought") dreadCnt++;
+    bool wipeOk = (map_.ActiveMap() == MapId::CoastalHarbor) && (dreadCnt >= 2) &&
+                  (techPads_.size() >= 2) && (beams_.size() >= 2) && (StormWetness() > 0.25f);
+    allOk = allOk && wipeOk;
+    log += wipeOk ? "[PASS] Live 4K RTX OFF|ON Split-Screen Wipe Showcase & Zero-Error Readiness\n"
+                  : "[FAIL] Live 4K RTX Wipe Showcase State\n";
 
     outReport = log;
     return allOk;

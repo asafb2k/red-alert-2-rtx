@@ -103,6 +103,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--airwar-proof") { cfg.airwarProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--arctic-proof") { cfg.arcticProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "arctic"; cfg.biome = "snow"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--tech-proof") { cfg.techProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--wipe-proof") { cfg.wipeProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.splitWipe = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -382,7 +383,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.techProof) {
+            if (cfg.wipeProof) {
+                sim.InitRtxWipeProofShowcase();
+                // Dramatic 38-Gold-Stamp 4K 50/50 RTX OFF | RTX ON Split-Screen Showcase right across Coastal Harbor Basin:
+                // Dreadnoughts in sunlit RT water, Kirov overhead, Prism & Tesla beams reflecting across bay, Oil Derricks & wet shoreline!
+                scene.Camera().target   = {0.0f, 2.6f, -3.5f};
+                scene.Camera().distance = 58.0f;
+                scene.Camera().pitchDeg = 34.0f;
+                scene.Camera().yawDeg   = -6.0f;
+            } else if (cfg.techProof) {
                 sim.InitTechCaptureProofShowcase();
                 // Dramatic 4K showcase framing Allied G.I.s capturing the real 4K Tech Oil Derrick (+$25/s beacon + popup!)
                 // while an Allied tank squad scatters radially (X) across open grass to dodge an UNCROPPED Soviet Kirov bombing run!
@@ -1011,10 +1020,10 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof);
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
         if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof) hudState.preferredBuildTab = 3; // VEH tab showing armor/air cameos!
-        if (cfg.dreadnoughtProof || cfg.lineupProof) hudState.preferredBuildTab = 4; // NAV tab showing Dreadnought $2000 cameo!
+        if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof) hudState.preferredBuildTab = 4; // NAV tab showing Dreadnought $2000 cameo!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
                 // Showcase live 3D snapped 5.0m building placement grid on Arctic Snow proof capture!
@@ -1104,7 +1113,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.techProof) {
+                if (cfg.wipeProof) {
+                    proofName = "/proof_rtx_wipe_4k.png";
+                } else if (cfg.techProof) {
                     proofName = "/proof_tech_capture_4k.png";
                 } else if (cfg.arcticProof) {
                     proofName = "/proof_arctic_fjord_4k.png";
@@ -1263,7 +1274,26 @@ int main(int argc, char** argv) {
         else if (key == GLFW_KEY_EQUAL || (!c->hudState->splitEnabled && key == GLFW_KEY_RIGHT_BRACKET)) {
             c->hudState->gameSpeed = (c->hudState->gameSpeed < 0.75f) ? 1.0f : 2.0f;
         }
-        else if (key == GLFW_KEY_F6) { c->hudState->shroudEnabled = !c->hudState->shroudEnabled; }
+        else if (key >= GLFW_KEY_F5 && key <= GLFW_KEY_F8) {
+            int bmSlot = key - GLFW_KEY_F5; // 0..3 -> Bookmark 1..4
+            bool ctrl = (mods & GLFW_MOD_CONTROL) != 0;
+            bool shift = (mods & GLFW_MOD_SHIFT) != 0;
+            if (ctrl) {
+                c->scene->SaveCameraBookmark(bmSlot);
+                char bbuf[32];
+                snprintf(bbuf, sizeof(bbuf), "[BOOKMARK %d SAVED]", bmSlot + 1);
+                c->sim->PushAlert(bbuf, {0.42f, 0.92f, 1.0f}, ra2r::SfxType::UiClick);
+            } else if (!shift && c->scene->HasCameraBookmark(bmSlot)) {
+                c->scene->JumpCameraBookmark(bmSlot);
+                if (c->audio) c->audio->PlayUi(ra2r::SfxType::UiClick, 0.35f);
+            } else if (key == GLFW_KEY_F6) {
+                c->hudState->shroudEnabled = !c->hudState->shroudEnabled;
+            } else if (key == GLFW_KEY_F7) {
+                c->hudState->requestDemoStorm = true;
+            } else if (key == GLFW_KEY_F8) {
+                c->hudState->requestDemoNuke = true;
+            }
+        }
         else if (key == GLFW_KEY_R) { c->hudState->rtxEnabled = !c->hudState->rtxEnabled; }
         else if (key == GLFW_KEY_V) { c->hudState->splitEnabled = !c->hudState->splitEnabled; }
         else if (key >= GLFW_KEY_1 && key <= GLFW_KEY_9) {
@@ -1311,8 +1341,6 @@ int main(int argc, char** argv) {
         else if (key == GLFW_KEY_T) {
             c->sim->SelectAllSameType(c->hudState->playerFaction);
         }
-        else if (key == GLFW_KEY_F7)  { c->hudState->requestDemoStorm  = true; }
-        else if (key == GLFW_KEY_F8)  { c->hudState->requestDemoNuke   = true; }
         else if (key == GLFW_KEY_F9)  { c->hudState->requestDemoChrono = true; }
         else if (key == GLFW_KEY_F10) { c->hudState->requestDemoIron   = true; }
         else if (key == GLFW_KEY_H || key == GLFW_KEY_HOME) {

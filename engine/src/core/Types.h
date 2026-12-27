@@ -194,6 +194,7 @@ struct AppConfig {
     bool airwarProof = false;       // --airwar-proof: 4K proof of Air Command 4-pad Harrier VTOL sorties, Kirov bombing & Unit Card!
     bool arcticProof = false;       // --arctic-proof: 4K proof of 3rd map Arctic Snow Fjord, Bonus Crates & Squad Formations!
     bool techProof = false;         // --tech-proof: 4K proof of Neutral Tech Oil Pad Capture (+$25/s), X Scatter vs Kirov & Veteran Hotkeys!
+    bool wipeProof = false;         // --wipe-proof: Fresh 38-Gold-Stamp 4K RTX OFF | RTX ON Split-Screen Coastal Harbor Showcase!
 };
 
 struct PassTimingsMs {
@@ -213,6 +214,31 @@ struct EngineStats {
     uint64_t blasOriginalBytes = 0;
     uint64_t blasCompactedBytes = 0;
     PassTimingsMs timings{};
+};
+
+struct CameraBookmark {
+    bool set = false;
+    glm::vec3 target = glm::vec3(0.0f, 1.5f, 0.0f);
+    float distance = 44.0f;
+    float yawDeg   = 0.0f;
+    float pitchDeg = 46.0f;
+};
+
+struct CameraBookmarkBank {
+    CameraBookmark slots[4]{};
+    void Save(int slot, const glm::vec3& target, float distance, float yawDeg, float pitchDeg) {
+        if (slot < 0 || slot >= 4) return;
+        slots[slot] = {true, target, distance, yawDeg, pitchDeg};
+    }
+    bool Recall(int slot, glm::vec3& target, float& distance, float& yawDeg, float& pitchDeg) const {
+        if (slot < 0 || slot >= 4 || !slots[slot].set) return false;
+        target   = slots[slot].target;
+        distance = slots[slot].distance;
+        yawDeg   = slots[slot].yawDeg;
+        pitchDeg = slots[slot].pitchDeg;
+        return true;
+    }
+    bool Has(int slot) const { return (slot >= 0 && slot < 4) && slots[slot].set; }
 };
 
 } // namespace ra2r

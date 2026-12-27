@@ -266,6 +266,14 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                     s = (whine * 0.48f + FastNoise(v.seed) * 0.42f * clack) * env;
                     break;
                 }
+                case SfxType::TankCrush: {
+                    // Authentic RA2 heavy tank tread rumble + crisp mechanical armor crunch!
+                    float rumble = std::sin(t * kTwoPi * (56.0f * std::exp(-t * 4.5f) + 28.0f) * v.pitch) * 0.72f;
+                    float crunch = FastNoise(v.seed) * std::exp(-t * 14.0f) * 0.85f
+                                 + std::sin(t * kTwoPi * 185.0f) * std::exp(-t * 18.0f) * 0.35f;
+                    s = (rumble + crunch) * env * 0.72f;
+                    break;
+                }
                 case SfxType::BridgeCollapse: {
                     // Heavy steel girder groan + foaming water splash
                     float groan = std::sin(t * kTwoPi * (72.0f - 28.0f * normT)) * 0.65f;
@@ -405,7 +413,7 @@ bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
     const SfxType allTypes[] = {
         SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::FlakCannon, SfxType::TeslaArc, SfxType::PrismBeam,
         SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::KirovBombDrop, SfxType::ChronoWarp,
-        SfxType::TerrorDrone, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete, SfxType::CratePickup, SfxType::TechCapture,
+        SfxType::TerrorDrone, SfxType::TankCrush, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete, SfxType::CratePickup, SfxType::TechCapture,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,
         SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::SelectAck, SfxType::MoveAck,
         SfxType::AttackAck, SfxType::DeployAck

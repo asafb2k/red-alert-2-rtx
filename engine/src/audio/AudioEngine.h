@@ -24,6 +24,7 @@ enum class SfxType {
     KirovBombDrop,
     ChronoWarp,
     TerrorDrone,
+    TankCrush,
     BridgeCollapse,
     UiClick,
     BuildComplete,

@@ -429,6 +429,7 @@ void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         row("A / G / S / D",        "Attack-Move / Guard / Stop / Deploy (G.I. & MCV)");
         row("X / P / T",            "Scatter Squad / Select All Combat / Select Same Type");
         row("Ctrl+1..9 / 1..9",     "Assign / Recall Control Group (Dbl-Tap Centers)");
+        row("Ctrl+F5..F8 / F5..F8", "Save / Jump to Camera Bookmark (Slots 1-4)");
         row("Ctrl+Click",           "Force-Fire on Ground or Destructible Bridge");
         row("Space / H / Home",     "Jump to Last EVA Alert / Jump to Home ConYard");
         row("F11 / F12",            "Atomic JSON QuickSave / QuickLoad Skirmish");
@@ -1433,7 +1434,24 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
         }
     }
 
-    // 3. Marquee Drag Selection Box
+    // 3. Live RTX OFF | RTX ON Split-Screen Comparator Divider & Badges!
+    if (state.splitEnabled) {
+        float sx = std::clamp(state.splitX, 0.05f, 0.95f) * float(w);
+        dl->AddLine(ImVec2(sx, 0.0f), ImVec2(sx, float(h)), IM_COL32(255, 255, 255, 235), 2.5f * uiScale);
+        float badgeY = 58.0f * uiScale;
+        float bw = 132.0f * uiScale;
+        float bh = 28.0f * uiScale;
+        // Left: RTX OFF badge
+        dl->AddRectFilled(ImVec2(sx - bw - 12.0f * uiScale, badgeY), ImVec2(sx - 12.0f * uiScale, badgeY + bh), IM_COL32(18, 22, 30, 225), 4.0f);
+        dl->AddRect(ImVec2(sx - bw - 12.0f * uiScale, badgeY), ImVec2(sx - 12.0f * uiScale, badgeY + bh), IM_COL32(165, 175, 190, 220), 4.0f, 0, 1.5f * uiScale);
+        dl->AddText(ImGui::GetFont(), 15.0f * uiScale, ImVec2(sx - bw + 4.0f * uiScale, badgeY + 5.5f * uiScale), IM_COL32(220, 228, 240, 255), "<  RTX OFF");
+        // Right: RTX ON badge
+        dl->AddRectFilled(ImVec2(sx + 12.0f * uiScale, badgeY), ImVec2(sx + bw + 12.0f * uiScale, badgeY + bh), IM_COL32(10, 26, 46, 235), 4.0f);
+        dl->AddRect(ImVec2(sx + 12.0f * uiScale, badgeY), ImVec2(sx + bw + 12.0f * uiScale, badgeY + bh), IM_COL32(65, 210, 255, 255), 4.0f, 0, 1.8f * uiScale);
+        dl->AddText(ImGui::GetFont(), 15.0f * uiScale, ImVec2(sx + 28.0f * uiScale, badgeY + 5.5f * uiScale), IM_COL32(95, 230, 255, 255), "RTX ON  >");
+    }
+
+    // 4. Marquee Drag Selection Box
     if (state.draggingMarquee) {
         ImVec2 p0(std::min(state.marqueeStart.x, state.marqueeEnd.x), std::min(state.marqueeStart.y, state.marqueeEnd.y));
         ImVec2 p1(std::max(state.marqueeStart.x, state.marqueeEnd.x), std::max(state.marqueeStart.y, state.marqueeEnd.y));

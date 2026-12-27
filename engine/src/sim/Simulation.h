@@ -5,6 +5,7 @@
 #include "sim/Pathfinding.h"
 #include "audio/AudioEngine.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -249,6 +250,10 @@ public:
     void InitAirWarProofShowcase();
     void InitArcticFjordProofShowcase();
     void InitTechCaptureProofShowcase();
+    void InitRtxWipeProofShowcase();
+    static bool IsHeavyCrusher(const std::string& defId);
+    float StormWetness() const { return std::clamp(stormWeatherTimer_ / 4.0f, 0.0f, 1.0f); }
+    void SetStormWeatherTimer(float sec) { stormWeatherTimer_ = std::max(0.0f, sec); }
     uint32_t SpawnCrate(glm::vec2 xz, CrateKind kind);
     const std::vector<BonusCrate>& Crates() const { return crates_; }
     uint32_t SpawnTechPad(glm::vec2 xz, Faction initialOwner = Faction::Neutral);
@@ -375,6 +380,7 @@ private:
     std::vector<TechPad> techPads_;
     uint32_t nextTechPadId_ = 1;
     float matchSeconds_ = 0.0f;
+    float stormWeatherTimer_ = 0.0f;
     glm::vec2 lastAlertPos_ = glm::vec2(0.0f);
     bool hasLastAlertPos_ = false;
     float underAttackCooldown_ = 0.0f;

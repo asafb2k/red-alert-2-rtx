@@ -280,9 +280,23 @@ bool Scene::LoadAssetLabScene(const std::string& sceneJsonPath,
     return true;
 }
 
+void Scene::SaveCameraBookmark(int slot) {
+    bookmarks_.Save(slot, camera_.target, camera_.distance, camera_.yawDeg, camera_.pitchDeg);
+}
+
+bool Scene::JumpCameraBookmark(int slot) {
+    if (!bookmarks_.Recall(slot, camera_.target, camera_.distance, camera_.yawDeg, camera_.pitchDeg)) return false;
+    ResetTemporalHistory();
+    return true;
+}
+
+bool Scene::HasCameraBookmark(int slot) const {
+    return bookmarks_.Has(slot);
+}
+
 void Scene::PopulateFrameUBO(float timeSec, uint32_t frameIdx, uint32_t width, uint32_t height,
                              bool rtxEnabled, bool splitScreenEnabled, float splitScreenX,
-                             uint32_t todPreset, uint32_t activeLightCount) {
+                             uint32_t todPreset, uint32_t activeLightCount, float stormWetness) {
     float aspect = float(width) / float(std::max(height, 1u));
     glm::mat4 view = camera_.ViewMatrix();
     glm::mat4 proj = camera_.ProjMatrix(aspect);
@@ -402,7 +416,10 @@ void Scene::PopulateFrameUBO(float timeSec, uint32_t frameIdx, uint32_t width, u
 
     if (battlefieldMode_) {
         const auto& bf = registry_.Battlefield();
-        frameUBO_.terrainTexIds = {bf.splatDecalTex, static_cast<uint32_t>(activeMap_), 0u, 0u};
+        float effWet = std::clamp(std::max(stormWetness, (todPreset == 3u) ? 0.85f : 0.0f), 0.0f, 1.0f);
+        uint32_t wetBits = 0u;
+        std::memcpy(&wetBits, &effWet, sizeof(uint32_t));
+        frameUBO_.terrainTexIds = {bf.splatDecalTex, static_cast<uint32_t>(activeMap_), wetBits, 0u};
         frameUBO_.terrainBounds = {-BattlefieldMap::HALF_SIZE, -BattlefieldMap::HALF_SIZE,
                                    1.0f / BattlefieldMap::WORLD_SIZE, 1.0f / BattlefieldMap::WORLD_SIZE};
         for (int i = 0; i < 7; ++i) frameUBO_.terrainLayers[i] = bf.terrainLayers[i];
@@ -1472,6 +1489,37 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         }
     }
 
+    // 6. Dynamic Lightweight 3D Weather Flurries: Arctic Snowflakes & Storm Rain Streaks!
+    float stormWet = sim.StormWetness();
+    bool showRain = (stormWet > 0.05f) || (todPreset == 3u);
+    if (showRain) {
+        const int rainCount = 96;
+        glm::vec3 anchor = camera_.target;
+        for (int ri = 0; ri < rainCount; ++ri) {
+            uint32_t h0 = uint32_t(ri * 2654435761u + 17u);
+            float rx = (Hash1(h0) - 0.5f) * 64.0f;
+            float rz = (Hash1(h0 + 13u) - 0.5f) * 64.0f;
+            float phase = std::fmod(timeSec * 2.15f + Hash1(h0 + 29u), 1.0f);
+            float ry = 26.0f * (1.0f - phase) + 0.5f;
+            glm::vec3 pTop = anchor + glm::vec3(rx + phase * 3.2f, ry, rz + phase * 1.4f);
+            glm::vec3 pBot = pTop + glm::vec3(0.45f, -2.15f, 0.20f);
+            AppendBeamShaft(vfxVertices_, pTop, pBot, glm::vec3(0.68f, 0.82f, 1.0f), 0.72f * std::max(stormWet, 0.65f), 0.032f, camPos);
+        }
+    } else if (biome_ == BiomePreset::ArcticSnow) {
+        const int snowCount = 72;
+        glm::vec3 anchor = camera_.target;
+        for (int si = 0; si < snowCount; ++si) {
+            uint32_t h0 = uint32_t(si * 1664525u + 1013904223u);
+            float sx = (Hash1(h0) - 0.5f) * 68.0f + std::sin(timeSec * 0.9f + float(si)) * 1.8f;
+            float sz = (Hash1(h0 + 7u) - 0.5f) * 68.0f + std::cos(timeSec * 0.7f + float(si)) * 1.4f;
+            float phase = std::fmod(timeSec * 0.28f + Hash1(h0 + 19u), 1.0f);
+            float sy = 22.0f * (1.0f - phase) + 0.6f;
+            glm::vec3 sp = anchor + glm::vec3(sx + phase * 5.2f, sy, sz);
+            float szFlake = 0.085f + 0.055f * Hash1(h0 + 41u);
+            AppendRadialPuff(vfxVertices_, sp, szFlake, glm::vec3(0.95f, 0.98f, 1.05f), 0.52f, camPos);
+        }
+    }
+
     uint32_t numLights = static_cast<uint32_t>(gpuLights_.size());
     if (gpuLights_.empty()) gpuLights_.push_back({});
 
@@ -1480,7 +1528,7 @@ void Scene::SyncFromSimulation(const Simulation& sim,
     for (size_t i = 0; i < gpuInstances_.size(); ++i) prevModels_[i] = gpuInstances_[i].model;
 
     PopulateFrameUBO(timeSec, frameIdx, width, height, rtxEnabled, splitScreenEnabled, splitScreenX,
-                     todPreset, numLights);
+                     todPreset, numLights, stormWet);
 }
 
 } // namespace ra2r

@@ -194,8 +194,9 @@ void main() {
                 sampleTerrainLayer(4u, inWorldPos.xz * 0.15, aAlb, aNrm, aOrm);
                 // Weathered tarmac (~0.18-0.24 linear) so shadows & tanks pop cleanly
                 vec3 roadCol = clamp(aAlb * 1.45 + vec3(0.08), vec3(0.16), vec3(0.28));
-                // Dashed yellow tactical centerline & faded white edge stripes (RiverCrossing z=0 | CoastalHarbor z=+/-24)
-                float roadZ = (ubo.terrainTexIds.y == 1u) ? (abs(inWorldPos.z) - 24.0) : inWorldPos.z;
+                // Dashed yellow tactical centerline & faded white edge stripes (River z=0 | Harbor z=+/-24 | Arctic z=+/-18)
+                float roadZ = (ubo.terrainTexIds.y == 1u) ? (abs(inWorldPos.z) - 24.0)
+                            : ((ubo.terrainTexIds.y == 2u) ? (abs(inWorldPos.z) - 18.0) : inWorldPos.z);
                 float centerDash = smoothstep(0.24, 0.07, abs(roadZ)) * step(0.42, fract(inWorldPos.x * 0.22));
                 float edgeLine = smoothstep(0.22, 0.06, abs(abs(roadZ) - 3.95));
                 roadCol = mix(roadCol, vec3(0.76, 0.58, 0.14), centerDash * 0.72);
@@ -249,6 +250,16 @@ void main() {
             terrainAO   *= mix(1.0, 0.48, blastM);
             float ember = smoothstep(0.68, 0.96, splat.a) * pow(noise2D(inWorldPos.xz * 3.2), 3.0);
             emissive += vec3(1.8, 0.42, 0.06) * ember;
+        }
+
+        // Dynamic Weather Storm Wet-Pavement Specular Boost (gleaming Hardware-RT reflections during rain/storms!)
+        float stormWet = clamp(uintBitsToFloat(ubo.terrainTexIds.z), 0.0, 1.0);
+        if (stormWet > 0.01) {
+            float puddleNoise = smoothstep(0.32, 0.72, fbm2D(inWorldPos.xz * 0.14 + vec2(3.1, 7.4)));
+            float pavedMask = smoothstep(0.05, 0.25, splat.r);
+            float wetStr = stormWet * mix(0.45 * puddleNoise, 0.90, pavedMask);
+            terrainCol   *= mix(1.0, 0.72, wetStr * 0.68);
+            terrainRough  = mix(terrainRough, 0.09, wetStr * 0.86);
         }
 
         // Perturb terrain normal subtly with distance-calmed micro-bump

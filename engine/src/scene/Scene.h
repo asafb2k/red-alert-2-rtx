@@ -90,6 +90,9 @@ public:
 
     CameraState& Camera() { return camera_; }
     const CameraState& Camera() const { return camera_; }
+    void SaveCameraBookmark(int slot);
+    bool JumpCameraBookmark(int slot);
+    bool HasCameraBookmark(int slot) const;
     const AssetRegistry& Registry() const { return registry_; }
 
     // Call on hard camera cuts to guarantee zero temporal denoiser ghosting on the next frame!
@@ -116,11 +119,12 @@ public:
 private:
     void PopulateFrameUBO(float timeSec, uint32_t frameIdx, uint32_t width, uint32_t height,
                           bool rtxEnabled, bool splitScreenEnabled, float splitScreenX,
-                          uint32_t todPreset, uint32_t activeLightCount);
+                          uint32_t todPreset, uint32_t activeLightCount, float stormWetness = 0.0f);
     void BuildVfxGeometry(float timeSec, const glm::vec3& camPos,
                           const std::vector<SceneVfxEmitter>& emitters);
 
     CameraState camera_{};
+    CameraBookmarkBank bookmarks_{};
     glm::mat4 prevViewProj_ = glm::mat4(1.0f);
     bool hasPrevFrame_ = false;
     bool forceResetHistory_ = false;
