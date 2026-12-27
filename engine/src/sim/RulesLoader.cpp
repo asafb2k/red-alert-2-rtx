@@ -25,6 +25,8 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
          500, 4.0f, 650.0f, 0.0f, 5.4f, 8.6f, -20, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_power_plant"},
         {"all_war_factory", "GAWEAP", "Allied War Factory", Faction::Allies, UnitCategory::Building,
          2000, 6.5f, 1100.0f, 0.0f, 8.4f, 10.7f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_refinery"},
+        {"all_air_command", "GAAIRC", "Air Command HQ", Faction::Allies, UnitCategory::Building,
+         1000, 5.5f, 900.0f, 0.0f, 7.8f, 11.8f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_refinery"},
         {"all_chronosphere", "GACSPH", "Chronosphere", Faction::Allies, UnitCategory::Building,
          2500, 10.0f, 1000.0f, 0.0f, 6.8f, 8.7f, -100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, true, false, 0.0f, "all_war_factory"},
         {"all_weather_control", "GAWEAT", "Weather Control", Faction::Allies, UnitCategory::Building,
@@ -56,7 +58,7 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
         {"all_mirage", "MGTK", "Mirage Tank", Faction::Allies, UnitCategory::Vehicle,
          1000, 5.0f, 300.0f, 7.2f, 2.4f, 4.4f, 0, WeaponKind::Cannon, 82.0f, 24.0f, 1.65f, false, true, true, false, false, false, 0.0f, "all_war_factory"},
         {"all_harrier", "ORCA", "Harrier Jet", Faction::Allies, UnitCategory::Aircraft,
-         1200, 6.0f, 260.0f, 16.5f, 3.2f, 3.7f, 0, WeaponKind::Rocket, 85.0f, 26.0f, 1.8f, true, true, false, false, false, false, 13.5f, "all_war_factory"},
+         1200, 6.0f, 260.0f, 16.5f, 3.2f, 3.7f, 0, WeaponKind::Rocket, 85.0f, 26.0f, 1.8f, true, true, false, false, false, false, 13.5f, "all_air_command"},
 
         // ---- SOVIET BUILDINGS ----
         {"sov_conyard", "NACNST", "Soviet Construction Yard", Faction::Soviet, UnitCategory::Building,

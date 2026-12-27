@@ -784,6 +784,16 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 gpuLights_.push_back({{e.pos.x, e.pos.y + 7.8f, e.pos.z, 30.0f},
                                       {1.0f, 0.88f, 0.48f, (24.0f + e.weaponGlow * 28.0f) * p},
                                       {0.7f, 1.0f, 0.0f, 0.0f}});
+            } else if (e.defId == "all_air_command") {
+                // Pulsing aviation tower beacon + warm tarmac pad glow on Gold #33 Air Force Command HQ!
+                glm::vec3 beaconP = e.pos + glm::vec3(0.0f, 9.5f, 0.0f);
+                for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                    if (model->nodes[ni].name == "BEACON_0") { beaconP = glm::vec3(nodeW[ni][3]); break; }
+                }
+                float blink = 0.55f + 0.45f * std::sin(timeSec * 4.2f);
+                gpuLights_.push_back({{beaconP.x, beaconP.y + 0.4f, beaconP.z, 24.0f},
+                                      {0.35f, 0.78f, 1.0f, 18.0f * blink},
+                                      {0.6f, 1.0f, 0.0f, 0.0f}});
             } else if (e.defId == "all_chronosphere") {
                 float p = 0.85f + 0.25f * std::sin(timeSec * 5.0f);
                 gpuLights_.push_back({{e.pos.x, e.pos.y + 6.5f, e.pos.z, 26.0f},

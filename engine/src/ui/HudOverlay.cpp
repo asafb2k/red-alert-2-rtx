@@ -83,7 +83,7 @@ void HudOverlay::RegisterCameos(const AssetRegistry& registry, const TextureMana
     cameoDescSets_.clear();
     // Register any loaded cameo textures via ImGui_ImplVulkan_AddTexture
     const char* ids[] = {
-        "all_conyard", "all_power_plant", "all_refinery", "all_barracks", "all_war_factory", "all_chronosphere", "all_weather_control",
+        "all_conyard", "all_power_plant", "all_refinery", "all_barracks", "all_war_factory", "all_air_command", "all_chronosphere", "all_weather_control",
         "all_pillbox", "all_patriot", "all_prism_tower", "all_grand_cannon", "all_gi", "all_mcv", "all_chrono_miner", "all_grizzly", "all_prism_tank", "all_mirage", "all_harrier",
         "sov_conyard", "sov_tesla_reactor", "sov_refinery", "sov_barracks", "sov_war_factory", "sov_iron_curtain", "sov_nuke_silo",
         "sov_sentry_gun", "sov_flak_cannon", "sov_tesla_coil", "sov_conscript", "sov_war_miner", "sov_rhino", "sov_tesla_tank", "sov_apocalypse", "sov_v3", "sov_kirov"
@@ -350,6 +350,43 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
     ImGui::End();
 }
 
+void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
+    float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
+    ImVec2 sz(560.0f * scale, 420.0f * scale);
+    ImGui::SetNextWindowPos(ImVec2(float(w) * 0.5f - sz.x * 0.5f, float(h) * 0.5f - sz.y * 0.5f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(sz, ImGuiCond_Always);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar;
+    if (ImGui::Begin("##HotkeysCard", nullptr, flags)) {
+        ImGui::SetWindowFontScale(scale * 1.25f);
+        ImGui::TextColored(ImVec4(0.42f, 0.88f, 1.0f, 1.0f), "RED ALERT 2 RTX - TACTICAL CONTROLS [F1]");
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::SetWindowFontScale(scale * 0.90f);
+        auto row = [](const char* k, const char* desc) {
+            ImGui::TextColored(ImVec4(1.0f, 0.86f, 0.30f, 1.0f), "%-22s", k);
+            ImGui::SameLine();
+            ImGui::Text("%s", desc);
+        };
+        row("WASD / Arrows",        "Pan Tactical Camera");
+        row("Scroll / Middle-Drag", "Zoom & Free 3D Orbit Camera");
+        row("LMB Drag / Dbl-Click", "Box Select / Select All Visible Same Type");
+        row("RMB / Shift+RMB",      "Move, Attack, Set Factory Rally / Queue Waypoints");
+        row("A / G / S / D",        "Attack-Move / Guard / Stop / Deploy (G.I. & MCV)");
+        row("Ctrl+1..9 / 1..9",     "Assign / Recall Control Group (Dbl-Tap Centers)");
+        row("Space / H",            "Jump to Last EVA Alert / Jump to Home Base");
+        row("F6 / F7-F10",          "Toggle Fog-of-War Shroud / Superweapon Payloads");
+        row("R / V / Shift+1..4",   "Toggle Hardware RTX / Split-Wipe / Time of Day");
+        row("ESC / M / F1",         "Tactical Pause Menu / Mute SFX / Toggle Help");
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        if (ImGui::Button("CLOSE CONTROLS  [F1]", ImVec2(-1.0f, 34.0f * scale))) {
+            state.showHelpOverlay = false;
+        }
+    }
+    ImGui::End();
+}
+
 void HudOverlay::DrawTopRtxBar(uint32_t /*w*/, uint32_t h, HudInputState& state, SpatialAudioEngine& audio,
                                const PassTimingsMs& timings, uint64_t tlasTriangles) {
     float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
@@ -380,6 +417,8 @@ void HudOverlay::DrawTopRtxBar(uint32_t /*w*/, uint32_t h, HudInputState& state,
         if (ImGui::SmallButton(state.shroudEnabled ? "SHROUD: ON [F6]" : "SHROUD: OFF [F6]")) state.shroudEnabled = !state.shroudEnabled;
         ImGui::SameLine();
         if (ImGui::SmallButton(audio.IsMuted() ? "SFX: MUTE" : "SFX: ON")) audio.ToggleMute();
+        ImGui::SameLine();
+        if (ImGui::SmallButton("KEYS [F1]")) state.showHelpOverlay = !state.showHelpOverlay;
         ImGui::SameLine();
         if (ImGui::SmallButton("PAUSE [ESC]")) state.paused = !state.paused;
     }
@@ -541,6 +580,23 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
             ImU32 c2 = IM_COL32(int(rp.color.r * 255), int(rp.color.g * 255), int(rp.color.b * 255), int((1.0f - ph2) * 245));
             dl->AddCircle(pp, (4.0f + ph1 * 24.0f) * scale, c1, 24, 2.2f * scale);
             dl->AddCircle(pp, (4.0f + ph2 * 24.0f) * scale, c2, 24, 2.0f * scale);
+        }
+
+        // Low-Power Radar Minimap Static Flicker Overlay (authentic RA2 power outage!)
+        if (econ.lowPower) {
+            dl->AddRectFilled(mapOrigin, ImVec2(mapOrigin.x + mapSz, mapOrigin.y + mapSz), IM_COL32(8, 10, 14, 175));
+            uint32_t stSeed = static_cast<uint32_t>(sim.SimTime() * 45.0f) * 2654435761u;
+            for (int sl = 0; sl < 22; ++sl) {
+                stSeed = stSeed * 1664525u + 1013904223u;
+                float sy = mapOrigin.y + float(stSeed % 1000u) / 1000.0f * mapSz;
+                uint8_t br = static_cast<uint8_t>(65 + ((stSeed >> 16) % 125));
+                dl->AddLine(ImVec2(mapOrigin.x, sy), ImVec2(mapOrigin.x + mapSz, sy), IM_COL32(br, br + 10, br + 15, 130), 2.0f * scale);
+            }
+            dl->AddRectFilled(ImVec2(mapOrigin.x + 12.0f * scale, mapOrigin.y + mapSz * 0.43f),
+                              ImVec2(mapOrigin.x + mapSz - 12.0f * scale, mapOrigin.y + mapSz * 0.57f),
+                              IM_COL32(115, 14, 14, 225), 3.0f);
+            dl->AddText(ImGui::GetFont(), 13.0f * scale, ImVec2(mapOrigin.x + 26.0f * scale, mapOrigin.y + mapSz * 0.47f),
+                        IM_COL32(255, 220, 80, 255), "LOW POWER - RADAR OFFLINE");
         }
 
         // Camera viewport frustum box on radar
@@ -722,13 +778,53 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
             }
             bool hovered = ImGui::IsItemHovered();
 
+            // Check Tech-Tree Prerequisite Satisfaction for Crisp Visual & Tooltip Feedback!
+            bool prereqMet = true;
+            std::string prereqLabel;
+            if (!def->prerequisite.empty()) {
+                prereqMet = false;
+                for (const auto& ent : sim.Entities()) {
+                    if (!ent.isHulk && !ent.selling && ent.faction == state.playerFaction &&
+                        ent.buildProgress >= 0.99f && ent.defId == def->prerequisite) {
+                        prereqMet = true;
+                        break;
+                    }
+                }
+                const UnitDef* preDef = sim.Rules().Find(def->prerequisite);
+                prereqLabel = preDef ? preDef->displayName : def->prerequisite;
+            }
+
+            if (hovered) {
+                ImGui::BeginTooltip();
+                ImGui::SetWindowFontScale(scale * 0.88f);
+                ImGui::TextColored(ImVec4(0.95f, 0.98f, 1.0f, 1.0f), "%s  ($%d)", def->displayName.c_str(), def->cost);
+                if (def->powerDelta != 0) {
+                    ImGui::TextColored(def->powerDelta > 0 ? ImVec4(0.35f, 1.0f, 0.52f, 1.0f) : ImVec4(1.0f, 0.72f, 0.30f, 1.0f),
+                                       "Power: %+d MW", def->powerDelta);
+                }
+                if (!prereqLabel.empty()) {
+                    ImGui::TextColored(prereqMet ? ImVec4(0.45f, 0.95f, 0.55f, 1.0f) : ImVec4(1.0f, 0.30f, 0.25f, 1.0f),
+                                       "Requires: %s%s", prereqLabel.c_str(), prereqMet ? " [OK]" : " [LOCKED]");
+                }
+                if (econ.lowPower) {
+                    ImGui::TextColored(ImVec4(1.0f, 0.32f, 0.25f, 1.0f), "Low Power: 0.5x Build Speed");
+                }
+                ImGui::EndTooltip();
+            }
+
             // Metallic dark-steel card frame + cameo artwork
             dl->AddRectFilled(p0, p1, hovered ? IM_COL32(34, 44, 58, 245) : IM_COL32(18, 22, 30, 240), 3.0f);
             auto itC = cameoDescSets_.find(def->id);
             if (itC != cameoDescSets_.end() && itC->second) {
                 dl->AddImage(reinterpret_cast<ImTextureID>(itC->second),
                              ImVec2(p0.x + 2.0f * scale, p0.y + 2.0f * scale),
-                             ImVec2(p1.x - 2.0f * scale, p0.y + cameoH));
+                             ImVec2(p1.x - 2.0f * scale, p0.y + cameoH),
+                             ImVec2(0, 0), ImVec2(1, 1),
+                             prereqMet ? IM_COL32(255, 255, 255, 255) : IM_COL32(110, 115, 125, 210));
+            }
+            if (!prereqMet) {
+                dl->AddRectFilled(ImVec2(p0.x + 2, p0.y + cameoH * 0.38f), ImVec2(p1.x - 2, p0.y + cameoH * 0.66f), IM_COL32(12, 14, 18, 200));
+                dl->AddText(ImGui::GetFont(), 11.5f * scale, ImVec2(p0.x + cardW * 0.22f, p0.y + cameoH * 0.44f), IM_COL32(255, 110, 95, 255), "LOCKED");
             }
             // Footer label bar
             dl->AddRectFilled(ImVec2(p0.x + 1, p0.y + cameoH), ImVec2(p1.x - 1, p1.y - 1), IM_COL32(10, 13, 19, 235));
@@ -821,7 +917,7 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
 
 void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& state,
                                    const Simulation& sim, const Scene& scene) {
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
     float aspect = float(w) / float(std::max(h, 1u));
     glm::mat4 vp = scene.Camera().ProjMatrix(aspect) * scene.Camera().ViewMatrix();
 
@@ -1066,6 +1162,8 @@ void HudOverlay::Render(VkCommandBuffer cmd,
         }
         if (state.paused) {
             DrawPauseOverlay(width, height, state, audio);
+        } else if (state.showHelpOverlay) {
+            DrawHelpOverlay(width, height, state);
         }
     }
 

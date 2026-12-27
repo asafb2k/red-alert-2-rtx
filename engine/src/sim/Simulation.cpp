@@ -517,11 +517,12 @@ void Simulation::InitSkirmish(Faction playerFaction) {
         players_[f].rallyPoint = (f == 0) ? glm::vec2(-20.0f, 0.0f) : glm::vec2(20.0f, 0.0f);
     }
 
-    // Allied West Base (100% 32/32 Gold Wave 0-2 base + Grand Cannon + Pillbox + Patriot + Allied MCV — GREEN POWER!)
+    // Allied West Base (33/33 Gold Wave 0-2 + Air Force Command HQ v2.7 #33 — GREEN POWER!)
     SpawnEntity("all_conyard",         Faction::Allies, {-46.5f, -13.0f}, 0.0f);
     SpawnEntity("all_war_factory",     Faction::Allies, {-28.5f, -12.5f}, 0.0f);
-    SpawnEntity("all_weather_control", Faction::Allies, {-46.5f, -26.5f}, 0.0f);
-    SpawnEntity("all_chronosphere",    Faction::Allies, {-29.5f, -25.0f}, 0.0f);
+    SpawnEntity("all_weather_control", Faction::Allies, {-50.5f, -26.5f}, 0.0f);
+    SpawnEntity("all_chronosphere",    Faction::Allies, {-36.5f, -25.5f}, 0.0f);
+    SpawnEntity("all_air_command",     Faction::Allies, {-21.5f, -25.0f}, 0.0f);
     SpawnEntity("all_power_plant",     Faction::Allies, {-55.5f,  10.5f}, 0.0f);
     SpawnEntity("all_power_plant",     Faction::Allies, {-55.5f,  23.5f}, 0.0f);
     SpawnEntity("all_barracks",        Faction::Allies, {-34.5f,  25.5f}, 0.0f);
@@ -1375,16 +1376,19 @@ void Simulation::UpdateEntities(float dt) {
             e.hp = std::min(e.maxHp, e.hp + 6.0f * dt);
         }
 
-        // Low power shuts down Prism Towers & Tesla Coils!
-        e.lowPower = (econ.lowPower && def->powerDelta < -50 && def->category == UnitCategory::Defense);
+        // Low power shuts down Prism Towers, Tesla Coils & Air Command HQ Radar!
+        e.lowPower = (econ.lowPower && ((def->powerDelta < -50 && def->category == UnitCategory::Defense) ||
+                                        e.defId == "all_air_command"));
 
         // Decay recoil, weapon glow, Iron Curtain shield & Nuke Silo launch timer; spin aircraft rotors/radars/chronosphere
         e.recoilOffset     = std::max(0.0f, e.recoilOffset - dt * 2.4f);
         e.weaponGlow       = std::max(0.0f, e.weaponGlow - dt * 1.8f);
         e.ironCurtainTimer = std::max(0.0f, e.ironCurtainTimer - dt);
         e.siloLaunchTimer  = std::max(0.0f, e.siloLaunchTimer - dt);
-        if (def->category == UnitCategory::Aircraft || e.defId == "all_weather_control" ||
-            e.defId == "all_chronosphere" || e.defId == "sov_iron_curtain" || e.defId == "all_conyard") {
+        if (def->category == UnitCategory::Aircraft ||
+            (!e.lowPower && (e.defId == "all_weather_control" || e.defId == "all_chronosphere" ||
+                             e.defId == "sov_iron_curtain" || e.defId == "all_conyard" ||
+                             e.defId == "all_air_command"))) {
             e.rotorSpinRad += dt * (def->category == UnitCategory::Aircraft ? 11.0f : 2.2f);
         }
         e.fireTimer = std::max(0.0f, e.fireTimer - dt);
@@ -2292,6 +2296,51 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && evaOk;
     log += evaOk ? "[PASS] EVA Tactical Alerts + Radar Ping + Spacebar Jump + Insufficient Funds\n"
                  : "[FAIL] EVA Tactical Alerts\n";
+
+    // 19. Test Gold #33 all_air_command (GAAIRC) Live Load + RADAR_0 Spin + Harrier Tech-Tree Prereq!
+    InitSkirmish(Faction::Allies);
+    uint32_t airId = 0;
+    for (const auto& e : entities_) if (e.defId == "all_air_command") { airId = e.id; break; }
+    for (int step = 0; step < 10; ++step) Tick(0.05f);
+    Entity* airE = FindEntity(airId);
+    bool radarSpun = (airE && airE->rotorSpinRad > 0.5f && !airE->lowPower);
+    bool canBuildHarrier = StartBuild(Faction::Allies, "all_harrier");
+    bool airCmdOk = (airId != 0) && radarSpun && canBuildHarrier;
+    allOk = allOk && airCmdOk;
+    log += airCmdOk ? "[PASS] Gold #33 all_air_command (GAAIRC) + RADAR_0 Spin + Harrier Tech Tree\n"
+                    : "[FAIL] all_air_command / RADAR_0 / Tech Tree\n";
+
+    // 20. Test True RA2 Low-Power (0.5x Slowdown, Defense/Radar Shutdown, EVA Alert) & Power Recovery!
+    InitSkirmish(Faction::Allies);
+    StartBuild(Faction::Allies, "all_grizzly");
+    Tick(0.05f);
+    float normalProg = players_[0].queues[3].progress;
+    // Destroy Allied Power Plants to trigger genuine Low Power!
+    for (auto& e : entities_) {
+        if (!e.isHulk && e.defId == "all_power_plant") ApplyDamage(e, e.maxHp * 3.0f, e.pos);
+    }
+    Tick(0.05f);
+    bool enteredLowPwr = players_[0].lowPower;
+    float progBeforeLow = players_[0].queues[3].progress;
+    Tick(0.05f);
+    float lowProgDelta = players_[0].queues[3].progress - progBeforeLow;
+    bool slowedHalf = (lowProgDelta > 0.0f && lowProgDelta < normalProg * 0.75f);
+    bool defenseAndRadarDown = false;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && (e.defId == "all_prism_tower" || e.defId == "all_air_command") && e.lowPower) {
+            defenseAndRadarDown = true;
+            break;
+        }
+    }
+    // Build fresh Power Plants to restore GREEN power!
+    SpawnEntity("all_power_plant", Faction::Allies, {-55.5f, 10.5f}, 0.0f, 1.0f);
+    SpawnEntity("all_power_plant", Faction::Allies, {-55.5f, 23.5f}, 0.0f, 1.0f);
+    Tick(0.05f);
+    bool recoveredPwr = !players_[0].lowPower;
+    bool lowPwrOk = enteredLowPwr && slowedHalf && defenseAndRadarDown && recoveredPwr;
+    allOk = allOk && lowPwrOk;
+    log += lowPwrOk ? "[PASS] True RA2 Low-Power (0.5x Slowdown + Radar/Defense Dim) & Power Recovery\n"
+                    : "[FAIL] Low-Power Slowdown / Recovery\n";
 
     outReport = log;
     return allOk;

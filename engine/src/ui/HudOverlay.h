@@ -26,6 +26,7 @@ struct HudInputState {
     bool showTopBar = true;
     bool shroudEnabled = false;
     bool paused = false;
+    bool showHelpOverlay = false;
     bool showSkirmishLobby = false;
     BiomePreset biome = BiomePreset::Temperate;
     SkirmishSettings lobbySettings{};
@@ -79,6 +80,7 @@ private:
     void ApplyRa2Style(Faction faction);
     void DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state);
     void DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio);
+    void DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state);
     void DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& state, Simulation& sim, Scene& scene);
     void DrawTopRtxBar(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio,
                        const PassTimingsMs& timings, uint64_t tlasTriangles);

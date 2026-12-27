@@ -374,6 +374,14 @@ bool AssetLoader::LoadGLTF(const std::string& path,
                             matPrefix = imgName.substr(0, imgName.size() - 4);
                         }
                         std::string matHcm = FindCompanionTexture(dir, matPrefix, "_hcm");
+                        if (matHcm.empty() && !gm.name.empty()) {
+                            std::string mKey = gm.name;
+                            std::string mLow = ToLowerAscii(mKey);
+                            if (mLow.size() > 4 && mLow.compare(mLow.size() - 4, 4, "_pbr") == 0) {
+                                mKey = mKey.substr(0, mKey.size() - 4);
+                            }
+                            matHcm = FindCompanionTexture(dir, mKey, "_hcm");
+                        }
                         if (!matHcm.empty()) {
                             hcmId = texMgr.LoadTexture(matHcm, false);
                             flags |= MAT_FLAG_HAS_HCM;

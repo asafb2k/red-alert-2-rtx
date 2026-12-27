@@ -348,11 +348,19 @@ int main(int argc, char** argv) {
                 return 3;
             }
             sim.InitProofDemoShowcase();
-            scene.Camera().target   = (startBiome == ra2r::BiomePreset::ArcticSnow)
-                                    ? glm::vec3{-4.0f, 1.5f, 1.5f} : glm::vec3{1.5f, 1.5f, -3.5f};
-            scene.Camera().distance = (startBiome == ra2r::BiomePreset::ArcticSnow) ? 62.0f : 58.0f;
-            scene.Camera().pitchDeg = 37.0f;
-            scene.Camera().yawDeg   = -4.0f;
+            if (startBiome == ra2r::BiomePreset::UrbanTwilight) {
+                // Hero framing showcasing Gold #33 all_air_command v2.7 (9.37/10) + Allied Base + Urban Twilight!
+                scene.Camera().target   = {-23.0f, 2.0f, -15.5f};
+                scene.Camera().distance = 44.0f;
+                scene.Camera().pitchDeg = 35.0f;
+                scene.Camera().yawDeg   = -16.0f;
+            } else {
+                scene.Camera().target   = (startBiome == ra2r::BiomePreset::ArcticSnow)
+                                        ? glm::vec3{-4.0f, 1.5f, 1.5f} : glm::vec3{1.5f, 1.5f, -3.5f};
+                scene.Camera().distance = (startBiome == ra2r::BiomePreset::ArcticSnow) ? 62.0f : 58.0f;
+                scene.Camera().pitchDeg = 37.0f;
+                scene.Camera().yawDeg   = -4.0f;
+            }
         } else if (cfg.trailer32Gold) {
             sim.InitTrailer32Gold();
             bool sw = false, sh = false; float sx = 0.5f;
@@ -965,9 +973,10 @@ int main(int argc, char** argv) {
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
                 if (cfg.forceHud) {
-                    if (startBiome == ra2r::BiomePreset::ArcticSnow)       proofName = "/proof_snow_skirmish_4k.png";
-                    else if (startBiome == ra2r::BiomePreset::DesertBasin) proofName = "/proof_desert_tactical_4k.png";
-                    else                                                   proofName = "/proof_economy_skirmish_4k.png";
+                    if (startBiome == ra2r::BiomePreset::ArcticSnow)         proofName = "/proof_snow_skirmish_4k.png";
+                    else if (startBiome == ra2r::BiomePreset::DesertBasin)   proofName = "/proof_desert_tactical_4k.png";
+                    else if (startBiome == ra2r::BiomePreset::UrbanTwilight) proofName = "/proof_urban_aircommand_4k.png";
+                    else                                                     proofName = "/proof_economy_skirmish_4k.png";
                 }
                 renderer.SaveScreenshotPNG(cfg.outDir + proofName);
             } else {
@@ -1089,6 +1098,7 @@ int main(int argc, char** argv) {
                 c->hudState->paused = !c->hudState->paused;
             }
         }
+        else if (key == GLFW_KEY_F1) { c->hudState->showHelpOverlay = !c->hudState->showHelpOverlay; }
         else if (key == GLFW_KEY_F6) { c->hudState->shroudEnabled = !c->hudState->shroudEnabled; }
         else if (key == GLFW_KEY_R) { c->hudState->rtxEnabled = !c->hudState->rtxEnabled; }
         else if (key == GLFW_KEY_V) { c->hudState->splitEnabled = !c->hudState->splitEnabled; }
