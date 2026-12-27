@@ -876,10 +876,12 @@ int main(int argc, char** argv) {
         hudState.lobbySettings.biome = startBiome;
         hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud);
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
-            // Showcase live 3D snapped 5.0m building placement grid on multi-biome proof capture!
-            hudState.placingDefId = "all_pillbox";
-            hudState.hoverWorld   = {-25.0f, ra2r::BattlefieldMap::HeightAt(-25.0f, 20.0f), 20.0f};
-            hudState.hoverValid   = true;
+            if (startBiome == ra2r::BiomePreset::ArcticSnow) {
+                // Showcase live 3D snapped 5.0m building placement grid on Arctic Snow proof capture!
+                hudState.placingDefId = "all_pillbox";
+                hudState.hoverWorld   = {-25.0f, ra2r::BattlefieldMap::HeightAt(-25.0f, 20.0f), 20.0f};
+                hudState.hoverValid   = true;
+            }
         }
 
         auto wallStart = std::chrono::steady_clock::now();
@@ -963,8 +965,9 @@ int main(int argc, char** argv) {
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
                 if (cfg.forceHud) {
-                    proofName = (startBiome == ra2r::BiomePreset::ArcticSnow) ? "/proof_snow_skirmish_4k.png"
-                                                                              : "/proof_economy_skirmish_4k.png";
+                    if (startBiome == ra2r::BiomePreset::ArcticSnow)       proofName = "/proof_snow_skirmish_4k.png";
+                    else if (startBiome == ra2r::BiomePreset::DesertBasin) proofName = "/proof_desert_tactical_4k.png";
+                    else                                                   proofName = "/proof_economy_skirmish_4k.png";
                 }
                 renderer.SaveScreenshotPNG(cfg.outDir + proofName);
             } else {
@@ -1129,15 +1132,22 @@ int main(int argc, char** argv) {
         else if (key == GLFW_KEY_F8)  { c->hudState->requestDemoNuke   = true; }
         else if (key == GLFW_KEY_F9)  { c->hudState->requestDemoChrono = true; }
         else if (key == GLFW_KEY_F10) { c->hudState->requestDemoIron   = true; }
-        else if (key == GLFW_KEY_H || key == GLFW_KEY_SPACE) {
+        else if (key == GLFW_KEY_H) {
             glm::vec2 hb = c->sim->HomeBasePos(c->hudState->playerFaction);
             c->scene->Camera().target.x = hb.x;
             c->scene->Camera().target.z = hb.y;
         }
+        else if (key == GLFW_KEY_SPACE) {
+            // Classic RA2 Spacebar: jump straight to last EVA Alert location (or Home Base)!
+            glm::vec2 tgt = c->sim->HasLastAlertPos() ? c->sim->LastAlertPos()
+                                                      : c->sim->HomeBasePos(c->hudState->playerFaction);
+            c->scene->Camera().target.x = tgt.x;
+            c->scene->Camera().target.z = tgt.y;
+        }
         else if (key == GLFW_KEY_F12) { c->hudState->requestScreenshot = true; }
     });
 
-    glfwSetMouseButtonCallback(window, [](GLFWwindow* w, int button, int action, int /*mods*/) {
+    glfwSetMouseButtonCallback(window, [](GLFWwindow* w, int button, int action, int mods) {
         auto* c = static_cast<InteractiveContext*>(glfwGetWindowUserPointer(w));
         if (c->hud && c->hud->WantCaptureMouse()) return;
         double mx = 0, my = 0;
@@ -1205,10 +1215,17 @@ int main(int argc, char** argv) {
             if (!c->hudState->placingDefId.empty()) { c->hudState->placingDefId.clear(); return; }
             auto sel = c->sim->SelectedIds();
             if (!sel.empty()) {
+                // Production Rally Point: right-clicking terrain with a Barracks or War Factory selected!
+                if (sel.size() == 1 && hitGround && c->sim->SetRallyPoint(sel[0], {hitP.x, hitP.z})) {
+                    return;
+                }
                 uint32_t target = c->sim->PickEntityAtRay(rO, rD);
+                bool shiftHeld = (mods & GLFW_MOD_SHIFT) != 0;
                 if (target) c->sim->OrderAttack(sel, target);
                 else if (hitGround) {
-                    if (c->hudState->attackMoveMode) {
+                    if (shiftHeld) {
+                        c->sim->OrderAppendMove(sel, {hitP.x, hitP.z});
+                    } else if (c->hudState->attackMoveMode) {
                         c->sim->OrderAttackMove(sel, {hitP.x, hitP.z});
                         c->hudState->attackMoveMode = false;
                     } else {

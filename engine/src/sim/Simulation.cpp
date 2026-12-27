@@ -493,6 +493,10 @@ void Simulation::InitSkirmish(Faction playerFaction) {
     beams_.clear();
     explosions_.clear();
     popups_.clear();
+    alerts_.clear();
+    radarPings_.clear();
+    hasLastAlertPos_ = false;
+    underAttackCooldown_ = 0.0f;
     for (auto& g : controlGroups_) g.clear();
     std::memset(fogGrid_, 0, sizeof(fogGrid_));
     fogUpdateTimer_ = 0.0f;
@@ -703,7 +707,12 @@ bool Simulation::StartBuild(Faction faction, const std::string& defId) {
     auto& econ = players_[static_cast<int>(faction) % 2];
     int tab = TabForCategory(def->category);
     if (econ.queueActive[tab]) return false;
-    if (econ.credits < def->cost) return false;
+    if (econ.credits < def->cost) {
+        if (faction == playerFaction_) {
+            PushAlert("INSUFFICIENT FUNDS", {1.0f, 0.72f, 0.22f}, SfxType::EvaInsufficient);
+        }
+        return false;
+    }
 
     // Check prerequisite building exists and is complete
     if (!def->prerequisite.empty()) {
@@ -801,6 +810,7 @@ void Simulation::OrderMove(const std::vector<uint32_t>& ids, glm::vec2 goal) {
         e->deployed = false;
         e->guardMode = false;
         e->attackMove = false;
+        e->waypoints.clear();
         if (d->flyAltitude > 0.1f) {
             e->path = {dest};
         } else {
@@ -808,6 +818,45 @@ void Simulation::OrderMove(const std::vector<uint32_t>& ids, glm::vec2 goal) {
         }
     }
     if (!ids.empty() && audio_) audio_->PlayUi(SfxType::UiClick);
+}
+
+void Simulation::OrderAppendMove(const std::vector<uint32_t>& ids, glm::vec2 goal) {
+    int n = static_cast<int>(ids.size());
+    int cols = std::max(1, static_cast<int>(std::ceil(std::sqrt(float(n)))));
+    for (int i = 0; i < n; ++i) {
+        Entity* e = FindEntity(ids[i]);
+        if (!e) continue;
+        const UnitDef* d = rules_.Find(e->defId);
+        if (!d || d->speed <= 0.01f) continue;
+
+        glm::vec2 offset((float(i % cols) - float(cols - 1) * 0.5f) * 3.4f,
+                         (float(i / cols) - float(n / cols) * 0.5f) * 3.4f);
+        glm::vec2 dest = goal + offset;
+        e->deployed = false;
+        e->guardMode = false;
+        if (e->path.empty() && e->waypoints.empty()) {
+            e->path = (d->flyAltitude > 0.1f) ? std::vector<glm::vec2>{dest}
+                                              : map_.FindPath({e->pos.x, e->pos.z}, dest);
+            e->waypoints.push_back(dest);
+        } else {
+            e->waypoints.push_back(dest);
+        }
+    }
+    if (!ids.empty() && audio_) audio_->PlayUi(SfxType::UiClick);
+}
+
+bool Simulation::SetRallyPoint(uint32_t factoryId, glm::vec2 goal) {
+    Entity* e = FindEntity(factoryId);
+    if (!e) return false;
+    if (e->defId != "all_barracks" && e->defId != "sov_barracks" &&
+        e->defId != "all_war_factory" && e->defId != "sov_war_factory") {
+        return false;
+    }
+    e->hasRallyPoint = true;
+    e->rallyPoint = goal;
+    players_[static_cast<int>(e->faction) % 2].rallyPoint = goal;
+    if (audio_) audio_->PlayUi(SfxType::UiClick);
+    return true;
 }
 
 void Simulation::OrderAttack(const std::vector<uint32_t>& ids, uint32_t targetId) {
@@ -837,6 +886,7 @@ void Simulation::OrderStop(const std::vector<uint32_t>& ids) {
     for (uint32_t id : ids) {
         if (Entity* e = FindEntity(id)) {
             e->path.clear();
+            e->waypoints.clear();
             e->targetEntityId = 0;
             e->guardMode = false;
             e->attackMove = false;
@@ -976,23 +1026,43 @@ bool Simulation::HasSelectedDeployable() const {
 
 void Simulation::ToggleRepair(uint32_t entityId) {
     Entity* e = FindEntity(entityId);
-    if (e && (e->category == UnitCategory::Building || e->category == UnitCategory::Defense)) {
+    if (e && !e->selling && (e->category == UnitCategory::Building || e->category == UnitCategory::Defense)) {
         e->repairing = !e->repairing;
+        if (audio_) audio_->PlayUi(SfxType::UiClick);
     }
 }
 
 void Simulation::SellBuilding(uint32_t entityId) {
-    for (size_t i = 0; i < entities_.size(); ++i) {
-        auto& e = entities_[i];
-        if (e.id == entityId && !e.isHulk &&
+    for (auto& e : entities_) {
+        if (e.id == entityId && !e.isHulk && !e.selling &&
             (e.category == UnitCategory::Building || e.category == UnitCategory::Defense)) {
             const UnitDef* d = rules_.Find(e.defId);
-            if (d) players_[static_cast<int>(e.faction) % 2].credits += d->cost / 2;
-            entities_.erase(entities_.begin() + i);
+            int refund = d ? (d->cost / 2) : 250;
+            players_[static_cast<int>(e.faction) % 2].credits += refund;
+            e.selling = true;
+            e.repairing = false;
+            e.selected = false;
+            char sbuf[32];
+            snprintf(sbuf, sizeof(sbuf), "+$%d SOLD", refund);
+            popups_.push_back({e.pos + glm::vec3(0.0f, 5.0f, 0.0f), sbuf, {1.0f, 0.86f, 0.25f}, 0.0f, 2.0f});
             if (audio_) audio_->PlayUi(SfxType::UiClick);
             return;
         }
     }
+}
+
+void Simulation::PushAlert(const std::string& text, const glm::vec3& color, SfxType sfx,
+                           bool hasLoc, glm::vec2 worldXZ, bool addPing) {
+    alerts_.push_back({text, color, worldXZ, hasLoc, 0.0f, 4.6f});
+    if (alerts_.size() > 4) alerts_.erase(alerts_.begin());
+    if (hasLoc) {
+        lastAlertPos_ = worldXZ;
+        hasLastAlertPos_ = true;
+        if (addPing) {
+            radarPings_.push_back({worldXZ, color, 0.0f, 4.2f});
+        }
+    }
+    if (audio_) audio_->PlayUi(sfx, 0.62f);
 }
 
 bool Simulation::FireSuperweapon(Faction faction, glm::vec2 targetXZ) {
@@ -1029,6 +1099,7 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
             }
         }
         if (audio_) audio_->PlaySfx(SfxType::TeslaArc, {targetXZ.x, ty, targetXZ.y}, 0.95f);
+        PushAlert("WARNING: WEATHER CONTROL DETECTED", {0.38f, 0.85f, 1.0f}, SfxType::EvaWarning, true, targetXZ, true);
         LogEvent("lightning_storm", {targetXZ.x, ty, targetXZ.y}, 1.5f);
     } else if (kind == SuperweaponKind::Nuke) {
         // Open friendly Nuclear Missile Silo doors & launch MISSILE_0 vertically!
@@ -1039,6 +1110,7 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
                 break;
             }
         }
+        PushAlert("WARNING: NUCLEAR LAUNCH DETECTED", {1.0f, 0.24f, 0.18f}, SfxType::EvaWarning, true, targetXZ, true);
         // Soviet Tactical Nuclear Missile Strike descending onto target!
         glm::vec3 start = {targetXZ.x, ty + 52.0f, targetXZ.y};
         ActiveProjectile nuke{};
@@ -1133,8 +1205,8 @@ void Simulation::UpdatePowerAndQueues(float dt) {
             if (d->isSuperweapon) econ.hasSuperweapon = true;
         }
         econ.lowPower = (econ.powerConsumed > econ.powerGenerated);
-        if (econ.lowPower && !wasLow && audio_ && econ.faction == playerFaction_) {
-            audio_->PlayUi(SfxType::LowPower);
+        if (econ.lowPower && !wasLow && econ.faction == playerFaction_) {
+            PushAlert("LOW POWER", {1.0f, 0.30f, 0.22f}, SfxType::LowPower);
         }
 
         float buildRate = econ.lowPower ? 0.5f : 1.0f;
@@ -1155,19 +1227,26 @@ void Simulation::UpdatePowerAndQueues(float dt) {
                 if (t <= 1) {
                     // Building / Defense waits for player/AI placement!
                     q.readyToPlace = true;
-                    if (audio_ && econ.faction == playerFaction_) audio_->PlayUi(SfxType::BuildComplete);
+                    if (econ.faction == playerFaction_) {
+                        PushAlert("CONSTRUCTION COMPLETE", {0.35f, 0.95f, 0.55f}, SfxType::EvaReady);
+                    }
                 } else {
-                    // Infantry / Vehicle / Air spawns immediately from factory!
+                    // Infantry / Vehicle / Air spawns immediately from factory & marches to its Rally Point!
                     const UnitDef* d = rules_.Find(q.defId);
                     glm::vec2 spawnPos = HomeBasePos(econ.faction);
+                    glm::vec2 destRally = econ.rallyPoint;
                     for (const auto& b : entities_) {
-                        if (!b.isHulk && b.faction == econ.faction && b.defId == d->prerequisite) {
+                        if (!b.isHulk && !b.selling && b.faction == econ.faction && b.defId == d->prerequisite) {
                             spawnPos = glm::vec2(b.pos.x, b.pos.z) + glm::vec2(econ.faction == Faction::Allies ? 5.5f : -5.5f, 1.5f);
+                            if (b.hasRallyPoint) destRally = b.rallyPoint;
                             break;
                         }
                     }
                     uint32_t uid = SpawnEntity(q.defId, econ.faction, spawnPos, econ.faction == Faction::Allies ? 0.0f : kPi, 1.0f);
-                    OrderMove({uid}, econ.rallyPoint);
+                    OrderMove({uid}, destRally);
+                    if (econ.faction == playerFaction_) {
+                        PushAlert("UNIT READY", {0.42f, 0.88f, 1.0f}, SfxType::EvaReady, true, spawnPos, false);
+                    }
                     econ.queueActive[t] = false;
                     q = {};
                 }
@@ -1186,6 +1265,16 @@ void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos,
     // Deployed G.I. sandbag emplacement grants 40% armor cover reduction!
     float effDmg = target.deployed ? (dmg * 0.60f) : dmg;
     target.hp -= effDmg;
+
+    // Throttled Base-Under-Attack EVA tactical alert + expanding crimson radar ping!
+    if (effDmg > 1.0f && target.faction == playerFaction_ &&
+        (target.category == UnitCategory::Building || target.category == UnitCategory::Defense) &&
+        underAttackCooldown_ <= 0.0f) {
+        underAttackCooldown_ = 6.0f;
+        PushAlert("OUR BASE IS UNDER ATTACK", {1.0f, 0.24f, 0.20f}, SfxType::EvaUnderAttack,
+                  true, {target.pos.x, target.pos.z}, true);
+    }
+
     if (target.hp <= 0.0f) {
         target.hp = 0.0f;
         target.isHulk = true;
@@ -1209,6 +1298,10 @@ void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos,
                                        (newVet >= 2) ? "ELITE ***" : "VETERAN ^",
                                        (newVet >= 2) ? glm::vec3(1.0f, 0.88f, 0.25f) : glm::vec3(0.45f, 0.95f, 1.0f),
                                        0.0f, 2.0f});
+                    if (atk->faction == playerFaction_) {
+                        PushAlert((newVet >= 2) ? "UNIT PROMOTED TO ELITE" : "UNIT PROMOTED",
+                                  {1.0f, 0.88f, 0.25f}, SfxType::EvaPromoted, true, {atk->pos.x, atk->pos.z}, false);
+                    }
                 }
             }
         }
@@ -1227,6 +1320,9 @@ void Simulation::UpdateEntities(float dt) {
         if (!e.isHulk) active.push_back(&e);
     }
 
+    struct SoldSpawn { Faction faction; glm::vec2 xz; int count; };
+    std::vector<SoldSpawn> soldSpawns;
+
     for (auto& e : entities_) {
         if (e.isHulk) {
             e.hulkTimer -= dt;
@@ -1237,6 +1333,18 @@ void Simulation::UpdateEntities(float dt) {
 
         auto& econ = players_[static_cast<int>(e.faction) % 2];
 
+        // 0. Reverse Construction Clip-Plane Sell Unfold -> spawns 1-2 riflemen & removes building!
+        if (e.selling) {
+            e.buildProgress -= dt * 0.85f;
+            if (e.buildProgress <= 0.02f) {
+                int infCount = (def->cost >= 1500) ? 2 : 1;
+                soldSpawns.push_back({e.faction, {e.pos.x, e.pos.z}, infCount});
+                e.isHulk = true;
+                e.hulkTimer = -1.0f;
+            }
+            continue;
+        }
+
         // 1. Construction clip-plane progression
         if (e.buildProgress < 1.0f) {
             e.buildProgress = std::min(1.0f, e.buildProgress + dt * 0.45f);
@@ -1244,12 +1352,22 @@ void Simulation::UpdateEntities(float dt) {
             continue;
         }
 
-        // Repairing damaged structures
-        if (e.repairing && e.hp < e.maxHp && econ.credits > 5) {
-            float heal = std::min(e.maxHp - e.hp, 45.0f * dt);
+        // Repairing damaged structures (exact fractional accumulator so credit drain is framerate-independent!)
+        if (e.repairing && e.hp < e.maxHp && econ.credits > 0) {
+            float heal = std::min(e.maxHp - e.hp, 65.0f * dt);
             e.hp += heal;
-            econ.credits = std::max(0, econ.credits - int(heal * 0.5f));
-            if (e.hp >= e.maxHp) e.repairing = false;
+            e.repairCostRemainder += heal * 0.55f;
+            int cost = static_cast<int>(e.repairCostRemainder);
+            if (cost > 0) {
+                int spend = std::min(econ.credits, cost);
+                econ.credits -= spend;
+                e.repairCostRemainder -= float(cost);
+            }
+            if (e.hp >= e.maxHp) {
+                e.hp = e.maxHp;
+                e.repairing = false;
+                e.repairCostRemainder = 0.0f;
+            }
         }
 
         // Elite units slowly self-repair in the field (+6 HP/s)!
@@ -1356,7 +1474,18 @@ void Simulation::UpdateEntities(float dt) {
             }
         }
 
-        // 3. Movement along A* path + local separation + track ruts
+        // 3. Movement along A* path + Shift+Right-Click Waypoint Queue + local separation + track ruts
+        if (def->speed > 0.01f && !e.deployed && e.path.empty() && !e.waypoints.empty()) {
+            glm::vec2 curXZ(e.pos.x, e.pos.z);
+            if (glm::length(e.waypoints.front() - curXZ) < 2.2f) {
+                e.waypoints.erase(e.waypoints.begin());
+            }
+            if (!e.waypoints.empty()) {
+                glm::vec2 nextGoal = e.waypoints.front();
+                e.path = (def->flyAltitude > 0.1f) ? std::vector<glm::vec2>{nextGoal}
+                                                   : map_.FindPath(curXZ, nextGoal);
+            }
+        }
         if (def->speed > 0.01f && !e.deployed && !e.path.empty()) {
             glm::vec2 wp = e.path.front();
             glm::vec2 cur(e.pos.x, e.pos.z);
@@ -1528,10 +1657,18 @@ void Simulation::UpdateEntities(float dt) {
         }
     }
 
-    // Remove decayed hulks
+    // Remove decayed hulks & finished sold buildings, then spawn surviving infantry crews!
     entities_.erase(std::remove_if(entities_.begin(), entities_.end(),
                                    [](const Entity& e) { return e.isHulk && e.hulkTimer <= 0.0f; }),
                     entities_.end());
+    for (const auto& sp : soldSpawns) {
+        std::string infId = (sp.faction == Faction::Allies) ? "all_gi" : "sov_conscript";
+        float hdg = (sp.faction == Faction::Allies) ? 0.0f : kPi;
+        for (int k = 0; k < sp.count; ++k) {
+            glm::vec2 off((k == 0 ? 1.5f : -1.5f), (k == 0 ? 1.0f : -1.0f));
+            SpawnEntity(infId, sp.faction, sp.xz + off, hdg, 1.0f);
+        }
+    }
 }
 
 void Simulation::UpdateProjectiles(float dt) {
@@ -1599,6 +1736,17 @@ void Simulation::UpdateEffects(float dt) {
     popups_.erase(std::remove_if(popups_.begin(), popups_.end(),
                                  [](const FloatingPopup& pop) { return pop.age >= pop.duration; }),
                   popups_.end());
+
+    underAttackCooldown_ = std::max(0.0f, underAttackCooldown_ - dt);
+    for (auto& al : alerts_) al.age += dt;
+    alerts_.erase(std::remove_if(alerts_.begin(), alerts_.end(),
+                                 [](const EvaAlert& al) { return al.age >= al.duration; }),
+                  alerts_.end());
+
+    for (auto& rp : radarPings_) rp.age += dt;
+    radarPings_.erase(std::remove_if(radarPings_.begin(), radarPings_.end(),
+                                     [](const RadarPing& rp) { return rp.age >= rp.duration; }),
+                      radarPings_.end());
 }
 
 uint8_t Simulation::FogCell(Faction f, int gx, int gz) const {
@@ -1778,7 +1926,10 @@ void Simulation::InitProofDemoShowcase() {
     // Stage unmistakable 3-state damage progression (Intact -> _D <50% HP -> _HULK wreck) + Deploy + 4/4 Superweapons!
     // 1. Bridge & Highway 3-state Damage Showcase (Grizzly Intact/Elite / _D / _HULK + Rhino _D + Apocalypse Iron-Curtained!)
     uint32_t gIntact = SpawnEntity("all_grizzly", Faction::Allies, {-9.0f, -2.2f}, kPi * 0.5f);
-    if (Entity* e = FindEntity(gIntact)) { e->kills = 3; e->veterancy = 2; e->selected = true; } // Elite *** chevron!
+    if (Entity* e = FindEntity(gIntact)) {
+        e->kills = 3; e->veterancy = 2; e->selected = true; // Elite *** chevron!
+        e->waypoints = {{-4.0f, -9.0f}, {5.0f, -12.0f}};   // 2-leg Shift+Right-Click tactical waypoint path!
+    }
     uint32_t gDmg = SpawnEntity("all_grizzly", Faction::Allies, {-3.0f, -2.2f}, kPi * 0.5f);
     if (Entity* e = FindEntity(gDmg)) e->hp = e->maxHp * 0.35f; // -> real all_grizzly_D.glb + socket smoke/fire!
     uint32_t gHulk = SpawnEntity("all_grizzly", Faction::Allies, {3.0f, -2.2f}, kPi * 0.5f);
@@ -1789,11 +1940,22 @@ void Simulation::InitProofDemoShowcase() {
     uint32_t rHulk = SpawnEntity("sov_rhino", Faction::Soviet, {2.0f, 2.2f}, -kPi * 0.5f);
     if (Entity* e = FindEntity(rHulk)) { e->hp = 0.0f; e->isHulk = true; e->hulkTimer = 60.0f; } // -> real sov_rhino_HULK.glb!
 
-    // Damaged Allied Prism Tower (_D) & Wrecked Soviet Tesla Coil (_HULK) flanking the bridge!
+    // Damaged Allied Prism Tower (_D + actively repairing!) & Wrecked Soviet Tesla Coil (_HULK) flanking the bridge!
     for (auto& e : entities_) {
-        if (e.defId == "all_prism_tower" && e.pos.z > 0.0f) e.hp = e.maxHp * 0.35f; // -> real all_prism_tower_D.glb!
-        if (e.defId == "sov_tesla_coil"  && e.pos.z > 0.0f) { e.hp = 0.0f; e.isHulk = true; e.hulkTimer = 60.0f; } // -> real sov_tesla_coil_HULK.glb!
+        if (e.defId == "all_prism_tower" && e.pos.z > 0.0f) {
+            e.hp = e.maxHp * 0.35f; // -> real all_prism_tower_D.glb!
+            e.repairing = true;     // -> pulsing [REPAIRING] wrench indicator!
+        }
+        if (e.defId == "sov_tesla_coil"  && e.pos.z > 0.0f) { e.hp = 0.0f; e.isHulk = true; e.hulkTimer = 60.0f; }
+        if (e.defId == "all_war_factory") {
+            e.selected = true;
+            e.hasRallyPoint = true;
+            e.rallyPoint = {-14.5f, -15.5f}; // glowing dotted Rally Point line + flag!
+        }
     }
+
+    // Live EVA Tactical Alert + Expanding Crimson Radar Ping!
+    PushAlert("OUR BASE IS UNDER ATTACK", {1.0f, 0.24f, 0.20f}, SfxType::EvaUnderAttack, true, {-16.0f, 8.8f}, true);
 
     // 2. Live Deploy Mechanics Showcase: Standing G.I. + Deployed 300-deg Sandbag Bunker + Intact MCV + Deploying MCV->ConYard!
     uint32_t giStand = SpawnEntity("all_gi", Faction::Allies, {-13.5f, -9.0f}, kPi * 0.45f); // standing G.I. (all_gi.glb)
@@ -2054,6 +2216,82 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && placeOk;
     log += placeOk ? "[PASS] 5.0m Grid Building Placement (Valid / Blocked / OutOfRange)\n"
                    : "[FAIL] 5.0m Grid Building Placement\n";
+
+    // 15. Test Interactive Repair (_D <50% HP -> ToggleRepair -> heals >=50% Intact while draining credits)!
+    InitSkirmish(Faction::Allies);
+    uint32_t repId = 0;
+    for (auto& e : entities_) {
+        if (e.defId == "all_power_plant") { e.hp = e.maxHp * 0.35f; repId = e.id; break; }
+    }
+    int credBeforeRep = players_[0].credits;
+    ToggleRepair(repId);
+    for (int step = 0; step < 90; ++step) Tick(0.05f);
+    Entity* repE = FindEntity(repId);
+    int netSpent = (credBeforeRep + players_[0].totalCreditsHarvested) - players_[0].credits;
+    bool repOk = (repE && repE->hp >= repE->maxHp * 0.55f && netSpent > 20);
+    allOk = allOk && repOk;
+    log += repOk ? "[PASS] Interactive Repair (_D <50% HP -> Intact >=50% HP + Credit Drain)\n"
+                 : "[FAIL] Interactive Repair\n";
+
+    // 16. Test Interactive Sell (50% Refund + Reverse Clip-Plane Unfold + Infantry Spawn + Frees 5m Cells)!
+    uint32_t sellId = 0;
+    for (const auto& e : entities_) {
+        if (e.defId == "all_barracks") { sellId = e.id; break; }
+    }
+    int credBeforeSell = players_[0].credits;
+    size_t giBeforeSell = 0;
+    for (const auto& e : entities_) if (!e.isHulk && e.defId == "all_gi") giBeforeSell++;
+    SellBuilding(sellId);
+    bool refundOk = (players_[0].credits >= credBeforeSell + 250);
+    for (int step = 0; step < 60; ++step) Tick(0.05f);
+    bool soldRemoved = (FindEntity(sellId) == nullptr);
+    size_t giAfterSell = 0;
+    for (const auto& e : entities_) if (!e.isHulk && e.defId == "all_gi") giAfterSell++;
+    bool sellOk = refundOk && soldRemoved && (giAfterSell >= giBeforeSell + 1);
+    allOk = allOk && sellOk;
+    log += sellOk ? "[PASS] Interactive Sell (50% Refund + Reverse Unfold + Rifleman Spawn)\n"
+                  : "[FAIL] Interactive Sell\n";
+
+    // 17. Test Production Rally Points + Shift+Right-Click Multi-Waypoint Queue!
+    InitSkirmish(Faction::Allies);
+    uint32_t wfId = 0;
+    for (const auto& e : entities_) if (e.defId == "all_war_factory") { wfId = e.id; break; }
+    bool rallySet = SetRallyPoint(wfId, {-12.0f, -14.0f});
+    StartBuild(Faction::Allies, "all_grizzly");
+    size_t countBeforeProd = entities_.size();
+    for (int step = 0; step < 120; ++step) Tick(0.05f);
+    bool trainedMarched = false;
+    if (entities_.size() > countBeforeProd) {
+        const auto& newTank = entities_.back();
+        if (!newTank.path.empty() && glm::length(newTank.path.back() - glm::vec2(-12.0f, -14.0f)) < 5.0f) {
+            trainedMarched = true;
+        }
+    }
+    uint32_t wpTank = SpawnEntity("all_grizzly", Faction::Allies, {-24.0f, 0.0f}, kPi * 0.5f);
+    OrderAppendMove({wpTank}, {-18.0f, 0.0f});
+    OrderAppendMove({wpTank}, {-12.0f, -6.0f});
+    Entity* wpt = FindEntity(wpTank);
+    bool wpQueued = (wpt && wpt->waypoints.size() == 2);
+    bool rallyWpOk = rallySet && trainedMarched && wpQueued;
+    allOk = allOk && rallyWpOk;
+    log += rallyWpOk ? "[PASS] Production Rally Point Auto-March + Shift-Waypoint Multi-Leg Queue\n"
+                     : "[FAIL] Rally Point / Waypoints\n";
+
+    // 18. Test Original EVA Tactical Alerts + Radar Ping + Spacebar Alert Jump + Insufficient Funds!
+    InitSkirmish(Faction::Allies);
+    players_[0].credits = 50;
+    bool blockedFunds = !StartBuild(Faction::Allies, "all_grizzly");
+    bool hasInsuffAlert = false;
+    for (const auto& al : alerts_) if (al.text.find("INSUFFICIENT") != std::string::npos) hasInsuffAlert = true;
+    for (auto& e : entities_) {
+        if (e.defId == "all_prism_tower") { ApplyDamage(e, 25.0f, e.pos); break; }
+    }
+    bool hasAttackAlert = false;
+    for (const auto& al : alerts_) if (al.text.find("UNDER ATTACK") != std::string::npos) hasAttackAlert = true;
+    bool evaOk = blockedFunds && hasInsuffAlert && hasAttackAlert && !radarPings_.empty() && HasLastAlertPos();
+    allOk = allOk && evaOk;
+    log += evaOk ? "[PASS] EVA Tactical Alerts + Radar Ping + Spacebar Jump + Insufficient Funds\n"
+                 : "[FAIL] EVA Tactical Alerts\n";
 
     outReport = log;
     return allOk;

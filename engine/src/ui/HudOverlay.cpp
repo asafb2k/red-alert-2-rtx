@@ -530,6 +530,19 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
             dl->AddRectFilled(ImVec2(p.x - sz, p.y - sz), ImVec2(p.x + sz, p.y + sz), col);
             if (e.selected) dl->AddRect(ImVec2(p.x - sz - 1, p.y - sz - 1), ImVec2(p.x + sz + 1, p.y + sz + 1), IM_COL32(255, 255, 255, 255));
         }
+        // Expanding Radar Ping Rings (Base-Under-Attack / Superweapon Launch Alerts!)
+        for (const auto& rp : sim.RadarPings()) {
+            float nx = (rp.worldXZ.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            float nz = (rp.worldXZ.y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            ImVec2 pp(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz);
+            float ph1 = std::fmod(rp.age * 1.15f, 1.0f);
+            float ph2 = std::fmod(rp.age * 1.15f + 0.5f, 1.0f);
+            ImU32 c1 = IM_COL32(int(rp.color.r * 255), int(rp.color.g * 255), int(rp.color.b * 255), int((1.0f - ph1) * 245));
+            ImU32 c2 = IM_COL32(int(rp.color.r * 255), int(rp.color.g * 255), int(rp.color.b * 255), int((1.0f - ph2) * 245));
+            dl->AddCircle(pp, (4.0f + ph1 * 24.0f) * scale, c1, 24, 2.2f * scale);
+            dl->AddCircle(pp, (4.0f + ph2 * 24.0f) * scale, c2, 24, 2.0f * scale);
+        }
+
         // Camera viewport frustum box on radar
         float cx = (scene.Camera().target.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
         float cz = (scene.Camera().target.z + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
@@ -853,6 +866,92 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
                 dl->AddText(ImGui::GetFont(), 13.0f * uiScale, ImVec2(vPos.x + 1, vPos.y + 1), IM_COL32(0, 0, 0, 230), "^");
                 dl->AddText(ImGui::GetFont(), 13.0f * uiScale, vPos, IM_COL32(120, 238, 255, 255), "^");
             }
+        }
+
+        // Pulsing [REPAIRING] wrench indicator over actively repairing structures!
+        if (e.repairing) {
+            float pulse = 0.65f + 0.35f * std::sin(sim.SimTime() * 8.0f);
+            ImU32 rc = IM_COL32(255, 224, 52, int(pulse * 255.0f));
+            dl->AddRectFilled(ImVec2(sx - 44.0f * uiScale, sy - 20.0f * uiScale),
+                              ImVec2(sx + 44.0f * uiScale, sy - 4.0f * uiScale),
+                              IM_COL32(10, 18, 12, 215), 3.0f);
+            dl->AddRect(ImVec2(sx - 44.0f * uiScale, sy - 20.0f * uiScale),
+                        ImVec2(sx + 44.0f * uiScale, sy - 4.0f * uiScale), rc, 3.0f, 0, 1.4f * uiScale);
+            dl->AddText(ImGui::GetFont(), 11.5f * uiScale, ImVec2(sx - 38.0f * uiScale, sy - 18.0f * uiScale), rc, "+ REPAIRING");
+        }
+    }
+
+    // 1a. Production Rally Point Lines + Animated Rally Flags (for selected Barracks / War Factory)
+    auto projWorld = [&](glm::vec3 wp, ImVec2& outPt) -> bool {
+        glm::vec4 c = vp * glm::vec4(wp, 1.0f);
+        if (c.w <= 0.1f) return false;
+        outPt = ImVec2(((c.x / c.w) * 0.5f + 0.5f) * float(w), ((c.y / c.w) * 0.5f + 0.5f) * float(h));
+        return true;
+    };
+    for (const auto& e : sim.Entities()) {
+        if (e.isHulk || !e.selected || !e.hasRallyPoint) continue;
+        ImU32 rCol = (e.faction == Faction::Allies) ? IM_COL32(75, 195, 255, 235) : IM_COL32(255, 85, 70, 235);
+        glm::vec3 p0 = e.pos + glm::vec3(0.0f, 2.2f, 0.0f);
+        glm::vec3 p1(e.rallyPoint.x, BattlefieldMap::HeightAt(e.rallyPoint.x, e.rallyPoint.y) + 0.35f, e.rallyPoint.y);
+        for (int s = 0; s < 12; s += 2) {
+            glm::vec3 a = glm::mix(p0, p1, float(s) / 12.0f);
+            glm::vec3 b = glm::mix(p0, p1, float(s + 1) / 12.0f);
+            ImVec2 sa, sb;
+            if (projWorld(a, sa) && projWorld(b, sb)) {
+                dl->AddLine(sa, sb, rCol, 2.4f * uiScale);
+            }
+        }
+        ImVec2 basePt, topPt;
+        if (projWorld(p1, basePt) && projWorld(p1 + glm::vec3(0.0f, 3.8f, 0.0f), topPt)) {
+            dl->AddCircle(basePt, 6.0f * uiScale, rCol, 16, 2.0f * uiScale);
+            dl->AddLine(basePt, topPt, IM_COL32(240, 245, 252, 245), 2.5f * uiScale);
+            float wave = std::sin(sim.SimTime() * 6.0f) * 3.0f * uiScale;
+            dl->AddTriangleFilled(topPt,
+                                  ImVec2(topPt.x + 22.0f * uiScale, topPt.y + 6.0f * uiScale + wave),
+                                  ImVec2(topPt.x, topPt.y + 13.0f * uiScale), rCol);
+            dl->AddText(ImGui::GetFont(), 11.0f * uiScale, ImVec2(basePt.x + 8.0f * uiScale, basePt.y - 6.0f * uiScale), rCol, "RALLY");
+        }
+    }
+
+    // 1ab. Shift+Right-Click Multi-Waypoint Tactical Chevron Lines (for selected units!)
+    for (const auto& e : sim.Entities()) {
+        if (e.isHulk || !e.selected || e.waypoints.empty()) continue;
+        ImU32 wpCol = IM_COL32(65, 255, 165, 230);
+        glm::vec3 prevP = e.pos + glm::vec3(0.0f, 0.6f, 0.0f);
+        for (size_t wi = 0; wi < e.waypoints.size(); ++wi) {
+            glm::vec2 wp = e.waypoints[wi];
+            glm::vec3 curP(wp.x, BattlefieldMap::HeightAt(wp.x, wp.y) + 0.35f, wp.y);
+            ImVec2 s0, s1;
+            if (projWorld(prevP, s0) && projWorld(curP, s1)) {
+                dl->AddLine(s0, s1, wpCol, 2.2f * uiScale);
+                float d = 6.5f * uiScale;
+                dl->AddQuadFilled(ImVec2(s1.x, s1.y - d), ImVec2(s1.x + d, s1.y),
+                                  ImVec2(s1.x, s1.y + d), ImVec2(s1.x - d, s1.y), wpCol);
+                char wbuf[8];
+                snprintf(wbuf, sizeof(wbuf), "W%zu", wi + 1);
+                dl->AddText(ImGui::GetFont(), 11.5f * uiScale, ImVec2(s1.x + 9.0f * uiScale, s1.y - 6.0f * uiScale), wpCol, wbuf);
+            }
+            prevP = curP;
+        }
+    }
+
+    // 1ac. Original EVA Tactical Alert Banner (non-intrusive top-left below RTX bar)
+    if (!sim.Alerts().empty()) {
+        float ay = 52.0f * uiScale;
+        for (const auto& al : sim.Alerts()) {
+            float fade = std::clamp((al.duration - al.age) / 0.8f, 0.0f, 1.0f);
+            ImU32 bg = IM_COL32(10, 14, 22, int(215 * fade));
+            ImU32 fg = IM_COL32(int(al.color.r * 255), int(al.color.g * 255), int(al.color.b * 255), int(255 * fade));
+            std::string line = "[EVA] " + al.text + (al.hasLocation ? "  [SPACE]" : "");
+            float boxW = std::max(260.0f, float(line.size()) * 9.2f) * uiScale;
+            float boxH = 26.0f * uiScale;
+            ImVec2 p0(14.0f * uiScale, ay);
+            ImVec2 p1(p0.x + boxW, p0.y + boxH);
+            dl->AddRectFilled(p0, p1, bg, 3.0f);
+            dl->AddRectFilled(p0, ImVec2(p0.x + 4.0f * uiScale, p1.y), fg, 2.0f);
+            dl->AddRect(p0, p1, fg, 3.0f, 0, 1.2f);
+            dl->AddText(ImGui::GetFont(), 13.0f * uiScale, ImVec2(p0.x + 10.0f * uiScale, p0.y + 5.0f * uiScale), fg, line.c_str());
+            ay += boxH + 5.0f * uiScale;
         }
     }
 

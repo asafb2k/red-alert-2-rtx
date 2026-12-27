@@ -102,9 +102,14 @@ void SpatialAudioEngine::PlaySfx(SfxType type, const glm::vec3& worldPos, float 
         case SfxType::PrismBeam:     v.duration = 0.45f; break;
         case SfxType::Explosion:     v.duration = 0.75f; break;
         case SfxType::NukeBlast:     v.duration = 2.20f; v.gainL = volume * 0.9f; v.gainR = volume * 0.9f; break;
-        case SfxType::UiClick:       v.duration = 0.07f; break;
-        case SfxType::BuildComplete: v.duration = 0.35f; break;
-        case SfxType::LowPower:      v.duration = 0.55f; break;
+        case SfxType::UiClick:         v.duration = 0.07f; break;
+        case SfxType::BuildComplete:   v.duration = 0.35f; break;
+        case SfxType::LowPower:        v.duration = 0.55f; break;
+        case SfxType::EvaReady:        v.duration = 0.36f; break;
+        case SfxType::EvaWarning:      v.duration = 0.72f; break;
+        case SfxType::EvaUnderAttack:  v.duration = 0.58f; break;
+        case SfxType::EvaInsufficient: v.duration = 0.30f; break;
+        case SfxType::EvaPromoted:     v.duration = 0.48f; break;
     }
     voices_.push_back(v);
 }
@@ -117,7 +122,10 @@ void SpatialAudioEngine::PlayUi(SfxType type, float volume) {
     v.gainL = volume * 0.5f;
     v.gainR = volume * 0.5f;
     v.seed = ++rng_ * 2654435761u;
-    v.duration = (type == SfxType::UiClick) ? 0.06f : 0.32f;
+    v.duration = (type == SfxType::UiClick) ? 0.06f
+               : (type == SfxType::EvaWarning) ? 0.72f
+               : (type == SfxType::EvaUnderAttack) ? 0.58f
+               : (type == SfxType::EvaPromoted) ? 0.48f : 0.34f;
     voices_.push_back(v);
 }
 
@@ -185,6 +193,36 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                 }
                 case SfxType::LowPower: {
                     s = std::sin(t * kTwoPi * (320.0f - 140.0f * normT)) * env * 0.5f;
+                    break;
+                }
+                case SfxType::EvaReady: {
+                    // Crisp ascending dual-tone original tactical radio chime (C5 -> G5)
+                    float f = (normT < 0.45f) ? 587.3f : 880.0f;
+                    s = (std::sin(t * kTwoPi * f) * 0.65f + std::sin(t * kTwoPi * f * 2.0f) * 0.15f) * env * 0.42f;
+                    break;
+                }
+                case SfxType::EvaWarning: {
+                    // Urgent descending siren chirp for Superweapon detection
+                    float cyc = std::fmod(t * 5.0f, 1.0f);
+                    float f = 920.0f - 340.0f * cyc;
+                    s = std::sin(t * kTwoPi * f) * env * 0.55f;
+                    break;
+                }
+                case SfxType::EvaUnderAttack: {
+                    // Double-pulse red-alert radar klaxon ping
+                    float gate = (std::fmod(t * 7.5f, 1.0f) < 0.55f) ? 1.0f : 0.15f;
+                    s = std::sin(t * kTwoPi * 740.0f) * gate * env * 0.52f;
+                    break;
+                }
+                case SfxType::EvaInsufficient: {
+                    // Low flat buzz-chime for insufficient credits
+                    s = (std::sin(t * kTwoPi * 220.0f) + 0.4f * std::sin(t * kTwoPi * 330.0f)) * env * 0.38f;
+                    break;
+                }
+                case SfxType::EvaPromoted: {
+                    // Rising 3-note brassy veteran fanfare arpeggio (A4 -> C#5 -> E5)
+                    float f = (normT < 0.33f) ? 440.0f : ((normT < 0.66f) ? 554.37f : 659.25f);
+                    s = (std::sin(t * kTwoPi * f) * 0.6f + std::sin(t * kTwoPi * f * 1.5f) * 0.25f) * env * 0.48f;
                     break;
                 }
             }

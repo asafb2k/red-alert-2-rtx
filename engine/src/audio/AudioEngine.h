@@ -16,7 +16,12 @@ enum class SfxType {
     NukeBlast,
     UiClick,
     BuildComplete,
-    LowPower
+    LowPower,
+    EvaReady,
+    EvaWarning,
+    EvaUnderAttack,
+    EvaInsufficient,
+    EvaPromoted
 };
 
 // Real miniaudio procedural spatial combat SFX & industrial march synth engine

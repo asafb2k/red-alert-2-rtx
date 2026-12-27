@@ -35,11 +35,18 @@ struct Entity {
     bool  selected = false;
     bool  lowPower = false;
     bool  repairing = false;
+    float repairCostRemainder = 0.0f;
+    bool  selling = false;         // true = reverse construction clip-plane unfold -> 50% refund + infantry spawn!
     float ironCurtainTimer = 0.0f; // > 0 = Soviet Iron Curtain invulnerability shield active!
     float siloLaunchTimer = 0.0f;  // > 0 = sov_nuke_silo doors open + MISSILE_0 vertical launch!
 
+    // Production Building Rally Point
+    bool      hasRallyPoint = false;
+    glm::vec2 rallyPoint = glm::vec2(0.0f);
+
     // Movement & Orders
     std::vector<glm::vec2> path;
+    std::vector<glm::vec2> waypoints; // Shift+Right-Click queued tactical waypoints!
     uint32_t targetEntityId = 0;
     float fireTimer = 0.0f;
     float rutTimer = 0.0f;
@@ -79,6 +86,22 @@ struct FloatingPopup {
     glm::vec3 color;
     float age = 0.0f;
     float duration = 1.8f;
+};
+
+struct EvaAlert {
+    std::string text;
+    glm::vec3 color = glm::vec3(0.45f, 0.88f, 1.0f);
+    glm::vec2 worldXZ = glm::vec2(0.0f);
+    bool hasLocation = false;
+    float age = 0.0f;
+    float duration = 4.5f;
+};
+
+struct RadarPing {
+    glm::vec2 worldXZ = glm::vec2(0.0f);
+    glm::vec3 color = glm::vec3(1.0f, 0.22f, 0.20f);
+    float age = 0.0f;
+    float duration = 4.0f;
 };
 
 struct ActiveBeam {
@@ -168,11 +191,13 @@ public:
     PlacementStatus CheckPlacement(Faction faction, const std::string& defId, glm::vec2 rawXZ, glm::vec2& outSnappedXZ) const;
     bool PlaceBuilding(Faction faction, const std::string& defId, glm::vec2 xz);
     void OrderMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
+    void OrderAppendMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
     void OrderAttackMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
     void OrderAttack(const std::vector<uint32_t>& ids, uint32_t targetId);
     void OrderStop(const std::vector<uint32_t>& ids);
     void OrderGuard(const std::vector<uint32_t>& ids);
     void OrderDeploy(const std::vector<uint32_t>& ids);
+    bool SetRallyPoint(uint32_t factoryId, glm::vec2 goal);
     bool HasSelectedDeployable() const;
     void ToggleRepair(uint32_t entityId);
     void SellBuilding(uint32_t entityId);
@@ -204,6 +229,12 @@ public:
     const std::vector<ActiveBeam>& Beams() const { return beams_; }
     const std::vector<ActiveExplosion>& Explosions() const { return explosions_; }
     const std::vector<FloatingPopup>& Popups() const { return popups_; }
+    const std::vector<EvaAlert>& Alerts() const { return alerts_; }
+    const std::vector<RadarPing>& RadarPings() const { return radarPings_; }
+    bool HasLastAlertPos() const { return hasLastAlertPos_; }
+    glm::vec2 LastAlertPos() const { return lastAlertPos_; }
+    void PushAlert(const std::string& text, const glm::vec3& color, SfxType sfx,
+                   bool hasLoc = false, glm::vec2 worldXZ = glm::vec2(0.0f), bool addPing = false);
     const PlayerEconomy& Economy(Faction f) const { return players_[static_cast<int>(f) % 2]; }
     PlayerEconomy& EconomyMut(Faction f) { return players_[static_cast<int>(f) % 2]; }
 
@@ -239,6 +270,11 @@ private:
     std::vector<ActiveBeam> beams_;
     std::vector<ActiveExplosion> explosions_;
     std::vector<FloatingPopup> popups_;
+    std::vector<EvaAlert> alerts_;
+    std::vector<RadarPing> radarPings_;
+    glm::vec2 lastAlertPos_ = glm::vec2(0.0f);
+    bool hasLastAlertPos_ = false;
+    float underAttackCooldown_ = 0.0f;
     PlayerEconomy players_[2]{};
     uint8_t fogGrid_[2][FOG_RES * FOG_RES]{};
     float fogUpdateTimer_ = 0.0f;
