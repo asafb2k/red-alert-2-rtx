@@ -474,7 +474,7 @@ void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         row("X / P / T",            "Scatter Squad / Select All Combat / Select Same Type");
         row("Ctrl+1..9 / 1..9",     "Assign / Recall Control Group (Dbl-Tap Centers)");
         row("Ctrl+F5..F8 / F5..F8", "Save / Jump to Camera Bookmark (Slots 1-4)");
-        row("Ctrl+Click",           "Force-Fire on Ground or Destructible Bridge");
+        row("Ctrl+RMB / Alt+RMB",   "Force-Fire on Ground or Bridge / Continuous Patrol Loop");
         row("Space / H / Home",     "Jump to Last EVA Alert / Jump to Home ConYard");
         row("F11 / F12",            "Atomic JSON QuickSave / QuickLoad Skirmish");
         row("F2 / F3 / F4 / - +",   "Cinematic Orbit / Photo Mode / RT Profiler / Speed");
@@ -1600,9 +1600,32 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
         }
     }
 
-    // 1ab. Shift+Right-Click Multi-Waypoint Tactical Chevron Lines (for selected units!)
+    // 1ab. Shift/Z+Right-Click Multi-Waypoint Tactical Chevron Lines & Alt+RMB Patrol Loops (for selected units!)
     for (const auto& e : sim.Entities()) {
-        if (e.isHulk || !e.selected || e.waypoints.empty()) continue;
+        if (e.isHulk || !e.selected) continue;
+        if (e.patrolMode) {
+            ImU32 pCol = IM_COL32(65, 205, 255, 235);
+            glm::vec3 pA(e.patrolA.x, BattlefieldMap::HeightAt(e.patrolA.x, e.patrolA.y) + 0.35f, e.patrolA.y);
+            glm::vec3 pB(e.patrolB.x, BattlefieldMap::HeightAt(e.patrolB.x, e.patrolB.y) + 0.35f, e.patrolB.y);
+            for (int ds = 0; ds < 14; ds += 2) {
+                glm::vec3 q0 = glm::mix(pA, pB, float(ds) / 14.0f);
+                glm::vec3 q1 = glm::mix(pA, pB, float(ds + 1) / 14.0f);
+                ImVec2 s0, s1;
+                if (projWorld(q0, s0) && projWorld(q1, s1)) {
+                    dl->AddLine(s0, s1, pCol, 2.2f * uiScale);
+                }
+            }
+            ImVec2 sa, sb;
+            float d = 6.5f * uiScale;
+            if (projWorld(pA, sa)) {
+                dl->AddQuad(ImVec2(sa.x, sa.y - d), ImVec2(sa.x + d, sa.y), ImVec2(sa.x, sa.y + d), ImVec2(sa.x - d, sa.y), pCol, 1.8f * uiScale);
+            }
+            if (projWorld(pB, sb)) {
+                dl->AddQuadFilled(ImVec2(sb.x, sb.y - d), ImVec2(sb.x + d, sb.y), ImVec2(sb.x, sb.y + d), ImVec2(sb.x - d, sb.y), pCol);
+                dl->AddText(ImGui::GetFont(), 11.5f * uiScale, ImVec2(sb.x + 9.0f * uiScale, sb.y - 6.0f * uiScale), pCol, "PATROL");
+            }
+        }
+        if (e.waypoints.empty()) continue;
         ImU32 wpCol = IM_COL32(65, 255, 165, 230);
         glm::vec3 prevP = e.pos + glm::vec3(0.0f, 0.6f, 0.0f);
         for (size_t wi = 0; wi < e.waypoints.size(); ++wi) {

@@ -104,6 +104,10 @@ struct Entity {
     glm::vec2 guardAnchor = glm::vec2(0.0f);
     bool  attackMove = false;
     glm::vec2 attackMoveGoal = glm::vec2(0.0f);
+    bool  patrolMode = false;
+    glm::vec2 patrolA = glm::vec2(0.0f);
+    glm::vec2 patrolB = glm::vec2(0.0f);
+    bool  patrolHeadingToB = true;
 
     // Veterancy (0=Rookie, 1=Veteran ^, 2=Elite ***)
     int kills = 0;
@@ -288,6 +292,7 @@ public:
     void InitVeterancyProofShowcase();
     void InitRepairSellProofShowcase();
     void InitCenturionProofShowcase();
+    void InitBaseAttackProofShowcase();
     static constexpr float GAP_SHROUD_RADIUS = 35.0f;
     glm::vec2 ServiceDepotPadPos(const Entity& depot) const;
     bool IsHiddenByGapGenerator(Faction viewerFaction, glm::vec2 worldXZ) const;
@@ -328,6 +333,7 @@ public:
     void OrderMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
     void OrderAppendMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
     void OrderAttackMove(const std::vector<uint32_t>& ids, glm::vec2 goal);
+    void OrderPatrol(const std::vector<uint32_t>& ids, glm::vec2 goal);
     void OrderAttack(const std::vector<uint32_t>& ids, uint32_t targetId);
     void OrderForceFire(const std::vector<uint32_t>& ids, glm::vec2 worldXZ);
     void OrderStop(const std::vector<uint32_t>& ids);

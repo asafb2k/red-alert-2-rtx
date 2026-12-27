@@ -1625,7 +1625,29 @@ void Simulation::OrderStop(const std::vector<uint32_t>& ids) {
             e->targetEntityId = 0;
             e->guardMode = false;
             e->attackMove = false;
+            e->patrolMode = false;
         }
+    }
+    if (!ids.empty() && audio_) audio_->PlayUi(SfxType::MoveAck);
+}
+
+void Simulation::OrderPatrol(const std::vector<uint32_t>& ids, glm::vec2 goal) {
+    for (uint32_t id : ids) {
+        Entity* e = FindEntity(id);
+        if (!e || e->isHulk) continue;
+        const UnitDef* d = rules_.Find(e->defId);
+        if (!d || d->speed < 0.01f) continue;
+        e->targetEntityId = 0;
+        e->deployed = false;
+        e->guardMode = false;
+        e->attackMove = false;
+        e->waypoints.clear();
+        e->patrolMode = true;
+        e->patrolA = {e->pos.x, e->pos.z};
+        e->patrolB = goal;
+        e->patrolHeadingToB = true;
+        e->path = (d->flyAltitude > 0.1f) ? std::vector<glm::vec2>{goal}
+                                          : map_.FindPath(e->patrolA, goal, d->moveDomain);
     }
     if (!ids.empty() && audio_) audio_->PlayUi(SfxType::MoveAck);
 }
@@ -2099,12 +2121,13 @@ void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos,
     float effDmg = target.deployed ? (dmg * 0.60f) : dmg;
     target.hp -= effDmg;
 
-    // Throttled Base-Under-Attack EVA tactical alert + expanding crimson radar ping!
+    // Throttled Base-Under-Attack EVA tactical alert + expanding crimson radar ping (buildings, defenses & harvesters!)
+    const UnitDef* tDef = rules_.Find(target.defId);
     if (effDmg > 1.0f && target.faction == playerFaction_ &&
-        (target.category == UnitCategory::Building || target.category == UnitCategory::Defense) &&
+        (target.category == UnitCategory::Building || target.category == UnitCategory::Defense || (tDef && tDef->isHarvester)) &&
         underAttackCooldown_ <= 0.0f) {
-        underAttackCooldown_ = 6.0f;
-        PushAlert("OUR BASE IS UNDER ATTACK", {1.0f, 0.24f, 0.20f}, SfxType::EvaUnderAttack,
+        underAttackCooldown_ = 8.0f;
+        PushAlert("OUR BASE IS UNDER ATTACK!", {1.0f, 0.24f, 0.20f}, SfxType::EvaUnderAttack,
                   true, {target.pos.x, target.pos.z}, true);
     }
 
@@ -2527,6 +2550,16 @@ void Simulation::UpdateEntities(float dt) {
                     e.submergeDepth = std::min(1.75f, e.submergeDepth + dt * 1.15f);
                 }
             }
+        }
+        if (def->speed > 0.01f && !e.deployed && e.path.empty() && e.patrolMode) {
+            glm::vec2 curXZ(e.pos.x, e.pos.z);
+            glm::vec2 legGoal = e.patrolHeadingToB ? e.patrolB : e.patrolA;
+            if (glm::length(legGoal - curXZ) < 3.5f) {
+                e.patrolHeadingToB = !e.patrolHeadingToB;
+                legGoal = e.patrolHeadingToB ? e.patrolB : e.patrolA;
+            }
+            e.path = (def->flyAltitude > 0.1f) ? std::vector<glm::vec2>{legGoal}
+                                               : map_.FindPath(curXZ, legGoal, def->moveDomain);
         }
         if (def->speed > 0.01f && !e.deployed && e.path.empty() && !e.waypoints.empty()) {
             glm::vec2 curXZ(e.pos.x, e.pos.z);
@@ -4419,6 +4452,37 @@ void Simulation::InitCenturionProofShowcase() {
     beams_.push_back({ptN, {8.0f, 1.8f, -3.0f}, {1.0f, 0.90f, 0.48f}, 0.14f, 8.8f, 0.0f, 3.5f, false});
     UpdateFogOfWar();
     RA2R_INFO("Simulation: CENTURION 100/100 Proof Showcase initialized (Destroyed Bridge + [Z] Waypoints + Harrier Pip + Elite ***)");
+}
+
+void Simulation::InitBaseAttackProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+    players_[0].credits = 13500;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. Live Base-Under-Attack Expanding Crimson Radar Ping + [EVA] OUR BASE IS UNDER ATTACK! [SPACE]
+    PushAlert("OUR BASE IS UNDER ATTACK!", {1.0f, 0.22f, 0.18f}, SfxType::EvaUnderAttack, true, {-16.0f, 8.8f}, true);
+
+    // 2. Selected Allied Patrol Squad (Alt+RMB Continuous Patrol Loop!) with crisp dashed cyan PATROL line + 3D green brackets!
+    uint32_t patG = SpawnEntity("all_grizzly",    Faction::Allies, {-18.5f, -4.0f}, kPi * 0.45f);
+    uint32_t patP = SpawnEntity("all_prism_tank", Faction::Allies, {-21.0f, -1.0f}, kPi * 0.45f);
+    OrderPatrol({patG, patP}, {-16.0f, 11.5f});
+    if (Entity* e = FindEntity(patG)) { e->selected = true; e->kills = 2; e->veterancy = 1; }
+    if (Entity* e = FindEntity(patP)) { e->selected = true; }
+
+    // 3. Live Force-Fire (Ctrl+RMB) Shelling the Central Steel Truss Bridge ahead of an incoming Soviet Rhino rush!
+    uint32_t ffTank = SpawnEntity("all_grizzly", Faction::Allies, {-11.5f, 0.0f}, kPi * 0.5f);
+    OrderForceFire({ffTank}, {0.0f, 0.0f});
+    explosions_.push_back({{0.0f, 1.55f, 0.0f}, {1.0f, 0.56f, 0.14f}, 4.2f, 0.35f, 3.5f, false});
+    popups_.push_back({{0.0f, 4.2f, 0.0f}, "FORCE-FIRE [CTRL+RMB]", {1.0f, 0.78f, 0.24f}, 0.0f, 3.5f});
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Base-Under-Attack Radar Ping + Force-Fire + Continuous Patrol Proof Showcase initialized");
 }
 
 void Simulation::InitTyphoonProofShowcase() {
@@ -6945,6 +7009,75 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && cent100Ok;
     log += cent100Ok ? "[PASS] CENTURION 100/100 End-to-End 3-Map Skirmish Integrity (43/43 Scale, 38/38 Audio)\n"
                      : "[FAIL] CENTURION 100/100 Integrity\n";
+
+    // 101. Test Force-Fire (Ctrl+RMB) Damages Targeted Bridge & Ground!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    float brHpBeforeFF = bridgeHp_;
+    uint32_t ffPrism = SpawnEntity("all_prism_tank", Faction::Allies, {-12.0f, 0.0f}, kPi * 0.5f);
+    OrderForceFire({ffPrism}, {0.0f, 0.0f});
+    bool ffBridgeDamaged = (bridgeHp_ < brHpBeforeFF - 50.0f);
+    allOk = allOk && ffBridgeDamaged;
+    log += ffBridgeDamaged ? "[PASS] Force-Fire (Ctrl+RMB) Damages Targeted Bridge & Ground\n"
+                           : "[FAIL] Force-Fire Bridge Damage\n";
+
+    // 102. Test Continuous Patrol Loop (Alt+RMB) Back-and-Forth Waypoint Cycling!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t patUnit = SpawnEntity("all_grizzly", Faction::Allies, {-28.0f, 0.0f}, kPi * 0.5f);
+    OrderPatrol({patUnit}, {-20.0f, 0.0f});
+    bool sawFlipToA = false;
+    for (int step = 0; step < 60; ++step) {
+        Tick(0.05f);
+        if (Entity* pu = FindEntity(patUnit); pu && pu->patrolMode && !pu->patrolHeadingToB) {
+            sawFlipToA = true;
+            break;
+        }
+    }
+    bool pat102Ok = sawFlipToA && FindEntity(patUnit) && FindEntity(patUnit)->patrolMode;
+    allOk = allOk && pat102Ok;
+    log += pat102Ok ? "[PASS] Continuous Patrol Loop (Alt+RMB) Back-and-Forth Waypoint Cycling\n"
+                    : "[FAIL] Continuous Patrol Loop\n";
+
+    // 103. Test Base-Under-Attack Expanding Red Radar Ping & [Space] Camera Jump!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    alerts_.clear();
+    radarPings_.clear();
+    underAttackCooldown_ = 0.0f;
+    uint32_t harvesterId = 0;
+    glm::vec2 harvXZ{0.0f};
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "all_chrono_miner") {
+            harvesterId = e.id;
+            harvXZ = {e.pos.x, e.pos.z};
+            break;
+        }
+    }
+    if (Entity* h = FindEntity(harvesterId)) ApplyDamage(*h, 40.0f, h->pos);
+    bool baseAtk103Ok = hasLastAlertPos_ && !radarPings_.empty() && !alerts_.empty() &&
+                        (glm::length(lastAlertPos_ - harvXZ) < 1.0f);
+    allOk = allOk && baseAtk103Ok;
+    log += baseAtk103Ok ? "[PASS] Base-Under-Attack Expanding Red Radar Ping & [Space] Camera Jump\n"
+                        : "[FAIL] Base-Under-Attack Radar Ping / Jump\n";
+
+    // 104. Test Full Skirmish Quick-Save -> Mutate -> Quick-Load Round-Trip Integrity!
+    InitSkirmish(Faction::Allies, MapId::CoastalHarbor);
+    players_[0].credits = 17777;
+    DamageBridge(400.0f, {0.0f, 1.25f, 0.0f});
+    float savedBrHp = bridgeHp_;
+    size_t savedEntN = entities_.size();
+    const std::string qs104 = "D:/RA2-Graphics/saves/selftest_104_quicksave.json";
+    bool s104 = SaveQuickSave(qs104, BiomePreset::DesertBasin);
+    // Mutate state completely
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    players_[0].credits = 111;
+    BiomePreset loadedBiome = BiomePreset::Temperate;
+    bool l104 = LoadQuickSave(qs104, loadedBiome);
+    bool qs104Ok = s104 && l104 && (map_.ActiveMap() == MapId::CoastalHarbor) &&
+                   (players_[0].credits == 17777) && (entities_.size() == savedEntN) &&
+                   (std::fabs(bridgeHp_ - savedBrHp) < 1.0f) && (loadedBiome == BiomePreset::DesertBasin);
+    allOk = allOk && qs104Ok;
+    log += qs104Ok ? "[PASS] Full Skirmish Quick-Save -> Mutate -> Quick-Load Round-Trip Integrity\n"
+                   : "[FAIL] Full Skirmish Quick-Save / Quick-Load Integrity\n";
 
     outReport = log;
     return allOk;

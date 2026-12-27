@@ -113,6 +113,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--veterancy-proof") { cfg.veterancyProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--repair-sell-proof") { cfg.repairSellProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--centurion-proof") { cfg.centurionProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--base-attack-proof") { cfg.baseAttackProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -392,7 +393,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.centurionProof) {
+            if (cfg.baseAttackProof) {
+                sim.InitBaseAttackProofShowcase();
+                // Dramatic 4K Proof of Base-Under-Attack Red Radar Ping + Force-Fire (Ctrl+RMB) + Continuous Patrol (Alt+RMB)!
+                scene.Camera().target   = {-14.0f, 2.2f,  1.5f};
+                scene.Camera().distance = 42.0f;
+                scene.Camera().pitchDeg = 32.0f;
+                scene.Camera().yawDeg   = 14.0f;
+                scene.Camera().fovDeg   = 38.0f;
+            } else if (cfg.centurionProof) {
                 sim.InitCenturionProofShowcase();
                 // Dramatic 4K CENTURION 100/100 Showcase: Collapsed Bridge + [Z] Waypoint Trail + Harrier Pip + Elite ***!
                 scene.Camera().target   = {-10.5f, 2.2f, -3.5f};
@@ -1103,11 +1112,11 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof);
         hudState.showProfiler = cfg.polishProof;
         if (cfg.depotGapProof || cfg.repairSellProof) hudState.preferredBuildTab = 0; // BLDG tab showing Service Depot $800 & Tech Tree!
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
-        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof || cfg.skirmishLoopProof || cfg.veterancyProof || cfg.centurionProof) hudState.preferredBuildTab = 3; // VEH tab showing live 3x queue badge!
+        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof || cfg.skirmishLoopProof || cfg.veterancyProof || cfg.centurionProof || cfg.baseAttackProof) hudState.preferredBuildTab = 3; // VEH tab showing live 3x queue badge!
         if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof || cfg.typhoonProof || cfg.sonarProof) hudState.preferredBuildTab = 4; // NAV tab showing Typhoon Sub $1000 + Dreadnought $2000 cameos!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
@@ -1201,7 +1210,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.centurionProof) {
+                if (cfg.baseAttackProof) {
+                    proofName = "/proof_base_attack_4k.png";
+                } else if (cfg.centurionProof) {
                     proofName = "/proof_centurion_100_4k.png";
                 } else if (cfg.repairSellProof) {
                     proofName = "/proof_repair_sell_4k.png";
@@ -1581,10 +1592,13 @@ int main(int argc, char** argv) {
                 }
                 uint32_t target = c->sim->PickEntityAtRay(rO, rD);
                 bool shiftHeld = (mods & GLFW_MOD_SHIFT) != 0;
+                bool altHeld   = (mods & GLFW_MOD_ALT) != 0;
                 bool zHeld = (glfwGetKey(w, GLFW_KEY_Z) == GLFW_PRESS);
-                if (target) c->sim->OrderAttack(sel, target);
+                if (target && !altHeld) c->sim->OrderAttack(sel, target);
                 else if (hitGround) {
-                    if (shiftHeld || zHeld) {
+                    if (altHeld) {
+                        c->sim->OrderPatrol(sel, {hitP.x, hitP.z});
+                    } else if (shiftHeld || zHeld) {
                         c->sim->OrderAppendMove(sel, {hitP.x, hitP.z});
                     } else if (c->hudState->attackMoveMode) {
                         c->sim->OrderAttackMove(sel, {hitP.x, hitP.z});
