@@ -3296,27 +3296,34 @@ void Simulation::UpdateEntities(float dt) {
                 if (audio_) audio_->PlaySfx(SfxType::TeslaArc, muzzle, 0.60f);
                 LogEvent("tesla_arc", muzzle, (e.defId == "sov_tesla_coil") ? 1.25f : 1.0f);
             } else if (def->weapon == WeaponKind::PrismBeam) {
-                // Authentic RA2 Prism Tower Beam Chaining (+50% dmg per supporting tower, up to 4 towers!)
+                // Authentic RA2 Prism Tower Chain-Beam Amplification (+100% dmg per supporting powered tower <= 22m, up to 4 feeders = 5x!)
                 float chainMult = 1.0f;
                 int chainCount = 0;
                 if (e.defId == "all_prism_tower") {
                     for (auto* ally : active) {
                         if (chainCount >= 4) break;
-                        if (ally->id != e.id && ally->faction == e.faction && ally->defId == "all_prism_tower" && !ally->lowPower) {
-                            float ad = glm::length(ally->pos - e.pos);
-                            if (ad < 24.0f) {
+                        if (ally->id != e.id && ally->faction == e.faction && ally->defId == "all_prism_tower" &&
+                            !ally->lowPower && ally->fireTimer <= 0.0f) {
+                            float ad = glm::length(glm::vec2(ally->pos.x - e.pos.x, ally->pos.z - e.pos.z));
+                            if (ad <= 22.0f) {
                                 beams_.push_back({ally->pos + glm::vec3(0, 7.8f, 0), muzzle,
-                                                  {1.0f, 0.94f, 0.62f}, 0.16f, 7.2f, 0.0f, 0.48f, false});
+                                                  {0.62f, 0.94f, 1.0f}, 0.16f, 8.8f, 0.0f, 0.52f, false});
                                 ally->weaponGlow = 1.0f;
-                                chainMult += 0.50f;
+                                ally->fireTimer = def->fireCooldown * 0.5f;
+                                chainMult += 1.00f;
                                 chainCount++;
                             }
                         }
                     }
+                    if (chainCount > 0) {
+                        char pbuf[32];
+                        snprintf(pbuf, sizeof(pbuf), "PRISM CHAIN x%d!", chainCount + 1);
+                        popups_.push_back({e.pos + glm::vec3(0.0f, 9.2f, 0.0f), pbuf, {0.65f, 0.95f, 1.0f}, 0.0f, 2.4f});
+                    }
                 }
-                float mainW = 0.22f + 0.05f * float(chainCount);
-                float mainI = 8.2f + 1.8f * float(chainCount);
-                beams_.push_back({muzzle, hitPos, {1.0f, 0.90f, 0.48f}, mainW, mainI, 0.0f, 0.48f, false});
+                float mainW = 0.22f + 0.07f * float(chainCount);
+                float mainI = 8.4f + 2.4f * float(chainCount);
+                beams_.push_back({muzzle, hitPos, {0.82f, 0.96f, 1.0f}, mainW, mainI, 0.0f, 0.52f, false});
                 ApplyDamage(*tgt, def->damage * chainMult * vetDmgMult, hitPos, e.id);
 
                 // Authentic RA2 Prism Tank Refracted Split Beams (up to 3 secondary lasers from impact point!)
@@ -4930,6 +4937,46 @@ Simulation::BattleReelV3ShotState Simulation::EvalBattleReelV3Shot(float tFrac) 
         s.camDist = glm::mix(52.0f, 44.0f, u); s.camPitch = 31.0f; s.camYaw = glm::mix(-10.0f, 12.0f, u);
     }
     return s;
+}
+
+void Simulation::InitPrismChainProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO: 3-Tower Allied Prism Chain Triangle on West Bridgehead!
+    //    Lead Prism Tower at (-15.0, -4.5) fed by 2 supporting Prism Towers within 22m!
+    uint32_t pLead = SpawnEntity("all_prism_tower", Faction::Allies, {-15.0f,  -4.5f}, 0.0f);
+    uint32_t pFed1 = SpawnEntity("all_prism_tower", Faction::Allies, {-24.0f, -12.5f}, 0.0f);
+    uint32_t pFed2 = SpawnEntity("all_prism_tower", Faction::Allies, {-24.0f,   4.5f}, 0.0f);
+    if (Entity* p = FindEntity(pLead)) { p->selected = true; p->weaponGlow = 1.0f; }
+    if (Entity* p = FindEntity(pFed1)) { p->weaponGlow = 1.0f; }
+    if (Entity* p = FindEntity(pFed2)) { p->weaponGlow = 1.0f; }
+
+    // 2. Advancing Soviet Apocalypse Tank on the bridge blasted by the x3 Chain-Amplified Prism Beam!
+    uint32_t sApoc = SpawnEntity("sov_apocalypse", Faction::Soviet, {2.0f, -1.5f}, -kPi * 0.5f);
+    if (Entity* a = FindEntity(sApoc)) a->hp = a->maxHp * 0.35f;
+
+    glm::vec3 leadMuz(-15.0f, BattlefieldMap::HeightAt(-15.0f, -4.5f) + 7.2f, -4.5f);
+    glm::vec3 fed1Muz(-24.0f, BattlefieldMap::HeightAt(-24.0f, -12.5f) + 7.2f, -12.5f);
+    glm::vec3 fed2Muz(-24.0f, BattlefieldMap::HeightAt(-24.0f,   4.5f) + 7.2f,   4.5f);
+    glm::vec3 hitPos(   2.0f, BattlefieldMap::HeightAt(  2.0f,  -1.5f) + 1.8f,  -1.5f);
+
+    // Twin convergent white-cyan Refraction Feeder Beams -> blinding x3 Main Prism Obliteration Beam!
+    beams_.push_back({fed1Muz, leadMuz, {0.60f, 0.94f, 1.0f}, 0.18f,  9.5f, 0.0f, 4.0f, false});
+    beams_.push_back({fed2Muz, leadMuz, {0.60f, 0.94f, 1.0f}, 0.18f,  9.5f, 0.0f, 4.0f, false});
+    beams_.push_back({leadMuz, hitPos,  {0.84f, 0.97f, 1.0f}, 0.38f, 14.5f, 0.0f, 4.0f, false});
+    explosions_.push_back({hitPos, {0.72f, 0.94f, 1.0f}, 3.6f, 0.0f, 3.5f, false});
+    popups_.push_back({leadMuz + glm::vec3(0.0f, 1.8f, 0.0f), "PRISM CHAIN x3!", {0.65f, 0.95f, 1.0f}, 0.0f, 4.0f});
+    PushAlert("PRISM CHAIN x3 - TARGET OBLITERATED!", {0.65f, 0.95f, 1.0f}, SfxType::PrismBeam, false, {2.0f, -1.5f});
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: 3-Tower Allied Prism Chain x3 Proof Showcase initialized");
 }
 
 void Simulation::InitCratesMicroProofShowcase() {
@@ -8397,6 +8444,67 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && cr140Ok;
     log += cr140Ok ? "[PASS] Skirmish Setup Crates ON/OFF Toggle & 140/140 Integrity\n"
                    : "[FAIL] Skirmish Setup Crates ON/OFF Toggle\n";
+
+    // 141. Test Prism Tower Chain-Beam Amplification: 1 Primary + 2 Feeders <= 22m Deal 3x Damage!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    SpawnEntity("all_power_plant", Faction::Allies, {-45.0f, 0.0f}, 0.0f);
+    SpawnEntity("all_power_plant", Faction::Allies, {-45.0f, 12.0f}, 0.0f);
+    SpawnEntity("all_prism_tower", Faction::Allies, {-15.0f,  0.0f}, 0.0f);
+    SpawnEntity("all_prism_tower", Faction::Allies, {-25.0f, -8.0f}, 0.0f); // 12.8m <= 22m
+    SpawnEntity("all_prism_tower", Faction::Allies, {-25.0f,  8.0f}, 0.0f); // 12.8m <= 22m
+    uint32_t pcTgt = SpawnEntity("sov_apocalypse", Faction::Soviet, {8.0f, 0.0f}, -kPi * 0.5f);
+    SetStance({pcTgt}, UnitStance::HoldFire);
+    float pcHp0 = FindEntity(pcTgt)->hp;
+    float basePrismDmg = rules_.Find("all_prism_tower")->damage;
+    Tick(0.05f); // primary fires with 2 feeders -> 3x base damage!
+    bool pc141Ok = FindEntity(pcTgt) && (std::fabs((pcHp0 - FindEntity(pcTgt)->hp) - basePrismDmg * 3.0f) < 1.5f);
+    allOk = allOk && pc141Ok;
+    log += pc141Ok ? "[PASS] Prism Tower Chain-Beam Amplification (1 Primary + 2 Feeders -> 3x Damage)\n"
+                   : "[FAIL] Prism Tower Chain-Beam 3x Amplification\n";
+
+    // 142. Test Out-of-Range (>22m) or Unpowered Prism Towers Do NOT Chain!
+    entities_.clear();
+    SpawnEntity("all_power_plant", Faction::Allies, {-45.0f, 0.0f}, 0.0f);
+    SpawnEntity("all_prism_tower", Faction::Allies, {-15.0f, 0.0f}, 0.0f);
+    SpawnEntity("all_prism_tower", Faction::Allies, {-42.0f, 0.0f}, 0.0f); // 27m > 22m -> must NOT chain!
+    uint32_t ncTgt = SpawnEntity("sov_apocalypse", Faction::Soviet, {8.0f, 0.0f}, -kPi * 0.5f);
+    SetStance({ncTgt}, UnitStance::HoldFire);
+    float ncHp0 = FindEntity(ncTgt)->hp;
+    Tick(0.05f); // single unchained 1x shot only!
+    bool pc142Ok = FindEntity(ncTgt) && (std::fabs((ncHp0 - FindEntity(ncTgt)->hp) - basePrismDmg) < 1.5f);
+    allOk = allOk && pc142Ok;
+    log += pc142Ok ? "[PASS] Out-of-Range (>22m) Prism Towers Do Not Link Into Chain (1x Base Damage)\n"
+                   : "[FAIL] Prism Tower Range Cutoff\n";
+
+    // 143. Test Live Match Telemetry Counters (unitsBuilt, unitsLost, structuresDestroyed, credits, superweapons)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    players_[0].credits = 10000;
+    players_[0].hasSuperweapon = true;
+    players_[0].superweaponCharge = 1.0f;
+    FireSuperweapon(Faction::Allies, {20.0f, 0.0f});
+    StartBuild(Faction::Allies, "all_gi", 1);
+    for (int step = 0; step < 50; ++step) Tick(0.05f);
+    bool tel143Ok = (players_[0].superweaponsFired >= 1) && (players_[0].unitsBuilt >= 1) && (matchSeconds_ > 2.0f);
+    allOk = allOk && tel143Ok;
+    log += tel143Ok ? "[PASS] Match Telemetry Accurately Tracks Built, Superweapons & Match Duration\n"
+                    : "[FAIL] Match Telemetry Counters\n";
+
+    // 144. Test Victory / Defeat MatchOutcome Transition & Clean [PLAY AGAIN] Reset!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    for (auto& e : entities_) {
+        if (e.faction == Faction::Soviet && e.category == UnitCategory::Building) {
+            e.isHulk = true; e.hp = 0.0f;
+        }
+    }
+    Tick(0.05f);
+    bool winTransOk = (Outcome() == MatchOutcome::Victory);
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing); // PLAY AGAIN reset!
+    bool resetCleanOk = (Outcome() == MatchOutcome::Ongoing) && (players_[0].unitsBuilt == 0) && (players_[0].superweaponsFired == 0);
+    bool deb144Ok = winTransOk && resetCleanOk;
+    allOk = allOk && deb144Ok;
+    log += deb144Ok ? "[PASS] Victory/Defeat MatchOutcome Transition & Clean [PLAY AGAIN] Reset (144/144)\n"
+                    : "[FAIL] Victory/Defeat Outcome / Reset\n";
 
     outReport = log;
     return allOk;

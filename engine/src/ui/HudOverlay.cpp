@@ -1997,23 +1997,41 @@ void HudOverlay::DrawMatchSummaryModal(uint32_t w, uint32_t h, HudInputState& st
             snprintf(sb, sizeof(sb), "$%d (%d)", s.techCreditsEarned, s.techPadsOwned);
             statRow("Tech Oil Pad Income (Held)", ab, sb);
             snprintf(ab, sizeof(ab), "%d", a.cratesCollected);     snprintf(sb, sizeof(sb), "%d", s.cratesCollected);     statRow("Bonus Crates Collected", ab, sb);
+            snprintf(ab, sizeof(ab), "%d", a.superweaponsFired);   snprintf(sb, sizeof(sb), "%d", s.superweaponsFired);   statRow("Superweapons Fired", ab, sb);
             ImGui::EndTable();
         }
+
+        // Proportional Allied vs. Soviet Combat Score Bar
+        float aScore = float(std::max(1, a.unitsDestroyed * 100 + a.structuresDestroyed * 300 + a.totalCreditsHarvested / 50));
+        float sScore = float(std::max(1, s.unitsDestroyed * 100 + s.structuresDestroyed * 300 + s.totalCreditsHarvested / 50));
+        float aFrac = aScore / (aScore + sScore);
+        ImGui::Spacing();
+        ImGui::TextDisabled("Tactical Dominance (Allies %.0f%% vs Soviet %.0f%%):", aFrac * 100.0f, (1.0f - aFrac) * 100.0f);
+        ImVec2 bp = ImGui::GetCursorScreenPos();
+        float bw = winSz.x - 24.0f * scale;
+        float bh = 14.0f * scale;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(bp, ImVec2(bp.x + bw * aFrac, bp.y + bh), IM_COL32(36, 130, 245, 255), 3.0f);
+        dl->AddRectFilled(ImVec2(bp.x + bw * aFrac, bp.y), ImVec2(bp.x + bw, bp.y + bh), IM_COL32(230, 46, 42, 255), 3.0f);
+        ImGui::Dummy(ImVec2(bw, bh));
 
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
-        float btnW = (winSz.x - 42.0f * scale) * 0.5f;
-        if (ImGui::Button("REMATCH (SAME MAP)", ImVec2(btnW, 42.0f * scale))) {
+        float btnW = (winSz.x - 48.0f * scale) / 3.0f;
+        if (ImGui::Button("PLAY AGAIN", ImVec2(btnW, 40.0f * scale))) {
+            state.continueObserving = false;
             state.requestRematch = true;
         }
         ImGui::SameLine();
-        if (ImGui::Button("SWITCH MAP", ImVec2(btnW, 42.0f * scale))) {
-            MapId nextM = static_cast<MapId>((static_cast<int>(sim.Map().ActiveMap()) + 1) % 3);
-            state.requestSwitchMapId = nextM;
-            if (nextM == MapId::ArcticFjord) state.biome = BiomePreset::ArcticSnow;
-            else if (state.biome == BiomePreset::ArcticSnow) state.biome = BiomePreset::Temperate;
-            state.requestSwitchMap = true;
+        if (ImGui::Button("NEW SKIRMISH", ImVec2(btnW, 40.0f * scale))) {
+            state.continueObserving = false;
+            state.paused = true;
+            state.showSkirmishSetup = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("CONTINUE OBSERVING", ImVec2(btnW, 40.0f * scale))) {
+            state.continueObserving = true;
         }
     }
     ImGui::End();
@@ -2114,7 +2132,7 @@ void HudOverlay::Render(VkCommandBuffer cmd,
         }
         DrawSelectedUnitCard(width, height, state, sim);
         DrawControlGroupTabs(width, height, state, sim, scene);
-        if (state.mode == GameMode::Skirmish && sim.Winner() >= 0) {
+        if (state.mode == GameMode::Skirmish && sim.Winner() >= 0 && !state.continueObserving) {
             DrawMatchSummaryModal(width, height, state, sim);
         } else if (state.paused) {
             DrawPauseOverlay(width, height, state, audio);

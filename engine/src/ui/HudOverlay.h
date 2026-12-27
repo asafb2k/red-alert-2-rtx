@@ -65,6 +65,7 @@ struct HudInputState {
     bool showSkirmishSetup = false; // In-game ESC -> New Skirmish Setup modal!
     bool showScoreboard = false;    // F11 Live Tactical Match Scoreboard overlay!
     bool showRtSettings = false;    // F5 Live Hardware RT & Graphics Settings panel!
+    bool continueObserving = false; // Dismisses Victory/Defeat debrief modal to keep observing battlefield!
     RtQualitySettings rtSettings{};
     bool attackMoveMode = false;
     int  preferredBuildTab = -1; // >=0 forces initial build tab (e.g. 1=DEF for defense proof!)

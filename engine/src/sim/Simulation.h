@@ -274,6 +274,12 @@ enum class SuperweaponKind {
     IronCurtain    = 3  // Soviet Iron Curtain Shield (F10)
 };
 
+enum class MatchOutcome {
+    Ongoing = 0,
+    Victory = 1,
+    Defeat  = 2
+};
+
 enum class PlacementStatus {
     Valid      = 0,
     Blocked    = 1,
@@ -390,6 +396,7 @@ public:
     void InitMirageRtSettingsProofShowcase();
     void InitHarrierSpyProofShowcase();
     void InitCratesMicroProofShowcase();
+    void InitPrismChainProofShowcase();
     struct BattleReelV3ShotState {
         int shotIndex = 0;
         MapId mapId = MapId::RiverCrossing;
@@ -453,6 +460,10 @@ public:
     bool SuperweaponsEnabled() const { return superweaponsEnabled_; }
     float SimTime() const { return simTime_; }
     int Winner() const { return winner_; } // -1=none, 0=Allies, 1=Soviet
+    MatchOutcome Outcome() const {
+        if (winner_ < 0) return MatchOutcome::Ongoing;
+        return (winner_ == static_cast<int>(playerFaction_)) ? MatchOutcome::Victory : MatchOutcome::Defeat;
+    }
 
 private:
     void UpdatePowerAndQueues(float dt);
