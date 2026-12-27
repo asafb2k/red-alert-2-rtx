@@ -84,7 +84,7 @@ void HudOverlay::RegisterCameos(const AssetRegistry& registry, const TextureMana
     // Register any loaded cameo textures via ImGui_ImplVulkan_AddTexture
     const char* ids[] = {
         "all_conyard", "all_power_plant", "all_refinery", "all_barracks", "all_war_factory", "all_chronosphere", "all_weather_control",
-        "all_pillbox", "all_patriot", "all_prism_tower", "all_gi", "all_chrono_miner", "all_grizzly", "all_prism_tank", "all_mirage", "all_harrier",
+        "all_pillbox", "all_patriot", "all_prism_tower", "all_grand_cannon", "all_gi", "all_mcv", "all_chrono_miner", "all_grizzly", "all_prism_tank", "all_mirage", "all_harrier",
         "sov_conyard", "sov_tesla_reactor", "sov_refinery", "sov_barracks", "sov_war_factory", "sov_iron_curtain", "sov_nuke_silo",
         "sov_sentry_gun", "sov_flak_cannon", "sov_tesla_coil", "sov_conscript", "sov_war_miner", "sov_rhino", "sov_tesla_tank", "sov_apocalypse", "sov_v3", "sov_kirov"
     };

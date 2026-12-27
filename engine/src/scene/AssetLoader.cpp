@@ -64,15 +64,25 @@ std::string FindCompanionTexture(const std::filesystem::path& dir, const std::st
     static const char* kExts[] = {".ktx2", ".dds", ".png", ".jpg", ".tga"};
     std::string baseStem = StripAssetVariantSuffix(stemPrefix);
     // Prefer 2k/ companion PNGs when present (4x faster CPU decode while keeping full 1024px+ GPU sharpness),
-    // and check variants_tex/ for dedicated _D / _HULK PBR atlases!
+    // and check variants_tex/, variants/, and sets/ subdirs for dedicated _D/_HULK and multi-set _hcm PBR atlases!
     std::vector<std::filesystem::path> searchDirs;
-    if (std::filesystem::exists(dir / "variants_tex") && std::filesystem::is_directory(dir / "variants_tex")) {
-        searchDirs.push_back(dir / "variants_tex");
-    }
-    if (std::filesystem::exists(dir / "2k") && std::filesystem::is_directory(dir / "2k")) {
-        searchDirs.push_back(dir / "2k");
-    }
+    auto pushIfDir = [&](const std::filesystem::path& p) {
+        if (std::filesystem::exists(p) && std::filesystem::is_directory(p)) searchDirs.push_back(p);
+    };
+    pushIfDir(dir / "variants_tex");
+    pushIfDir(dir / "variants");
+    pushIfDir(dir / "2k");
     searchDirs.push_back(dir);
+    if (std::filesystem::exists(dir / "sets") && std::filesystem::is_directory(dir / "sets")) {
+        pushIfDir(dir / "sets" / "2k");
+        searchDirs.push_back(dir / "sets");
+        for (const auto& sub : std::filesystem::directory_iterator(dir / "sets")) {
+            if (!sub.is_directory()) continue;
+            if (ToLowerAscii(sub.path().filename().string()) == "2k") continue;
+            pushIfDir(sub.path() / "2k");
+            searchDirs.push_back(sub.path());
+        }
+    }
 
     // 1. Exact variant stem FIRST (e.g. all_gi_D_alb.png, sov_conyard_HULK_alb.png in dir or variants_tex/)
     if (ToLowerAscii(stemPrefix) != ToLowerAscii(baseStem)) {

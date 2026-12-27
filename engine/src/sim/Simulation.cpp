@@ -98,21 +98,23 @@ void Simulation::InitShowcaseBattle() {
     SpawnEntity("all_barracks",        Faction::Allies, {-34.5f,  25.5f}, 0.0f);
     SpawnEntity("all_refinery",        Faction::Allies, {-34.5f,  13.5f}, 0.0f);
 
-    // Allied Riverbank Defenses (Prism Towers + #1 Record 9.30/10 Patriot SAMs!)
+    // Allied Riverbank Defenses (Prism Towers + #1 Record 9.30/10 Patriot SAM + Gold Grand Cannon 9.17/10 + Pillbox 9.05/10!)
     SpawnEntity("all_prism_tower",     Faction::Allies, {-15.5f,  -8.8f}, 0.0f);
     SpawnEntity("all_prism_tower",     Faction::Allies, {-15.5f,   8.8f}, 0.0f);
-    SpawnEntity("all_patriot",         Faction::Allies, {-16.5f, -16.2f}, 0.0f);
+    SpawnEntity("all_grand_cannon",    Faction::Allies, {-17.0f, -17.5f}, kPi * 0.5f);
     SpawnEntity("all_patriot",         Faction::Allies, {-16.5f,  15.8f}, 0.0f);
+    SpawnEntity("all_pillbox",         Faction::Allies, {-15.5f,  -4.2f}, kPi * 0.5f);
 
     // Allied Forces assaulting the river bridge (facing EAST = +PI/2)
+    SpawnEntity("all_mcv",             Faction::Allies, {-39.5f,   0.0f},  kPi * 0.5f);
     SpawnEntity("all_chrono_miner",    Faction::Allies, {-31.5f,  34.5f},  0.4f);
     SpawnEntity("all_grizzly",         Faction::Allies, {-10.5f,  -2.0f},  kPi * 0.5f);
     SpawnEntity("all_grizzly",         Faction::Allies, {-12.0f,   2.2f},  kPi * 0.5f);
     SpawnEntity("all_prism_tank",      Faction::Allies, {-19.5f,  -1.6f},  kPi * 0.5f);
-    SpawnEntity("all_mirage",          Faction::Allies, {-19.5f,   2.4f},  kPi * 0.5f);
-    uint32_t giDeployedId = SpawnEntity("all_gi", Faction::Allies, {-14.0f, 4.8f}, kPi * 0.5f);
-    if (Entity* gi = FindEntity(giDeployedId)) gi->deployed = true; // Real all_gi_D.glb sandbag bunker!
-    SpawnEntity("all_gi",              Faction::Allies, {-13.0f,   6.2f},  kPi * 0.5f);
+    SpawnEntity("all_mirage",          Faction::Allies, {-26.5f,   2.4f},  kPi * 0.5f);
+    uint32_t giDeployedId = SpawnEntity("all_gi", Faction::Allies, {-14.5f, 4.8f}, kPi * 0.5f);
+    if (Entity* gi = FindEntity(giDeployedId)) gi->deployed = true; // Real all_gi_D.glb 300-deg sandbag bunker!
+    SpawnEntity("all_gi",              Faction::Allies, {-13.2f,   6.5f},  kPi * 0.5f);
 
     // ---- SOVIET EAST BANK BASE (100% REAL GOLD-STAMPED WAVE 0-2 + ALL SUPERWEAPONS — ZERO PROXIES, ZERO OVERLAPS!) ----
     SpawnEntity("sov_conyard",         Faction::Soviet, { 46.5f,  13.0f}, kPi);
@@ -502,7 +504,7 @@ void Simulation::InitSkirmish(Faction playerFaction) {
         players_[f].rallyPoint = (f == 0) ? glm::vec2(-20.0f, 0.0f) : glm::vec2(20.0f, 0.0f);
     }
 
-    // Allied West Base (full 27-Gold real hero base + Superweapons + Patriots — GREEN POWER, ZERO OVERLAPS!)
+    // Allied West Base (100% 32/32 Gold Wave 0-2 base + Grand Cannon + Pillbox + Patriot + Allied MCV — GREEN POWER!)
     SpawnEntity("all_conyard",         Faction::Allies, {-46.5f, -13.0f}, 0.0f);
     SpawnEntity("all_war_factory",     Faction::Allies, {-28.5f, -12.5f}, 0.0f);
     SpawnEntity("all_weather_control", Faction::Allies, {-46.5f, -26.5f}, 0.0f);
@@ -513,23 +515,25 @@ void Simulation::InitSkirmish(Faction playerFaction) {
     SpawnEntity("all_refinery",        Faction::Allies, {-34.5f,  13.5f}, 0.0f);
     SpawnEntity("all_prism_tower",     Faction::Allies, {-16.0f,  -8.8f}, 0.0f);
     SpawnEntity("all_prism_tower",     Faction::Allies, {-16.0f,   8.8f}, 0.0f);
-    SpawnEntity("all_patriot",         Faction::Allies, {-16.5f, -16.2f}, 0.0f);
+    SpawnEntity("all_grand_cannon",    Faction::Allies, {-17.0f, -17.5f}, kPi * 0.5f);
     SpawnEntity("all_patriot",         Faction::Allies, {-16.5f,  15.8f}, 0.0f);
+    SpawnEntity("all_pillbox",         Faction::Allies, {-16.0f,  -4.4f}, kPi * 0.5f);
+    SpawnEntity("all_mcv",             Faction::Allies, {-41.5f,   0.0f}, kPi * 0.5f);
     SpawnEntity("all_chrono_miner",    Faction::Allies, {-31.5f,  34.5f}, 0.4f);
     SpawnEntity("all_grizzly",         Faction::Allies, {-23.0f,  -2.2f}, kPi * 0.5f);
     SpawnEntity("all_prism_tank",      Faction::Allies, {-23.0f,   2.2f}, kPi * 0.5f);
-    SpawnEntity("all_mirage",          Faction::Allies, {-33.0f,   0.0f}, kPi * 0.5f);
-    uint32_t skGiId = SpawnEntity("all_gi", Faction::Allies, {-19.0f, 4.8f}, kPi * 0.5f);
-    if (Entity* gi = FindEntity(skGiId)) gi->deployed = true; // Sandbag bunker at bridgehead
-    SpawnEntity("all_gi",              Faction::Allies, {-19.5f,  -4.8f}, kPi * 0.5f);
+    SpawnEntity("all_mirage",          Faction::Allies, {-31.5f,   0.0f}, kPi * 0.5f);
+    uint32_t skGiId = SpawnEntity("all_gi", Faction::Allies, {-18.5f, 4.8f}, kPi * 0.5f);
+    if (Entity* gi = FindEntity(skGiId)) gi->deployed = true; // Gold v10 deployed sandbag bunker
+    SpawnEntity("all_gi",              Faction::Allies, {-17.0f,  6.4f}, kPi * 0.5f);
 
-    // Soviet East Base (full 27-Gold real hero base + Superweapons + Tesla Tank — GREEN POWER, ZERO OVERLAPS!)
+    // Soviet East Base (100% 32/32 Gold Wave 0-2 base + Spun-Metal Tesla Reactor v6.3 + Gold Conscripts — GREEN POWER!)
     SpawnEntity("sov_conyard",         Faction::Soviet, { 46.5f,  13.0f}, kPi);
     SpawnEntity("sov_war_factory",     Faction::Soviet, { 28.5f,  12.5f}, kPi);
     SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 46.5f,  26.5f}, kPi);
     SpawnEntity("sov_iron_curtain",    Faction::Soviet, { 29.5f,  25.5f}, kPi);
-    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.0f, -10.5f}, kPi);
-    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.0f, -22.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 52.5f, -10.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 52.5f, -22.0f}, kPi);
     SpawnEntity("sov_barracks",        Faction::Soviet, { 34.5f, -26.0f}, kPi);
     SpawnEntity("sov_refinery",        Faction::Soviet, { 34.5f, -13.5f}, kPi);
     SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 16.0f,   8.8f}, kPi);
@@ -541,7 +545,8 @@ void Simulation::InitSkirmish(Faction playerFaction) {
     SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 23.0f,   2.2f}, -kPi * 0.5f);
     SpawnEntity("sov_apocalypse",      Faction::Soviet, { 33.0f,   0.0f}, -kPi * 0.5f);
     SpawnEntity("sov_kirov",           Faction::Soviet, { 31.0f,  -6.5f}, -kPi * 0.5f);
-    SpawnEntity("sov_conscript",       Faction::Soviet, { 19.0f,  -4.8f}, -kPi * 0.5f);
+    SpawnEntity("sov_conscript",       Faction::Soviet, { 18.5f,  -4.8f}, -kPi * 0.5f);
+    SpawnEntity("sov_conscript",       Faction::Soviet, { 17.5f,  -6.2f}, -kPi * 0.5f);
 
     RA2R_INFO("Simulation: Skirmish initialized (Player=%s, $10,000 credits)",
               playerFaction == Faction::Allies ? "Allies" : "Soviet");

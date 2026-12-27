@@ -690,6 +690,42 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             }
         }
 
+        // External 3D animated HV Tesla sparks around sov_tesla_reactor v6.3's bare spun-metal electrode sphere!
+        if (e.defId == "sov_tesla_reactor" && !e.isHulk && !e.lowPower && e.buildProgress >= 0.99f) {
+            glm::vec3 sphereCenter = glm::vec3(rootW * glm::vec4(0.0f, 3.45f, -0.35f, 1.0f));
+            glm::vec3 sphereCrown  = glm::vec3(rootW * glm::vec4(0.0f, 6.05f, -0.35f, 1.0f));
+            std::vector<glm::vec3> arcSockets;
+            for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                const std::string& nm = model->nodes[ni].name;
+                if (nm == "POWER_FX_0") sphereCenter = glm::vec3(nodeW[ni][3]);
+                else if (nm == "LIGHT_TESLA_0") sphereCrown = glm::vec3(nodeW[ni][3]);
+                else if (nm.rfind("ARC_", 0) == 0) arcSockets.push_back(glm::vec3(nodeW[ni][3]));
+            }
+            if (arcSockets.empty()) {
+                arcSockets = {
+                    glm::vec3(rootW * glm::vec4(-2.45f, 4.75f,  0.65f, 1.0f)),
+                    glm::vec3(rootW * glm::vec4( 2.45f, 4.45f, -0.95f, 1.0f)),
+                };
+            }
+            // Animate 2 crisp crackling HV arcs leaping between terminal lugs & the bare stainless HV sphere surface!
+            uint32_t tTick = static_cast<uint32_t>(timeSec * 14.0f) + e.id * 37u;
+            for (size_t ai = 0; ai < arcSockets.size(); ++ai) {
+                if (((tTick + ai) % 2u) != 0u) continue;
+                glm::vec3 dirToSph = glm::normalize(sphereCenter - arcSockets[ai]);
+                glm::vec3 sphereHit = sphereCenter - dirToSph * (1.85f * ae->autoScale) + glm::vec3(0.0f, 0.55f * ae->autoScale, 0.0f);
+                AppendLightningArc(vfxVertices_, arcSockets[ai], sphereHit,
+                                   glm::vec3(0.28f, 0.82f, 1.0f), 7.2f, 0.085f, camPos, tTick + static_cast<uint32_t>(ai * 53u));
+                AppendLightningArc(vfxVertices_, arcSockets[ai], sphereHit,
+                                   glm::vec3(0.88f, 0.96f, 1.0f), 9.0f, 0.032f, camPos, tTick + static_cast<uint32_t>(ai * 53u));
+            }
+            if (gpuLights_.size() < 28) {
+                float p = 0.80f + 0.30f * std::sin(timeSec * 11.0f + float(e.id));
+                gpuLights_.push_back({{sphereCrown.x, sphereCrown.y + 0.3f, sphereCrown.z, 16.0f},
+                                      {0.26f, 0.80f, 1.0f, 14.0f * p},
+                                      {0.45f, 1.0f, 0.0f, 0.0f}});
+            }
+        }
+
         // Dynamic RT lights on Tesla Coils, Prism Towers, Chronosphere, Iron Curtain & shielded units!
         if (!e.isHulk && !e.lowPower && e.buildProgress >= 0.99f && gpuLights_.size() < 28) {
             if (e.defId == "sov_tesla_coil") {

@@ -18,7 +18,7 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
         {"all_conyard", "GACNST", "Allied Construction Yard", Faction::Allies, UnitCategory::Building,
          3000, 10.0f, 1500.0f, 0.0f, 6.8f, 9.2f, +100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
         {"all_power_plant", "GAPOWR", "Power Plant", Faction::Allies, UnitCategory::Building,
-         800, 4.0f, 750.0f, 0.0f, 4.6f, 9.3f, +300, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_conyard"},
+         800, 4.0f, 750.0f, 0.0f, 4.6f, 9.3f, +350, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_conyard"},
         {"all_refinery", "GAREFN", "Ore Refinery", Faction::Allies, UnitCategory::Building,
          2000, 6.5f, 1000.0f, 0.0f, 7.2f, 10.2f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_power_plant"},
         {"all_barracks", "GAPILE", "Allied Barracks", Faction::Allies, UnitCategory::Building,
@@ -37,12 +37,16 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
          1000, 4.5f, 650.0f, 0.0f, 2.5f, 5.4f, -35, WeaponKind::Rocket, 68.0f, 34.0f, 1.25f, true, true, true, false, false, false, 0.0f, "all_barracks"},
         {"all_prism_tower", "ATESLA", "Prism Tower", Faction::Allies, UnitCategory::Defense,
          1500, 5.5f, 650.0f, 0.0f, 2.6f, 7.8f, -75, WeaponKind::PrismBeam, 120.0f, 30.0f, 2.1f, false, true, false, false, false, false, 0.0f, "all_war_factory"},
+        {"all_grand_cannon", "GTGCAN", "Grand Cannon", Faction::Allies, UnitCategory::Defense,
+         2000, 6.5f, 950.0f, 0.0f, 4.8f, 5.4f, -100, WeaponKind::Cannon, 165.0f, 40.0f, 2.6f, false, true, true, false, false, false, 0.0f, "all_war_factory"},
 
         // ---- ALLIED INFANTRY ----
         {"all_gi", "E1", "GI", Faction::Allies, UnitCategory::Infantry,
          200, 2.0f, 140.0f, 4.8f, 0.75f, 1.9f, 0, WeaponKind::Bullet, 18.0f, 16.0f, 0.55f, false, true, false, false, false, true, 0.0f, "all_barracks"},
 
         // ---- ALLIED VEHICLES & AIR ----
+        {"all_mcv", "AMCV", "Allied MCV", Faction::Allies, UnitCategory::Vehicle,
+         3000, 9.0f, 1000.0f, 4.6f, 3.4f, 4.9f, 0, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, true, 0.0f, "all_war_factory"},
         {"all_chrono_miner", "CMIN", "Chrono Miner", Faction::Allies, UnitCategory::Vehicle,
          1400, 5.5f, 1000.0f, 5.8f, 2.6f, 4.6f, 0, WeaponKind::None, 0, 0, 1.0f, false, false, false, true, false, false, 0.0f, "all_war_factory"},
         {"all_grizzly", "MTNK", "Grizzly Battle Tank", Faction::Allies, UnitCategory::Vehicle,
@@ -58,7 +62,7 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
         {"sov_conyard", "NACNST", "Soviet Construction Yard", Faction::Soviet, UnitCategory::Building,
          3000, 10.0f, 1600.0f, 0.0f, 6.8f, 9.5f, +100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, ""},
         {"sov_tesla_reactor", "NAPOWR", "Tesla Reactor", Faction::Soviet, UnitCategory::Building,
-         600, 4.0f, 800.0f, 0.0f, 5.4f, 6.4f, +300, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_conyard"},
+         600, 4.0f, 800.0f, 0.0f, 5.4f, 6.4f, +350, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_conyard"},
         {"sov_refinery", "NAREFN", "Soviet Ore Refinery", Faction::Soviet, UnitCategory::Building,
          2000, 6.5f, 1050.0f, 0.0f, 7.2f, 8.8f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_tesla_reactor"},
         {"sov_barracks", "NAHAND", "Soviet Barracks", Faction::Soviet, UnitCategory::Building,
