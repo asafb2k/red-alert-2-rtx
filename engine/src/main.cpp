@@ -50,6 +50,7 @@ void PrintUsage() {
         "  --fps <30|60>           Fixed simulation/camera FPS for --video-frames (default: 60)\n"
         "  --orbit                 Smooth cinematic camera orbit sweep during showcase/video\n"
         "  --battle-reel           35.5s 5-act scripted viral battle showcase (direct 4K60 NVENC pipe + events JSON)\n"
+        "  --trailer-32gold        30.5s v2 Master 32/32 Gold-Lock trailer capture (flyovers + RTX wipe + battle + HUD)\n"
         "  --benchmark             Measure & print detailed per-pass GPU timings + FPS\n"
         "  --validate              Enable VK_LAYER_KHRONOS_validation\n"
         "  --rtx <0|1>             Start with hardware RT on (1) or off (0)\n"
@@ -85,6 +86,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--fps")          { cfg.videoFps = std::clamp<uint32_t>(static_cast<uint32_t>(std::stoul(nextVal())), 15u, 120u); }
         else if (a == "--orbit")        { cfg.cinematicOrbit = true; }
         else if (a == "--battle-reel")  { cfg.battleReel = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--trailer-32gold") { cfg.trailer32Gold = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "skirmish"; explicitMode = true; }
         else if (a == "--proof-demo")   { cfg.proofDemo = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
@@ -189,6 +191,68 @@ int EvalBattleReelCamera(float tSec, ra2r::CameraState& cam) {
     }
 }
 
+int EvalTrailer32Camera(float tSec, ra2r::CameraState& cam, bool& outSplitWipe, float& outSplitX, bool& outShowHud) {
+    auto smooth01 = [](float x) {
+        x = std::clamp(x, 0.0f, 1.0f);
+        return x * x * (3.0f - 2.0f * x);
+    };
+    auto lerpV3 = [](glm::vec3 a, glm::vec3 b, float u) { return a + (b - a) * u; };
+    auto lerpF  = [](float a, float b, float u) { return a + (b - a) * u; };
+
+    cam.fovDeg = 39.0f;
+    outSplitWipe = false;
+    outSplitX = 0.50f;
+    outShowHud = false;
+
+    if (tSec < 6.5f) {
+        // ACT 1 (0.0-6.5s): Allied West Base Flyover (MCV, Grand Cannon, Pillbox, Deployed GI, Chronosphere, Weather Control, Prism Towers!)
+        float u = smooth01(tSec / 6.5f);
+        cam.target   = lerpV3({-38.5f, 2.5f, -5.0f}, {-21.0f, 2.2f, -3.0f}, u);
+        cam.distance = lerpF(33.5f, 36.5f, u);
+        cam.pitchDeg = lerpF(33.0f, 35.5f, u);
+        cam.yawDeg   = lerpF(-24.0f, -6.0f, u);
+        return 0;
+    } else if (tSec < 13.0f) {
+        // ACT 2 (6.5-13.0s): Soviet East Base Flyover (Spun-Metal Tesla Reactor v6.3 + HV arcs, Conscripts, Iron Curtain, Nuke Silo, Kirov!)
+        float u = smooth01((tSec - 6.5f) / 6.5f);
+        cam.target   = lerpV3({47.0f, 3.0f, -14.0f}, {28.0f, 2.8f, 3.0f}, u);
+        cam.distance = lerpF(27.5f, 38.5f, u);
+        cam.pitchDeg = lerpF(30.5f, 35.5f, u);
+        cam.yawDeg   = lerpF( 22.0f,  8.0f, u);
+        return 1;
+    } else if (tSec < 19.5f) {
+        // ACT 3 (13.0-19.5s): Live Animated RTX OFF | RTX ON Horizontal Split-Wipe Across Bridge Battle!
+        float u = smooth01((tSec - 13.0f) / 6.5f);
+        cam.target   = lerpV3({0.0f, 2.0f, 0.0f}, {0.0f, 2.0f, 0.0f}, u);
+        cam.distance = lerpF(44.5f, 41.5f, u);
+        cam.pitchDeg = lerpF(37.5f, 36.0f, u);
+        cam.yawDeg   = lerpF(-6.0f,  7.0f, u);
+        outSplitWipe = true;
+        float phase = (tSec - 13.0f) / 6.5f;
+        outSplitX = (phase < 0.55f)
+            ? lerpF(0.14f, 0.86f, smooth01(phase / 0.55f))
+            : lerpF(0.86f, 0.18f, smooth01((phase - 0.55f) / 0.45f));
+        return 2;
+    } else if (tSec < 25.5f) {
+        // ACT 4A (19.5-25.5s): Zero-HUD Sweeping Close-Up Battle Clash (Prism beams, Tesla arcs, RT river reflections, _D/_HULK, Iron Curtain!)
+        float u = smooth01((tSec - 19.5f) / 6.0f);
+        cam.target   = lerpV3({2.0f, 2.0f, 0.0f}, {-2.0f, 2.0f, 0.0f}, u);
+        cam.distance = lerpF(34.0f, 39.0f, u);
+        cam.pitchDeg = lerpF(33.5f, 36.0f, u);
+        cam.yawDeg   = lerpF(-14.0f, 14.0f, u);
+        return 3;
+    } else {
+        // ACT 4B (25.5-30.5s): Live 4K Playable Skirmish HUD Showcase (Sidebar, Minimap, Cameos, Live FPS/RT ms, Weather Lightning Storm!)
+        float u = smooth01((tSec - 25.5f) / 5.0f);
+        cam.target   = lerpV3({-18.0f, 2.0f, -2.0f}, {-6.0f, 2.0f, 0.0f}, u);
+        cam.distance = lerpF(52.0f, 60.0f, u);
+        cam.pitchDeg = lerpF(40.0f, 43.0f, u);
+        cam.yawDeg   = lerpF(-12.0f, -4.0f, u);
+        outShowHud = true;
+        return 4;
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -274,6 +338,10 @@ int main(int argc, char** argv) {
             scene.Camera().distance = 58.0f;
             scene.Camera().pitchDeg = 37.0f;
             scene.Camera().yawDeg   = -4.0f;
+        } else if (cfg.trailer32Gold) {
+            sim.InitTrailer32Gold();
+            bool sw = false, sh = false; float sx = 0.5f;
+            EvalTrailer32Camera(0.0f, scene.Camera(), sw, sx, sh);
         } else if (startMode == ra2r::GameMode::Skirmish) {
             sim.InitSkirmish(startFaction);
             ai.Reset(startFaction == ra2r::Faction::Allies ? ra2r::Faction::Soviet : ra2r::Faction::Allies);
@@ -295,8 +363,8 @@ int main(int argc, char** argv) {
     }
     renderer.UploadMaterialsAndTextures(scene, texMgr);
 
-    // Initialize 4K Tactical HUD when windowed OR when --hud is requested
-    bool useHud = (!cfg.headless && !cfg.captureClean) || cfg.forceHud;
+    // Initialize 4K Tactical HUD when windowed OR when --hud / --trailer-32gold is requested
+    bool useHud = (!cfg.headless && !cfg.captureClean) || cfg.forceHud || cfg.trailer32Gold;
     ra2r::HudOverlay hud;
     if (useHud) {
         if (hud.Init(&ctx, window, cfg.headless) && scene.IsBattlefieldMode()) {
@@ -314,6 +382,243 @@ int main(int argc, char** argv) {
               accelMgr.TotalBlasOriginalBytes() > 0
                   ? (1.0 - double(accelMgr.TotalBlasCompactedBytes()) / double(accelMgr.TotalBlasOriginalBytes())) * 100.0
                   : 0.0);
+
+    // =========================================================================
+    // V2 MASTER 32/32 GOLD-LOCK 4K60 TRAILER CAPTURE (--trailer-32gold)
+    // =========================================================================
+    if (cfg.trailer32Gold) {
+        std::string outDir = cfg.outDir.empty() ? "trailer_32gold" : cfg.outDir;
+        std::filesystem::create_directories(outDir);
+
+        const uint32_t fps = std::max(cfg.videoFps, 30u);
+        const float fixedDt = 1.0f / float(fps);
+        const float durationSec = 30.5f; // + 4.0s 4K End Card appended by build_v3_trailer.py = 34.5s total!
+        const uint32_t totalVideoFrames = static_cast<uint32_t>(std::round(durationSec * float(fps)));
+
+        std::vector<ra2r::BattleAudioEvent> trailerEvents;
+        sim.SetEventLog(&trailerEvents);
+        nlohmann::json camTrackJson = nlohmann::json::array();
+
+        std::string rawVideoPath = outDir + "/raw_trailer_4k60.mp4";
+        const char* envFf = std::getenv("FFMPEG_EXE");
+        std::string ffExe = (envFf && envFf[0] != '\0') ? std::string(envFf) : std::string("ffmpeg");
+        std::ostringstream ffCmd;
+        ffCmd << ffExe
+              << " -y -hide_banner -loglevel warning"
+              << " -f image2pipe -vcodec bmp -r " << fps << " -i -"
+              << " -c:v h264_nvenc -preset p6 -rc vbr -cq 17 -b:v 45M -maxrate 65M -bufsize 90M"
+              << " -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709"
+              << " -video_track_timescale 15360 -movflags +faststart " << rawVideoPath;
+
+        uint8_t bmpHdr[122]{};
+        auto putU16 = [&](size_t off, uint16_t v) { std::memcpy(bmpHdr + off, &v, 2); };
+        auto putU32 = [&](size_t off, uint32_t v) { std::memcpy(bmpHdr + off, &v, 4); };
+        auto putI32 = [&](size_t off, int32_t  v) { std::memcpy(bmpHdr + off, &v, 4); };
+        const uint32_t imgBytes = cfg.width * cfg.height * 4u;
+        bmpHdr[0] = 'B'; bmpHdr[1] = 'M';
+        putU32(2, 122u + imgBytes);
+        putU32(10, 122u);
+        putU32(14, 108u);
+        putI32(18, static_cast<int32_t>(cfg.width));
+        putI32(22, -static_cast<int32_t>(cfg.height));
+        putU16(26, 1u);
+        putU16(28, 32u);
+        putU32(30, 3u);
+        putU32(34, imgBytes);
+        putI32(38, 2835);
+        putI32(42, 2835);
+        putU32(54, 0x000000FFu);
+        putU32(58, 0x0000FF00u);
+        putU32(62, 0x00FF0000u);
+        putU32(66, 0xFF000000u);
+        putU32(70, 0x73524742u);
+
+        RA2R_INFO("Trailer32Gold: Launching FFmpeg NVENC pipe (%ux%u @ %u fps, %u frames -> %s)",
+                  cfg.width, cfg.height, fps, totalVideoFrames, rawVideoPath.c_str());
+        FILE* ffPipe = _popen(ffCmd.str().c_str(), "wb");
+        if (!ffPipe) {
+            RA2R_ERROR("Trailer32Gold: Failed to launch FFmpeg pipe!");
+            return 1;
+        }
+
+        const size_t frameByteCount = static_cast<size_t>(cfg.width) * cfg.height * 4u;
+        ra2r::PassTimingsMs sumT{}, minT{1e9, 1e9, 1e9, 1e9, 1e9, 1e9}, lastT{};
+        uint32_t timedCount = 0;
+
+        ra2r::HudInputState hudState{};
+        hudState.mode = ra2r::GameMode::Skirmish;
+        hudState.playerFaction = ra2r::Faction::Allies;
+        hudState.rtxEnabled = cfg.rtxEnabled;
+        hudState.todPreset = activeTod;
+
+        auto warmCut = [&](float tSec, uint32_t baseFrameIdx, int warmCount, bool splitWipe, float splitX) {
+            scene.ResetTemporalHistory();
+            for (int w = 0; w < warmCount; ++w) {
+                scene.SyncFromSimulation(sim, 1.0f + tSec, baseFrameIdx + static_cast<uint32_t>(w),
+                                         cfg.width, cfg.height, cfg.rtxEnabled, splitWipe, splitX,
+                                         activeTod, accelMgr, texMgr);
+                ra2r::PassTimingsMs wt{};
+                renderer.RenderFrame(scene, accelMgr, wt, nullptr);
+            }
+        };
+
+        auto wallStart = std::chrono::steady_clock::now();
+        int prevAct = -1;
+        uint32_t renderCounter = 0;
+
+        const uint32_t qc1Frame = static_cast<uint32_t>(std::round(3.00f * float(fps)));
+        const uint32_t qc2Frame = static_cast<uint32_t>(std::round(8.20f * float(fps)));
+        const uint32_t qc3Frame = static_cast<uint32_t>(std::round(15.70f * float(fps)));
+        const uint32_t qc4Frame = static_cast<uint32_t>(std::round(22.50f * float(fps)));
+        const uint32_t qc5Frame = static_cast<uint32_t>(std::round(27.50f * float(fps)));
+
+        for (uint32_t vf = 0; vf < totalVideoFrames; ++vf) {
+            float tSec = float(vf) * fixedDt;
+            sim.Tick(fixedDt);
+
+            bool splitWipe = false, showHud = false;
+            float splitX = 0.50f;
+            int act = EvalTrailer32Camera(tSec, scene.Camera(), splitWipe, splitX, showHud);
+            if (act != prevAct) {
+                if (prevAct >= 0) {
+                    trailerEvents.push_back({tSec, "camera_cut", scene.Camera().target, 1.0f});
+                }
+                warmCut(tSec, renderCounter, (prevAct < 0) ? 8 : 4, splitWipe, splitX);
+                renderCounter += (prevAct < 0) ? 8u : 4u;
+                prevAct = act;
+            }
+
+            if (vf % std::max(1u, fps / 10u) == 0) {
+                glm::vec3 eye = scene.Camera().EyePosition();
+                camTrackJson.push_back({
+                    {"t", tSec},
+                    {"eye", {eye.x, eye.y, eye.z}},
+                    {"yaw_deg", scene.Camera().yawDeg},
+                    {"act", act}
+                });
+            }
+
+            scene.SyncFromSimulation(sim, 1.0f + tSec, renderCounter++, cfg.width, cfg.height,
+                                     cfg.rtxEnabled, splitWipe, splitX, activeTod, accelMgr, texMgr);
+
+            hudState.splitEnabled = splitWipe;
+            hudState.splitX = splitX;
+            std::function<void(VkCommandBuffer)> overlayFn = nullptr;
+            if (showHud && hud.IsInitialized()) {
+                overlayFn = [&](VkCommandBuffer cmd) {
+                    hud.Render(cmd, cfg.width, cfg.height, hudState, sim, scene, audio, lastT, accelMgr.LastTlasTriangles());
+                };
+            }
+
+            ra2r::PassTimingsMs t{};
+            if (!renderer.RenderFrame(scene, accelMgr, t, overlayFn)) {
+                RA2R_ERROR("Trailer32Gold: RenderFrame failed at frame %u", vf);
+                break;
+            }
+            if (t.totalGpuMs > 0.0) lastT = t;
+
+            if (vf >= 4 && t.totalGpuMs > 0.0) {
+                sumT.tlasBuildMs         += t.tlasBuildMs;
+                sumT.gbufferMs           += t.gbufferMs;
+                sumT.rtLightingMs        += t.rtLightingMs;
+                sumT.denoiseMs           += t.denoiseMs;
+                sumT.vfxBloomCompositeMs += t.vfxBloomCompositeMs;
+                sumT.totalGpuMs          += t.totalGpuMs;
+                minT.totalGpuMs           = std::min(minT.totalGpuMs, t.totalGpuMs);
+                timedCount++;
+            }
+
+            const void* rgba = renderer.ReadbackMappedRGBA();
+            if (!rgba || fwrite(bmpHdr, 1, sizeof(bmpHdr), ffPipe) != sizeof(bmpHdr) ||
+                fwrite(rgba, 1, frameByteCount, ffPipe) != frameByteCount) {
+                RA2R_ERROR("Trailer32Gold: Failed writing frame %u to FFmpeg pipe!", vf);
+                break;
+            }
+
+            if (vf == qc1Frame) renderer.SaveScreenshotPNG(outDir + "/qc_01_allied_flyover.png");
+            if (vf == qc2Frame) renderer.SaveScreenshotPNG(outDir + "/qc_02_soviet_tesla.png");
+            if (vf == qc3Frame) renderer.SaveScreenshotPNG(outDir + "/qc_03_rtx_wipe.png");
+            if (vf == qc4Frame) renderer.SaveScreenshotPNG(outDir + "/qc_04_battle_clash.png");
+            if (vf == qc5Frame) renderer.SaveScreenshotPNG(outDir + "/qc_05_playable_hud.png");
+
+            if ((vf + 1) % (fps * 5) == 0 || vf + 1 == totalVideoFrames) {
+                double elap = std::chrono::duration<double>(std::chrono::steady_clock::now() - wallStart).count();
+                RA2R_INFO("Trailer32Gold Progress: %u / %u frames (%.1fs / %.1fs) | wall %.1fs | entities %zu",
+                          vf + 1, totalVideoFrames, tSec, durationSec, elap, sim.Entities().size());
+            }
+        }
+
+        vkDeviceWaitIdle(ctx.Device());
+        int ffRc = _pclose(ffPipe);
+        double wallSec = std::chrono::duration<double>(std::chrono::steady_clock::now() - wallStart).count();
+
+        nlohmann::json evArr = nlohmann::json::array();
+        for (const auto& ev : trailerEvents) {
+            evArr.push_back({
+                {"t", ev.t},
+                {"type", ev.type},
+                {"pos", {ev.pos.x, ev.pos.y, ev.pos.z}},
+                {"intensity", ev.intensity}
+            });
+        }
+        nlohmann::json timelineJson;
+        timelineJson["duration_sec"] = durationSec;
+        timelineJson["fps"] = fps;
+        timelineJson["width"] = cfg.width;
+        timelineJson["height"] = cfg.height;
+        timelineJson["camera_track"] = camTrackJson;
+        timelineJson["events"] = evArr;
+        {
+            std::ofstream ef(outDir + "/trailer_events.json");
+            if (ef.is_open()) ef << timelineJson.dump(2);
+        }
+
+        double avgGpuMs = (timedCount > 0) ? (sumT.totalGpuMs / timedCount) : 0.0;
+        double avgFps   = (avgGpuMs > 0.001) ? (1000.0 / avgGpuMs) : 0.0;
+        double peakFps  = (minT.totalGpuMs > 0.001 && minT.totalGpuMs < 1e8) ? (1000.0 / minT.totalGpuMs) : 0.0;
+
+        RA2R_INFO("=============== TRAILER 32-GOLD 4K60 CAPTURE COMPLETE ===============");
+        RA2R_INFO("  GPU: %s | %ux%u @ %u fps (%u frames) | wall %.2fs | ffmpeg exit=%d",
+                  ctx.GpuName().c_str(), cfg.width, cfg.height, fps, totalVideoFrames, wallSec, ffRc);
+        RA2R_INFO("  Real-Time GPU FPS: avg %.1f FPS (%.2f ms) | peak %.1f FPS (%.2f ms)",
+                  avgFps, avgGpuMs, peakFps, minT.totalGpuMs);
+        RA2R_INFO("  Logged Audio Events: %zu | Validation Errors: %u",
+                  trailerEvents.size(), ctx.ValidationErrorCount());
+        RA2R_INFO("=====================================================================");
+
+        nlohmann::json bj;
+        bj["gpu"] = ctx.GpuName();
+        bj["mode"] = "trailer_32gold";
+        bj["width"] = cfg.width;
+        bj["height"] = cfg.height;
+        bj["fps"] = fps;
+        bj["frames"] = totalVideoFrames;
+        bj["duration_sec"] = durationSec;
+        bj["wall_sec"] = wallSec;
+        bj["ffmpeg_exit"] = ffRc;
+        bj["avg_gpu_fps"] = avgFps;
+        bj["peak_gpu_fps"] = peakFps;
+        bj["avg_gpu_ms"] = avgGpuMs;
+        bj["peak_gpu_ms"] = minT.totalGpuMs;
+        bj["tlas_instances"] = accelMgr.LastTlasInstances();
+        bj["tlas_triangles"] = accelMgr.LastTlasTriangles();
+        bj["blas_count"] = accelMgr.BlasCount();
+        bj["events_logged"] = trailerEvents.size();
+        bj["validation_errors"] = ctx.ValidationErrorCount();
+        {
+            std::ofstream bf(outDir + "/benchmark_trailer_32gold.json");
+            if (bf.is_open()) bf << bj.dump(2);
+        }
+
+        uint32_t valErrs = ctx.ValidationErrorCount();
+        hud.Shutdown();
+        renderer.Shutdown();
+        texMgr.Shutdown();
+        accelMgr.Shutdown();
+        ctx.Shutdown();
+        audio.Shutdown();
+        return (valErrs == 0 && ffRc == 0) ? 0 : 2;
+    }
 
     // =========================================================================
     // SCRIPTED 35.5s 5-ACT VIRAL BATTLE REEL MODE (Direct 4K60 NVENC Pipe!)

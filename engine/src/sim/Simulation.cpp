@@ -494,6 +494,8 @@ void Simulation::InitSkirmish(Faction playerFaction) {
     nextEntityId_ = 1;
     simTime_ = 0.0f;
     showcaseMode_ = false;
+    battleReelMode_ = false;
+    trailer32Mode_ = false;
     playerFaction_ = playerFaction;
     winner_ = -1;
 
@@ -550,6 +552,108 @@ void Simulation::InitSkirmish(Faction playerFaction) {
 
     RA2R_INFO("Simulation: Skirmish initialized (Player=%s, $10,000 credits)",
               playerFaction == Faction::Allies ? "Allies" : "Soviet");
+}
+
+void Simulation::InitTrailer32Gold() {
+    InitSkirmish(Faction::Allies);
+    showcaseMode_ = false;
+    battleReelMode_ = false;
+    trailer32Mode_ = true;
+    players_[0].credits = 15000;
+    players_[1].credits = 15000;
+    players_[0].superweaponCharge = 1.0f;
+    players_[1].superweaponCharge = 1.0f;
+
+    // Extra iconic armor staged cleanly behind bridgeheads (zero clutter during Acts 1-2 flyovers!)
+    SpawnEntity("all_grizzly",    Faction::Allies, {-27.5f, -5.2f},  kPi * 0.5f);
+    SpawnEntity("sov_apocalypse", Faction::Soviet, { 28.5f,  5.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_rhino",      Faction::Soviet, { 28.0f, -5.8f}, -kPi * 0.5f);
+
+    // Subtle MCV patrol roll down the Allied West Base avenue during Act 1 flyover!
+    for (auto& e : entities_) {
+        if (e.defId == "all_mcv") {
+            e.path = {{-32.5f, 0.0f}};
+        }
+        if (e.defId == "sov_kirov") {
+            e.pos = {34.0f, BattlefieldMap::HeightAt(34.0f, -5.5f) + 11.2f, -5.5f};
+            e.path = {{18.0f, -5.5f}, {-16.0f, -4.5f}};
+        }
+    }
+    RA2R_INFO("Simulation: v2 Master 32/32 Gold-Lock Trailer initialized (%zu live entities)", entities_.size());
+}
+
+void Simulation::UpdateTrailer32GoldDirector(float prevT, float curT) {
+    auto crossed = [&](float t) { return prevT < t && curT >= t; };
+
+    // Act 3 (13.0s): Launch clean, well-spaced armored bridge clash for live RTX OFF | RTX ON wipe!
+    if (crossed(12.8f)) {
+        int aLane = 0, sLane = 0;
+        for (auto& e : entities_) {
+            if (e.isHulk || e.category != UnitCategory::Vehicle) continue;
+            if (e.defId == "all_chrono_miner" || e.defId == "sov_war_miner" || e.defId == "all_mcv") continue;
+            if (e.faction == Faction::Allies) {
+                float tz = (aLane % 2 == 0) ? -2.2f : 2.2f;
+                e.path = {{-9.5f - float((aLane / 2) * 5), tz}};
+                aLane++;
+            } else {
+                float tz = (sLane % 2 == 0) ? -2.2f : 2.2f;
+                e.path = {{ 9.5f + float((sLane / 2) * 5), tz}};
+                sLane++;
+            }
+        }
+    }
+
+    // Crisp surgical Prism & Tesla river-reflection showcase beams during RTX Wipe (13.6s, 15.6s, 17.6s)!
+    if (crossed(13.6f) || crossed(15.6f) || crossed(17.6f)) {
+        glm::vec3 ptN(-16.0f, BattlefieldMap::HeightAt(-16.0f, -8.8f) + 7.8f, -8.8f);
+        glm::vec3 ptS(-16.0f, BattlefieldMap::HeightAt(-16.0f,  8.8f) + 7.8f,  8.8f);
+        glm::vec3 tcN( 16.0f, BattlefieldMap::HeightAt( 16.0f, -8.8f) + 8.5f, -8.8f);
+        glm::vec3 tcS( 16.0f, BattlefieldMap::HeightAt( 16.0f,  8.8f) + 8.5f,  8.8f);
+        beams_.push_back({ptS, ptN, {0.95f, 0.92f, 0.55f}, 0.10f, 6.0f, 0.0f, 0.48f, false});
+        beams_.push_back({ptN, { 8.5f, 2.2f,  1.8f}, {1.0f, 0.92f, 0.52f}, 0.14f, 8.6f, 0.0f, 0.55f, false});
+        beams_.push_back({tcN, {-8.5f, 2.2f, -1.8f}, {0.22f, 0.80f, 1.0f}, 0.16f, 9.2f, 0.0f, 0.58f, true});
+        beams_.push_back({tcS, {-7.5f, 2.2f,  2.2f}, {0.25f, 0.82f, 1.0f}, 0.15f, 8.8f, 0.0f, 0.55f, true});
+        // Tasteful compact explosion flare (avoids muddying hero tanks/bridge!)
+        explosions_.push_back({{7.5f, 2.2f, 1.6f}, {1.0f, 0.58f, 0.16f}, 2.0f, 0.0f, 0.78f, false});
+        LogEvent("prism_beam", ptN, 1.25f);
+        LogEvent("tesla_arc", tcN, 1.25f);
+        LogEvent("explosion", {7.5f, 2.2f, 1.6f}, 0.95f);
+    }
+
+    // Act 4A (19.5s-25.5s): Intense bridgehead battle + Grand Cannon volley + real _D/_HULK swap + Iron Curtain!
+    if (crossed(19.8f)) {
+        // Fresh staggered reinforcements so combat stays crisp & dynamic
+        uint32_t a1 = SpawnEntity("all_grizzly",    Faction::Allies, {-24.0f, -2.2f},  kPi * 0.5f);
+        uint32_t a2 = SpawnEntity("all_prism_tank", Faction::Allies, {-25.5f,  2.2f},  kPi * 0.5f);
+        uint32_t s1 = SpawnEntity("sov_apocalypse", Faction::Soviet, { 24.0f,  2.2f}, -kPi * 0.5f);
+        uint32_t s2 = SpawnEntity("sov_rhino",      Faction::Soviet, { 22.5f, -2.2f}, -kPi * 0.5f);
+        OrderMove({a1, a2}, {-5.0f, 0.0f});
+        OrderMove({s1, s2}, { 5.0f, 0.0f});
+    }
+    if (crossed(21.4f)) {
+        // Showcase real-time 3D _D -> _HULK swap on one frontline Rhino without cluttering the bridge
+        for (auto& e : entities_) {
+            if (!e.isHulk && e.faction == Faction::Soviet && e.defId == "sov_rhino") {
+                ApplyDamage(e, e.maxHp * 2.0f, e.pos + glm::vec3(0, 1.2f, 0));
+                break;
+            }
+        }
+    }
+    if (crossed(22.4f)) {
+        // Soviet Iron Curtain gleaming crimson shield on lead Apocalypse + fresh Prism/Tesla exchange!
+        TriggerSuperweapon(SuperweaponKind::IronCurtain, {8.0f, 0.0f});
+        glm::vec3 ptN(-16.0f, BattlefieldMap::HeightAt(-16.0f, -8.8f) + 7.8f, -8.8f);
+        glm::vec3 tcS( 16.0f, BattlefieldMap::HeightAt( 16.0f,  8.8f) + 8.5f,  8.8f);
+        beams_.push_back({ptN, {6.5f, 2.3f, 2.0f}, {1.0f, 0.92f, 0.52f}, 0.14f, 8.8f, 0.0f, 0.62f, false});
+        beams_.push_back({tcS, {-7.0f, 2.3f, -2.0f}, {0.22f, 0.80f, 1.0f}, 0.16f, 9.5f, 0.0f, 0.62f, true});
+        LogEvent("prism_beam", ptN, 1.3f);
+        LogEvent("tesla_arc", tcS, 1.3f);
+    }
+
+    // Act 4B (25.5s-30.5s): Live 4K Playable Skirmish HUD + Allied Weather Control Lightning Storm!
+    if (crossed(27.0f)) {
+        TriggerSuperweapon(SuperweaponKind::LightningStorm, {11.0f, 0.0f});
+    }
 }
 
 Entity* Simulation::FindEntity(uint32_t id) {
@@ -1262,6 +1366,8 @@ void Simulation::Tick(float dt) {
     UpdatePowerAndQueues(dt);
     if (battleReelMode_) {
         UpdateBattleReelDirector(prevTime, simTime_);
+    } else if (trailer32Mode_) {
+        UpdateTrailer32GoldDirector(prevTime, simTime_);
     }
     UpdateEntities(dt);
     UpdateProjectiles(dt);

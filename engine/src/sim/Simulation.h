@@ -120,6 +120,7 @@ public:
     bool Init(SpatialAudioEngine* audio = nullptr);
     void InitShowcaseBattle();
     void InitBattleReel();
+    void InitTrailer32Gold();
     void InitSkirmish(Faction playerFaction);
     void InitProofDemoShowcase();
     bool RunGameplaySelfTest(std::string& outReport);
@@ -170,6 +171,7 @@ private:
     void UpdateProjectiles(float dt);
     void UpdateEffects(float dt);
     void UpdateBattleReelDirector(float prevTime, float curTime);
+    void UpdateTrailer32GoldDirector(float prevTime, float curTime);
     void LogEvent(const std::string& type, const glm::vec3& pos, float intensity = 1.0f);
     void ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos);
     Entity* FindEntity(uint32_t id);
@@ -191,6 +193,7 @@ private:
     float showcaseSuperTimer_ = 14.0f;
     bool showcaseMode_ = true;
     bool battleReelMode_ = false;
+    bool trailer32Mode_ = false;
     Faction playerFaction_ = Faction::Allies;
     int winner_ = -1;
 };
