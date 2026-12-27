@@ -122,6 +122,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--sov-depot-proof") { cfg.sovDepotProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--mirage-rtsettings-proof") { cfg.mirageRtSettingsProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--harrier-spy-proof") { cfg.harrierSpyProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--crates-micro-proof") { cfg.cratesMicroProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--battle-reel-v3") { cfg.battleReelV3 = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
@@ -404,7 +405,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.harrierSpyProof) {
+            if (cfg.cratesMicroProof) {
+                sim.InitCratesMicroProofShowcase();
+                // Dramatic 4K Proof of Battlefield Bonus Crates + [A] Attack-Move & [X] Scatter Squad Action!
+                scene.Camera().target   = {-10.5f, 2.2f, -1.5f};
+                scene.Camera().distance = 36.0f;
+                scene.Camera().pitchDeg = 32.0f;
+                scene.Camera().yawDeg   = 12.0f;
+                scene.Camera().fovDeg   = 38.0f;
+            } else if (cfg.harrierSpyProof) {
                 sim.InitHarrierSpyProofShowcase();
                 // Dramatic 4K Proof of Gold #45 Allied Harrier v1.7 VTOL + Contrails + Allied Spy + Clean [F5] Panel!
                 scene.Camera().target   = {-16.5f, 5.5f, -21.5f};
@@ -1283,14 +1292,14 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof && !cfg.desertEngineerProof && !cfg.superweaponClashProof && !cfg.desertTurquoiseProof && !cfg.teslaTrooperProof && !cfg.sovDepotProof && !cfg.mirageRtSettingsProof && !cfg.harrierSpyProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof && !cfg.desertEngineerProof && !cfg.superweaponClashProof && !cfg.desertTurquoiseProof && !cfg.teslaTrooperProof && !cfg.sovDepotProof && !cfg.mirageRtSettingsProof && !cfg.harrierSpyProof && !cfg.cratesMicroProof);
         hudState.showProfiler = cfg.polishProof;
         hudState.showScoreboard = cfg.garrisonProof;
         hudState.showRtSettings = cfg.mirageRtSettingsProof || cfg.harrierSpyProof;
         if (cfg.depotGapProof || cfg.repairSellProof || cfg.sovDepotProof) hudState.preferredBuildTab = 0; // BLDG tab showing Gold #44 Soviet Service Depot $800!
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
         if (cfg.garrisonProof || cfg.desertEngineerProof || cfg.superweaponClashProof || cfg.desertTurquoiseProof || cfg.teslaTrooperProof || cfg.harrierSpyProof) hudState.preferredBuildTab = 2; // INF tab showing Allied Spy $1000 tuxedo/fedora cameo!
-        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof || cfg.skirmishLoopProof || cfg.veterancyProof || cfg.centurionProof || cfg.baseAttackProof || cfg.mirageRtSettingsProof) hudState.preferredBuildTab = 3; // VEH tab showing Allied Mirage Tank $1000!
+        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof || cfg.skirmishLoopProof || cfg.veterancyProof || cfg.centurionProof || cfg.baseAttackProof || cfg.mirageRtSettingsProof || cfg.cratesMicroProof) hudState.preferredBuildTab = 3; // VEH tab showing Allied Mirage Tank $1000!
         if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof || cfg.typhoonProof || cfg.sonarProof) hudState.preferredBuildTab = 4; // NAV tab showing Typhoon Sub $1000 + Dreadnought $2000 cameos!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
@@ -1385,7 +1394,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.harrierSpyProof) {
+                if (cfg.cratesMicroProof) {
+                    proofName = "/proof_crates_micro_4k.png";
+                } else if (cfg.harrierSpyProof) {
                     proofName = "/proof_harrier_spy_4k.png";
                 } else if (cfg.mirageRtSettingsProof) {
                     proofName = "/proof_mirage_rtsettings_4k.png";

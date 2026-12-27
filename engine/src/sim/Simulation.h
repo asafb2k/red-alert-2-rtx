@@ -16,7 +16,8 @@ enum class CrateKind {
     Credits        = 0, // +$1000 Credits!
     Veterancy      = 1, // Instant Veterancy Promotion (Rookie -> Veteran -> Elite)!
     RepairSquad    = 2, // Heals nearby friendly squad within 10m!
-    FirepowerSpeed = 3  // +25% Firepower & Speed Boost with glowing golden aura!
+    FirepowerSpeed = 3, // +25% Firepower & Speed Boost with glowing golden aura!
+    MapReveal      = 4  // Clears entire map Fog-of-War shroud for collecting player!
 };
 
 struct BonusCrate {
@@ -388,6 +389,7 @@ public:
     void InitSovDepotProofShowcase();
     void InitMirageRtSettingsProofShowcase();
     void InitHarrierSpyProofShowcase();
+    void InitCratesMicroProofShowcase();
     struct BattleReelV3ShotState {
         int shotIndex = 0;
         MapId mapId = MapId::RiverCrossing;
@@ -495,6 +497,7 @@ private:
     float fogUpdateTimer_ = 0.0f;
     std::vector<uint32_t> controlGroups_[10]{};
     bool superweaponsEnabled_ = true;
+    bool cratesEnabled_ = true;
     float bridgeHp_ = 1500.0f;
     float bridgeMaxHp_ = 1500.0f;
     bool bridgeDestroyed_ = false;

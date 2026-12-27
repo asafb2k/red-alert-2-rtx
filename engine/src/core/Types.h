@@ -148,6 +148,7 @@ struct SkirmishSettings {
     int startingCredits = 10000;
     AiDifficulty difficulty = AiDifficulty::Normal;
     bool superweaponsEnabled = true;
+    bool cratesEnabled = true;
 };
 
 struct BattleAudioEvent {
@@ -215,6 +216,7 @@ struct AppConfig {
     bool sovDepotProof = false;        // --sov-depot-proof: 128/128 4K proof (Gold #44 sov_service_depot NADEPT + Slewing Crane)!
     bool mirageRtSettingsProof = false; // --mirage-rtsettings-proof: 132/132 4K proof (Mirage Tree Ambush + [F5] RT Settings Panel)!
     bool harrierSpyProof = false;      // --harrier-spy-proof: 136/136 4K proof (Gold #45 all_harrier v1.7 VTOL + Allied Spy Infiltration)!
+    bool cratesMicroProof = false;     // --crates-micro-proof: 140/140 4K proof (Battlefield Crates + [A] Attack-Move + [X] Scatter)!
 };
 
 struct RtQualitySettings {

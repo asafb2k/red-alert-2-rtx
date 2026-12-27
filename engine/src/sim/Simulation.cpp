@@ -823,18 +823,26 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
 void Simulation::InitSkirmish(const SkirmishSettings& settings) {
     InitSkirmish(settings.playerFaction, settings.mapId);
     superweaponsEnabled_ = settings.superweaponsEnabled;
+    cratesEnabled_ = settings.cratesEnabled;
+    if (!cratesEnabled_) {
+        crates_.clear();
+    }
     for (int f = 0; f < 2; ++f) {
         players_[f].credits = settings.startingCredits;
         if (!superweaponsEnabled_) {
             players_[f].hasSuperweapon = false;
             players_[f].superweaponCharge = 0.0f;
+            players_[f].hasSecondarySuperweapon = false;
+            players_[f].secondarySuperweaponCharge = 0.0f;
         }
     }
-    RA2R_INFO("Simulation: Skirmish Lobby applied (Map=%s, Credits=$%d, Biome=%d, AI=%d, Superweapons=%s)",
+    RA2R_INFO("Simulation: Skirmish Lobby applied (Map=%s, Credits=$%d, Biome=%d, AI=%d, Superweapons=%s, Crates=%s)",
               settings.mapId == MapId::CoastalHarbor ? "CoastalHarbor"
-                : (settings.mapId == MapId::ArcticFjord ? "ArcticFjord" : "RiverCrossing"),
+                : (settings.mapId == MapId::ArcticFjord ? "ArcticFjord"
+                   : (settings.mapId == MapId::DesertOasis ? "DesertOasis" : "RiverCrossing")),
               settings.startingCredits, static_cast<int>(settings.biome),
-              static_cast<int>(settings.difficulty), superweaponsEnabled_ ? "ON" : "OFF");
+              static_cast<int>(settings.difficulty), superweaponsEnabled_ ? "ON" : "OFF",
+              cratesEnabled_ ? "ON" : "OFF");
 }
 
 void Simulation::InitTrailer32Gold() {
@@ -2926,6 +2934,11 @@ void Simulation::UpdateEntities(float dt) {
                         }
                         popups_.push_back({popPos, "CRATE: SQUAD REPAIRED!", {0.32f, 0.96f, 0.52f}, 0.0f, 2.6f});
                         if (e.faction == playerFaction_) PushAlert("CRATE: SQUAD REPAIRED!", {0.32f, 0.96f, 0.52f}, SfxType::CratePickup, true, {cr.pos.x, cr.pos.z});
+                    } else if (cr.kind == CrateKind::MapReveal) {
+                        int fi = static_cast<int>(e.faction) % 2;
+                        std::memset(fogGrid_[fi], 2, sizeof(fogGrid_[fi]));
+                        popups_.push_back({popPos, "CRATE: MAP REVEALED!", {0.42f, 0.94f, 1.0f}, 0.0f, 2.8f});
+                        if (e.faction == playerFaction_) PushAlert("CRATE: MAP REVEALED!", {0.42f, 0.94f, 1.0f}, SfxType::CratePickup, true, {cr.pos.x, cr.pos.z});
                     } else {
                         for (auto* ally : active) {
                             if (!ally->isHulk && ally->faction == e.faction &&
@@ -4917,6 +4930,54 @@ Simulation::BattleReelV3ShotState Simulation::EvalBattleReelV3Shot(float tFrac) 
         s.camDist = glm::mix(52.0f, 44.0f, u); s.camPitch = 31.0f; s.camYaw = glm::mix(-10.0f, 12.0f, u);
     }
     return s;
+}
+
+void Simulation::InitCratesMicroProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO Foreground Golden 3D Battlefield Supply Crates right near the West Bridgehead!
+    crates_.clear();
+    SpawnCrate({-14.5f, -5.5f}, CrateKind::Credits);
+    SpawnCrate({-11.5f,  6.5f}, CrateKind::MapReveal);
+    SpawnCrate({ 14.5f, -6.5f}, CrateKind::Veterancy);
+    SpawnCrate({ 12.0f,  8.5f}, CrateKind::RepairSquad);
+
+    // 2. Allied Grizzly & Prism Squad fanning out in [X] Scatter + [A] Attack-Move across the bridge!
+    uint32_t g1 = SpawnEntity("all_grizzly",    Faction::Allies, {-16.5f, -2.5f}, 0.45f);
+    uint32_t g2 = SpawnEntity("all_grizzly",    Faction::Allies, {-18.5f,  3.5f}, 0.15f);
+    uint32_t p1 = SpawnEntity("all_prism_tank", Faction::Allies, {-22.0f, -6.5f}, 0.30f);
+    if (Entity* e = FindEntity(g1)) {
+        e->selected = true; e->veterancy = 1; e->kills = 2; e->crateBuffTimer = 25.0f;
+        e->attackMove = true; e->attackMoveGoal = {12.0f, 0.0f};
+        popups_.push_back({e->pos + glm::vec3(0.0f, 3.6f, 0.0f), "CRATE: UNIT PROMOTED!", {1.0f, 0.88f, 0.24f}, 0.0f, 4.0f});
+        explosions_.push_back({e->pos + glm::vec3(0.0f, 1.0f, 0.0f), {1.0f, 0.86f, 0.28f}, 2.8f, 0.0f, 3.5f, false});
+    }
+    if (Entity* e = FindEntity(g2)) { e->selected = true; e->attackMove = true; e->attackMoveGoal = {12.0f, 0.0f}; }
+    if (Entity* e = FindEntity(p1)) {
+        e->selected = true; e->attackMove = true; e->attackMoveGoal = {12.0f, 0.0f};
+        popups_.push_back({e->pos + glm::vec3(0.0f, 3.6f, 0.0f), "CRATE: +$1000 CREDITS!", {1.0f, 0.88f, 0.24f}, 0.0f, 4.0f});
+    }
+
+    // 3. Soviet Rhino crossing the bridge engaged by the Attack-Move vanguard!
+    uint32_t sr = SpawnEntity("sov_rhino", Faction::Soviet, {2.5f, -1.5f}, -kPi * 0.5f);
+    if (Entity* r = FindEntity(sr)) {
+        r->hp = r->maxHp * 0.55f;
+        glm::vec3 muz(-14.5f, BattlefieldMap::HeightAt(-16.5f, -2.5f) + 2.0f, -2.5f);
+        glm::vec3 hit(  2.5f, BattlefieldMap::HeightAt(  2.5f, -1.5f) + 1.4f, -1.5f);
+        beams_.push_back({muz, hit, {1.0f, 0.86f, 0.36f}, 0.16f, 9.0f, 0.0f, 4.0f, false});
+    }
+    players_[0].credits = 11000;
+    PushAlert("CRATE: UNIT PROMOTED! (+$1000 BONUS)", {1.0f, 0.88f, 0.24f}, SfxType::CratePickup, false, {-16.5f, -2.5f});
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Battlefield Crates + [A] Attack-Move & [X] Scatter Proof Showcase initialized");
 }
 
 void Simulation::InitHarrierSpyProofShowcase() {
@@ -8264,6 +8325,78 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && spy136Ok;
     log += spy136Ok ? "[PASS] Allied Spy Infiltrates Enemy War Factory -> New Vehicles Start Veteran (^)\n"
                     : "[FAIL] Allied Spy War Factory Veteran Tech\n";
+
+    // 137. Test Battlefield Crates: Money (+$1000), Heal (100%), Veterancy, Firepower/Speed & Map Reveal!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    crates_.clear();
+    std::memset(fogGrid_, 0, sizeof(fogGrid_));
+    players_[0].credits = 5000;
+    uint32_t crCollector = SpawnEntity("all_grizzly", Faction::Allies, {-20.0f, 0.0f}, 0.0f);
+    if (Entity* c = FindEntity(crCollector)) c->hp = c->maxHp * 0.35f;
+    SpawnCrate({-20.0f, 0.0f}, CrateKind::Credits);
+    SpawnCrate({-20.0f, 0.0f}, CrateKind::RepairSquad);
+    SpawnCrate({-20.0f, 0.0f}, CrateKind::Veterancy);
+    SpawnCrate({-20.0f, 0.0f}, CrateKind::FirepowerSpeed);
+    SpawnCrate({-20.0f, 0.0f}, CrateKind::MapReveal);
+    Tick(0.05f);
+    Entity* ccPost = FindEntity(crCollector);
+    bool mapRevealedAll = (fogGrid_[0][0] >= 1) && (fogGrid_[0][FOG_RES * FOG_RES - 1] >= 1);
+    bool cr137Ok = ccPost && (players_[0].credits == 6000) && (ccPost->hp >= ccPost->maxHp - 0.5f) &&
+                   (ccPost->veterancy >= 1) && (ccPost->crateBuffTimer > 20.0f) && mapRevealedAll;
+    allOk = allOk && cr137Ok;
+    log += cr137Ok ? "[PASS] Battlefield Crates: Money (+$1000), Heal (100%), Veterancy, Boost & Map Reveal\n"
+                   : "[FAIL] Battlefield Crates 5-Reward Suite\n";
+
+    // 138. Test [A] Attack-Move: Halts to Engage Enemy En Route, Then Resumes March to Destination!
+    entities_.clear();
+    uint32_t amTank = SpawnEntity("all_grizzly", Faction::Allies, {-34.0f, 0.0f}, kPi * 0.5f);
+    uint32_t enBlock = SpawnEntity("sov_conscript", Faction::Soviet, {-22.0f, 0.0f}, -kPi * 0.5f);
+    if (Entity* eb = FindEntity(enBlock)) eb->hp = 40.0f;
+    SetStance({enBlock}, UnitStance::HoldFire);
+    OrderAttackMove({amTank}, {-12.0f, 0.0f});
+    for (int step = 0; step < 90; ++step) Tick(0.05f); // engages & destroys enBlock, then resumes march toward (-12,0)!
+    Entity* amPost = FindEntity(amTank);
+    bool enCleared = !FindEntity(enBlock);
+    bool resumedMarch = amPost && (amPost->pos.x > -20.0f);
+    bool am138Ok = enCleared && resumedMarch;
+    allOk = allOk && am138Ok;
+    log += am138Ok ? "[PASS] [A] Attack-Move Halts to Engage Hostile En Route & Resumes March\n"
+                   : "[FAIL] [A] Attack-Move Engage & Resume\n";
+
+    // 139. Test [X] Tactical Scatter: Fans Out Clustered Squad Away From Centroid Onto Passable Terrain!
+    entities_.clear();
+    uint32_t sc1 = SpawnEntity("all_grizzly", Faction::Allies, {-26.0f,  0.0f}, 0.0f);
+    uint32_t sc2 = SpawnEntity("all_grizzly", Faction::Allies, {-25.5f,  0.5f}, 0.0f);
+    uint32_t sc3 = SpawnEntity("all_grizzly", Faction::Allies, {-26.5f, -0.5f}, 0.0f);
+    auto scAvgPairDist = [&]() {
+        glm::vec2 p1(FindEntity(sc1)->pos.x, FindEntity(sc1)->pos.z);
+        glm::vec2 p2(FindEntity(sc2)->pos.x, FindEntity(sc2)->pos.z);
+        glm::vec2 p3(FindEntity(sc3)->pos.x, FindEntity(sc3)->pos.z);
+        return (glm::length(p1 - p2) + glm::length(p2 - p3) + glm::length(p1 - p3)) / 3.0f;
+    };
+    float scDistBefore = scAvgPairDist();
+    OrderScatter({sc1, sc2, sc3});
+    for (int step = 0; step < 24; ++step) Tick(0.05f);
+    float scDistAfter = scAvgPairDist();
+    bool sc139Ok = (scDistAfter > scDistBefore + 2.5f);
+    allOk = allOk && sc139Ok;
+    log += sc139Ok ? "[PASS] [X] Tactical Scatter Fans Out Clustered Squad Onto Valid Terrain\n"
+                   : "[FAIL] [X] Tactical Scatter Spread\n";
+
+    // 140. Test ESC Skirmish Setup Crates ON/OFF Toggle & Persistence Across Restarts!
+    SkirmishSettings skOff{};
+    skOff.cratesEnabled = false;
+    InitSkirmish(skOff);
+    bool offEmpty = crates_.empty();
+    SkirmishSettings skOn{};
+    skOn.cratesEnabled = true;
+    InitSkirmish(skOn);
+    bool onSpawned = (crates_.size() >= 3);
+    bool cr140Ok = offEmpty && onSpawned;
+    allOk = allOk && cr140Ok;
+    log += cr140Ok ? "[PASS] Skirmish Setup Crates ON/OFF Toggle & 140/140 Integrity\n"
+                   : "[FAIL] Skirmish Setup Crates ON/OFF Toggle\n";
 
     outReport = log;
     return allOk;

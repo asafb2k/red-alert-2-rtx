@@ -265,8 +265,9 @@ void HudOverlay::DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state) {
             }
 
             ImGui::Spacing();
-            // 5. Superweapons ON / OFF
+            // 5. Superweapons & Crates ON / OFF
             ImGui::Checkbox("Superweapons Enabled (Lightning Storm / Nuclear Silo / Chronosphere / Iron Curtain)", &cfg.superweaponsEnabled);
+            ImGui::Checkbox("Battlefield Bonus Crates Enabled (Money / Heal / Veterancy / Boost / Map Reveal)", &cfg.cratesEnabled);
 
             ImGui::Separator();
             ImGui::Spacing();
@@ -443,6 +444,7 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
                 if (act) ImGui::PopStyleColor();
             }
 
+            ImGui::Checkbox("Battlefield Bonus Crates##ns", &state.lobbySettings.cratesEnabled);
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.62f, 0.30f, 1.0f));
             if (ImGui::Button("LAUNCH NEW SKIRMISH", ImVec2(-1.0f, 30.0f * scale))) {
                 state.playerFaction = state.lobbySettings.playerFaction;
@@ -708,12 +710,15 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
                 dl->AddCircleFilled(ImVec2(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz), 4.5f * scale, IM_COL32(195, 75, 255, 210));
             }
         }
-        // Subtle gleaming gold Bonus Crate dots on radar!
+        // Crisp gleaming golden diamond Bonus Crate markers on radar!
         for (const auto& cr : sim.Crates()) {
             if (cr.collected) continue;
             float nx = (cr.pos.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
             float nz = (cr.pos.z + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
-            dl->AddCircleFilled(ImVec2(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz), 3.2f * scale, IM_COL32(255, 232, 85, 240));
+            ImVec2 c(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz);
+            float d = 4.2f * scale;
+            dl->AddQuadFilled(ImVec2(c.x, c.y - d), ImVec2(c.x + d, c.y), ImVec2(c.x, c.y + d), ImVec2(c.x - d, c.y), IM_COL32(255, 224, 64, 255));
+            dl->AddQuad(ImVec2(c.x, c.y - d), ImVec2(c.x + d, c.y), ImVec2(c.x, c.y + d), ImVec2(c.x - d, c.y), IM_COL32(255, 255, 255, 235), 1.1f * scale);
         }
         // Strategic Capturable Tech Oil Pad diamonds on radar (Amber=Neutral, Blue=Allies, Crimson=Soviet)!
         for (const auto& tp : sim.TechPads()) {
