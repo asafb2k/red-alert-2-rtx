@@ -383,6 +383,56 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
             state.paused = false;
         }
         ImGui::Spacing();
+        if (ImGui::Button("NEW SKIRMISH SETUP...", ImVec2(-1.0f, 34.0f * scale))) {
+            state.showSkirmishSetup = !state.showSkirmishSetup;
+        }
+        if (state.showSkirmishSetup) {
+            ImGui::Indent(8.0f * scale);
+            ImGui::TextColored(ImVec4(0.45f, 0.88f, 1.0f, 1.0f), "NEW SKIRMISH CONFIGURATION:");
+            // Faction
+            float halfS = (panelSize.x - 46.0f * scale) * 0.5f;
+            bool isAll = (state.lobbySettings.playerFaction == Faction::Allies);
+            if (isAll) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.44f, 0.88f, 1.0f));
+            if (ImGui::Button("ALLIES##ns", ImVec2(halfS, 26.0f * scale))) state.lobbySettings.playerFaction = Faction::Allies;
+            if (isAll) ImGui::PopStyleColor();
+            ImGui::SameLine();
+            if (!isAll) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.82f, 0.16f, 0.16f, 1.0f));
+            if (ImGui::Button("SOVIET##ns", ImVec2(halfS, 26.0f * scale))) state.lobbySettings.playerFaction = Faction::Soviet;
+            if (!isAll) ImGui::PopStyleColor();
+
+            // Starting Credits ($5k / $10k / $25k)
+            const int credOpts[3] = {5000, 10000, 25000};
+            const char* credLbls[3] = {"$5,000##ns", "$10,000##ns", "$25,000##ns"};
+            float thirdS = (panelSize.x - 52.0f * scale) / 3.0f;
+            for (int ci = 0; ci < 3; ++ci) {
+                if (ci > 0) ImGui::SameLine();
+                bool act = (state.lobbySettings.startingCredits == credOpts[ci]);
+                if (act) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.76f, 0.56f, 0.12f, 1.0f));
+                if (ImGui::Button(credLbls[ci], ImVec2(thirdS, 24.0f * scale))) state.lobbySettings.startingCredits = credOpts[ci];
+                if (act) ImGui::PopStyleColor();
+            }
+
+            // AI Difficulty (Easy / Normal / Brutal)
+            const char* diffLbls[3] = {"EASY AI##ns", "NORMAL AI##ns", "BRUTAL AI##ns"};
+            for (int di = 0; di < 3; ++di) {
+                if (di > 0) ImGui::SameLine();
+                bool act = (static_cast<int>(state.lobbySettings.difficulty) == di);
+                if (act) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.72f, 0.22f, 0.18f, 1.0f));
+                if (ImGui::Button(diffLbls[di], ImVec2(thirdS, 24.0f * scale))) state.lobbySettings.difficulty = static_cast<AiDifficulty>(di);
+                if (act) ImGui::PopStyleColor();
+            }
+
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.62f, 0.30f, 1.0f));
+            if (ImGui::Button("LAUNCH NEW SKIRMISH", ImVec2(-1.0f, 30.0f * scale))) {
+                state.playerFaction = state.lobbySettings.playerFaction;
+                state.requestSkirmishFaction = state.lobbySettings.playerFaction;
+                state.requestStartSkirmish = true;
+                state.showSkirmishSetup = false;
+                state.paused = false;
+            }
+            ImGui::PopStyleColor();
+            ImGui::Unindent(8.0f * scale);
+        }
         if (ImGui::Button("RESTART SKIRMISH (REMATCH)", ImVec2(-1.0f, 36.0f * scale))) {
             state.paused = false;
             state.requestStartSkirmish = true;
@@ -1387,7 +1437,7 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
             !sim.IsVisibleTo(state.playerFaction, {e.pos.x, e.pos.z})) {
             continue;
         }
-        if (!e.selected && e.veterancy == 0 && e.sonarRevealedTimer <= 0.0f &&
+        if (!e.selected && e.veterancy == 0 && e.sonarRevealedTimer <= 0.0f && !e.lowPower &&
             e.hp >= e.maxHp * 0.98f && e.buildProgress >= 0.99f) continue;
 
         const UnitDef* d = sim.Rules().Find(e.defId);
@@ -1473,6 +1523,17 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
             dl->AddRect(ImVec2(sx - 44.0f * uiScale, sy - 20.0f * uiScale),
                         ImVec2(sx + 44.0f * uiScale, sy - 4.0f * uiScale), ic, 3.0f, 0, 1.5f * uiScale);
             dl->AddText(ImGui::GetFont(), 11.5f * uiScale, ImVec2(sx - 36.0f * uiScale, sy - 18.0f * uiScale), ic, "! INFECTED");
+        }
+        // Pulsing amber [LOW POWER] offline indicator on powered defenses / radar when powerRatio < 1.0!
+        if (e.lowPower && (e.category == UnitCategory::Defense || e.defId == "all_air_command")) {
+            float pulse = 0.62f + 0.38f * std::sin(sim.SimTime() * 10.0f);
+            ImU32 lc = IM_COL32(255, 196, 48, int(pulse * 255.0f));
+            dl->AddRectFilled(ImVec2(sx - 44.0f * uiScale, sy - 22.0f * uiScale),
+                              ImVec2(sx + 44.0f * uiScale, sy - 5.0f * uiScale),
+                              IM_COL32(28, 16, 4, 225), 3.0f);
+            dl->AddRect(ImVec2(sx - 44.0f * uiScale, sy - 22.0f * uiScale),
+                        ImVec2(sx + 44.0f * uiScale, sy - 5.0f * uiScale), lc, 3.0f, 0, 1.5f * uiScale);
+            dl->AddText(ImGui::GetFont(), 11.2f * uiScale, ImVec2(sx - 35.0f * uiScale, sy - 20.0f * uiScale), lc, "LOW POWER");
         }
         // Pulsing [REPAIRING] wrench indicator over actively repairing structures!
         if (e.repairing) {

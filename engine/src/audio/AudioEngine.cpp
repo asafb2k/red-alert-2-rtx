@@ -417,6 +417,15 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                     s = (std::sin(t * kTwoPi * f) * 0.6f + std::sin(t * kTwoPi * f * 1.5f) * 0.25f) * env * 0.48f;
                     break;
                 }
+                case SfxType::UnitPromoted: {
+                    // Heroic 4-note military brass promotion fanfare (C4 -> E4 -> G4 -> C5 with rich brass harmonics!)
+                    float f = (normT < 0.22f) ? 261.63f : ((normT < 0.44f) ? 329.63f : ((normT < 0.68f) ? 392.00f : 523.25f));
+                    float brass = std::sin(t * kTwoPi * f) * 0.56f
+                                + std::sin(t * kTwoPi * f * 2.0f) * 0.28f
+                                + std::sin(t * kTwoPi * f * 3.0f) * 0.14f;
+                    s = brass * env * 0.62f;
+                    break;
+                }
             }
 
             L += s * v.gainL;
@@ -441,7 +450,7 @@ bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
         SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::TorpedoLaunch, SfxType::SonarPing, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::KirovBombDrop, SfxType::ChronoWarp,
         SfxType::TerrorDrone, SfxType::TankCrush, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete, SfxType::BuildUnfold, SfxType::CratePickup, SfxType::TechCapture,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,
-        SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::SelectAck, SfxType::MoveAck,
+        SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::UnitPromoted, SfxType::SelectAck, SfxType::MoveAck,
         SfxType::AttackAck, SfxType::DeployAck
     };
     bool prevMuted = muted_.load();

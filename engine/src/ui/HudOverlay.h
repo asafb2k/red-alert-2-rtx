@@ -61,6 +61,7 @@ struct HudInputState {
     bool requestScreenshot = false;
     bool requestQuickSave = false;
     bool requestQuickLoad = false;
+    bool showSkirmishSetup = false; // In-game ESC -> New Skirmish Setup modal!
     bool attackMoveMode = false;
     int  preferredBuildTab = -1; // >=0 forces initial build tab (e.g. 1=DEF for defense proof!)
 };

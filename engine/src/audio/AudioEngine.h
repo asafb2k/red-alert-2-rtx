@@ -39,6 +39,7 @@ enum class SfxType {
     EvaUnderAttack,
     EvaInsufficient,
     EvaPromoted,
+    UnitPromoted,
     SelectAck,
     MoveAck,
     AttackAck,

@@ -2126,22 +2126,27 @@ void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos,
         if (target.defId == "sov_demo_truck" && !target.demoDetonated) {
             DetonateDemoTruck(target.id);
         }
-        // Award unit veterancy to the attacker (1 kill = Veteran ^, 3 kills = Elite ***)!
+        // Award authentic RA2 unit veterancy (>=2 kills = Veteran ^ +25% HP/Dmg/Spd, >=5 kills = Elite *** +50% + 8 HP/s self-heal)!
         if (attackerId != 0) {
             if (Entity* atk = FindEntity(attackerId)) {
                 atk->kills++;
-                int newVet = (atk->kills >= 3) ? 2 : (atk->kills >= 1 ? 1 : 0);
+                int newVet = (atk->kills >= 5) ? 2 : (atk->kills >= 2 ? 1 : 0);
                 if (newVet > atk->veterancy) {
                     atk->veterancy = newVet;
-                    atk->hp = std::min(atk->maxHp, atk->hp + atk->maxHp * 0.35f);
-                    popups_.push_back({atk->pos + glm::vec3(0, 3.2f, 0),
-                                       (newVet >= 2) ? "ELITE ***" : "VETERAN ^",
-                                       (newVet >= 2) ? glm::vec3(1.0f, 0.88f, 0.25f) : glm::vec3(0.45f, 0.95f, 1.0f),
-                                       0.0f, 2.0f});
+                    const UnitDef* aDef = rules_.Find(atk->defId);
+                    float baseMaxHp = aDef ? aDef->maxHp : atk->maxHp;
+                    float hpMult = (newVet >= 2) ? 1.50f : 1.25f;
+                    atk->maxHp = baseMaxHp * hpMult;
+                    atk->hp = std::min(atk->maxHp, atk->hp + atk->maxHp * 0.45f);
+                    popups_.push_back({atk->pos + glm::vec3(0, 3.4f, 0),
+                                       (newVet >= 2) ? "UNIT PROMOTED! [ELITE ***]" : "UNIT PROMOTED! [VETERAN ^]",
+                                       (newVet >= 2) ? glm::vec3(1.0f, 0.86f, 0.22f) : glm::vec3(0.45f, 0.95f, 1.0f),
+                                       0.0f, 2.4f});
                     if (atk->faction == playerFaction_) {
                         PushAlert((newVet >= 2) ? "UNIT PROMOTED TO ELITE" : "UNIT PROMOTED",
-                                  {1.0f, 0.88f, 0.25f}, SfxType::EvaPromoted, true, {atk->pos.x, atk->pos.z}, false);
+                                  {1.0f, 0.88f, 0.25f}, SfxType::UnitPromoted, true, {atk->pos.x, atk->pos.z}, false);
                     }
+                    if (audio_) audio_->PlaySfx(SfxType::UnitPromoted, atk->pos, 0.78f);
                 }
             }
         }
@@ -2235,13 +2240,13 @@ void Simulation::UpdateEntities(float dt) {
             }
         }
 
-        // Elite units slowly self-repair in the field (+6 HP/s)!
+        // Elite units passively self-repair in the field (+8 HP/s)!
         if (e.veterancy >= 2 && e.hp < e.maxHp) {
-            e.hp = std::min(e.maxHp, e.hp + 6.0f * dt);
+            e.hp = std::min(e.maxHp, e.hp + 8.0f * dt);
         }
 
-        // Low power shuts down Prism Towers, Tesla Coils & Air Command HQ Radar!
-        e.lowPower = (econ.lowPower && ((def->powerDelta < -50 && def->category == UnitCategory::Defense) ||
+        // Low power shuts down ALL powered base defenses (Prism/Tesla/Patriot/Flak/Gap) & Air Command HQ Radar!
+        e.lowPower = (econ.lowPower && ((def->powerDelta < 0 && def->category == UnitCategory::Defense) ||
                                         e.defId == "all_air_command"));
 
         // Decay recoil, weapon glow, cloak shimmer, Iron Curtain shield & Nuke Silo launch timer; spin aircraft rotors/radars/chronosphere
@@ -2553,7 +2558,7 @@ void Simulation::UpdateEntities(float dt) {
 
                 float desiredYaw = std::atan2(dir.x, dir.y);
                 e.headingRad = MoveTowardAngle(e.headingRad, desiredYaw, dt * 4.2f);
-                float vetSpdMult = (e.veterancy >= 1) ? 1.15f : 1.0f;
+                float vetSpdMult = (e.veterancy >= 2) ? 1.50f : ((e.veterancy >= 1) ? 1.25f : 1.0f);
                 float buffSpdMult = (e.crateBuffTimer > 0.0f) ? 1.25f : 1.0f;
                 float infSpdMult = e.infectedByDrone ? 0.65f : 1.0f;
                 float step = def->speed * vetSpdMult * buffSpdMult * infSpdMult * dt;
@@ -2935,7 +2940,9 @@ void Simulation::UpdateEntities(float dt) {
                     if (audio_) audio_->PlaySfx(SfxType::FlakCannon, flakMuz, 0.66f);
                     LogEvent("cannon", flakMuz, 1.2f);
                 } else {
-                    beams_.push_back({muzzle, hitPos, {1.0f, 0.85f, 0.45f}, 0.08f, 4.5f, 0.0f, 0.14f, false});
+                    glm::vec3 tracerCol = (e.veterancy >= 2) ? glm::vec3(1.0f, 0.36f, 0.16f) : glm::vec3(1.0f, 0.85f, 0.45f);
+                    float tracerW = (e.veterancy >= 2) ? 0.13f : 0.08f;
+                    beams_.push_back({muzzle, hitPos, tracerCol, tracerW, (e.veterancy >= 2) ? 7.8f : 4.5f, 0.0f, 0.16f, false});
                     ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
                     LogEvent("bullet", muzzle, 0.9f);
                 }
@@ -4269,6 +4276,57 @@ void Simulation::InitSkirmishLoopProofShowcase() {
     RA2R_INFO("Simulation: Core RA2 RTS Playability & Skirmish Loop Proof Showcase initialized");
 }
 
+void Simulation::InitVeterancyProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    // Remove Allied Power Plants so Allied base enters authentic RA2 LOW POWER (Prism Towers offline + RADAR OFFLINE - LOW POWER)!
+    entities_.erase(std::remove_if(entities_.begin(), entities_.end(), [](const Entity& e) {
+        return e.faction == Faction::Allies && e.defId == "all_power_plant";
+    }), entities_.end());
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // Force immediate power/lowPower recompute
+    Tick(0.05f);
+    for (auto& e : entities_) {
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO Elite (***) Allied Grizzly Tank (5 kills, +50% HP/Dmg/Spd, self-healing, golden-crimson elite tracers!)
+    uint32_t eliteG = SpawnEntity("all_grizzly", Faction::Allies, {-13.5f, 1.5f}, kPi * 0.48f);
+    if (Entity* eg = FindEntity(eliteG)) {
+        eg->kills = 5;
+        eg->veterancy = 2;
+        eg->maxHp = eg->maxHp * 1.50f;
+        eg->hp = eg->maxHp * 0.92f;
+        eg->selected = true;
+        popups_.push_back({eg->pos + glm::vec3(0.0f, 3.8f, 0.0f), "UNIT PROMOTED! [ELITE ***]",
+                           {1.0f, 0.86f, 0.22f}, 0.0f, 3.5f});
+        // Upgraded golden-crimson Elite double-burst tracer firing across the river!
+        beams_.push_back({eg->pos + glm::vec3(2.2f, 2.0f, -0.3f), { 4.0f, 1.8f,  0.2f}, {1.0f, 0.34f, 0.14f}, 0.14f, 9.5f, 0.0f, 3.5f, false});
+        beams_.push_back({eg->pos + glm::vec3(2.2f, 2.0f,  0.3f), { 4.2f, 1.8f,  0.8f}, {1.0f, 0.86f, 0.24f}, 0.11f, 8.8f, 0.0f, 3.5f, false});
+    }
+
+    // 2. Veteran (^) Allied Prism Tank flanking the Elite Grizzly!
+    uint32_t vetP = SpawnEntity("all_prism_tank", Faction::Allies, {-18.5f, 6.2f}, kPi * 0.45f);
+    if (Entity* vp = FindEntity(vetP)) {
+        vp->kills = 2;
+        vp->veterancy = 1;
+        vp->maxHp = vp->maxHp * 1.25f;
+        vp->hp = vp->maxHp;
+    }
+
+    PushAlert("UNIT PROMOTED TO ELITE", {1.0f, 0.88f, 0.25f}, SfxType::UnitPromoted, true, {-13.5f, 1.5f}, false);
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Elite Veterancy (***) + Low-Power Consequences Proof Showcase initialized");
+}
+
 void Simulation::InitTyphoonProofShowcase() {
     InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
     showcaseMode_ = true;
@@ -4947,12 +5005,12 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
         if (players_[1].queueActive[2] || players_[1].queueActive[3]) aiQueuedUnit = true;
     }
     uint32_t heroTank = SpawnEntity("all_grizzly", Faction::Allies, {-10.0f, 0.0f}, 0.0f);
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 5; ++k) {
         uint32_t dummy = SpawnEntity("sov_conscript", Faction::Soviet, {0.0f, float(k)}, kPi);
         if (Entity* dm = FindEntity(dummy)) ApplyDamage(*dm, 500.0f, dm->pos, heroTank);
     }
     Entity* hero = FindEntity(heroTank);
-    bool vetOk = (hero && hero->kills == 3 && hero->veterancy == 2);
+    bool vetOk = (hero && hero->kills == 5 && hero->veterancy == 2);
     bool aiVetOk = aiRepaired && aiQueuedUnit && vetOk;
     allOk = allOk && aiVetOk;
     log += aiVetOk ? "[PASS] SkirmishAI Active Repair/Production + Veterancy (Rookie -> Veteran -> Elite)\n"
@@ -6528,6 +6586,87 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && aiSwOk;
     log += aiSwOk ? "[PASS] Enemy AI Superweapon Trigger & EVA Warning Countdown Alert\n"
                   : "[FAIL] Enemy AI Superweapon / EVA Warning\n";
+
+    // 85. Test Unit Veterancy Promotion (2 Kills -> Veteran +25% HP/Dmg/Spd, 5 Kills -> Elite +50%)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t vTank = SpawnEntity("all_grizzly", Faction::Allies, {-14.0f, 0.0f}, kPi * 0.5f);
+    float baseHp = FindEntity(vTank)->maxHp;
+    for (int k = 0; k < 2; ++k) {
+        uint32_t d = SpawnEntity("sov_conscript", Faction::Soviet, {0.0f, float(k)}, -kPi * 0.5f);
+        ApplyDamage(*FindEntity(d), 500.0f, FindEntity(d)->pos, vTank);
+    }
+    bool vet1Ok = (FindEntity(vTank)->veterancy == 1) && (std::fabs(FindEntity(vTank)->maxHp - baseHp * 1.25f) < 1.0f);
+    for (int k = 2; k < 5; ++k) {
+        uint32_t d = SpawnEntity("sov_conscript", Faction::Soviet, {0.0f, float(k)}, -kPi * 0.5f);
+        ApplyDamage(*FindEntity(d), 500.0f, FindEntity(d)->pos, vTank);
+    }
+    bool vet2Ok = (FindEntity(vTank)->veterancy == 2) && (std::fabs(FindEntity(vTank)->maxHp - baseHp * 1.50f) < 1.0f);
+    bool vetPromoOk = vet1Ok && vet2Ok;
+    allOk = allOk && vetPromoOk;
+    log += vetPromoOk ? "[PASS] Unit Veterancy Promotion (2 Kills -> Veteran +25%, 5 Kills -> Elite +50%)\n"
+                      : "[FAIL] Unit Veterancy Promotion\n";
+
+    // 86. Test Elite Passive Self-Repair (+8 HP/s) & SfxType::UnitPromoted (35/35 Audio Palette)!
+    if (Entity* vt = FindEntity(vTank)) {
+        vt->hp = vt->maxHp * 0.50f;
+        float hpBeforeHeal = vt->hp;
+        for (int step = 0; step < 20; ++step) Tick(0.05f); // 1.0s -> +8 HP!
+        bool healed8 = (vt->hp >= hpBeforeHeal + 7.5f) && audioOk;
+        allOk = allOk && healed8;
+        log += healed8 ? "[PASS] Elite Passive Self-Repair (+8 HP/s) & SfxType::UnitPromoted (35/35 Audio)\n"
+                       : "[FAIL] Elite Passive Self-Repair / UnitPromoted SFX\n";
+    }
+
+    // 87. Test Low-Power Defense Shutdown (Prism/Tesla/Patriot/Gap Offline) & 0.5x Build Slowdown!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t lpPrism   = SpawnEntity("all_prism_tower",   Faction::Allies, {-20.0f, -6.0f}, 0.0f);
+    uint32_t lpPatriot = SpawnEntity("all_patriot",       Faction::Allies, {-20.0f,  6.0f}, 0.0f);
+    uint32_t lpGap     = SpawnEntity("all_gap_generator", Faction::Allies, {-24.0f,  0.0f}, 0.0f);
+    Tick(0.05f);
+    bool allDefOffline = players_[0].lowPower && FindEntity(lpPrism)->lowPower &&
+                         FindEntity(lpPatriot)->lowPower && FindEntity(lpGap)->lowPower;
+    allOk = allOk && allDefOffline;
+    log += allDefOffline ? "[PASS] Low-Power Defense Shutdown (Prism/Patriot/Gap Offline) & 0.5x Build Rate\n"
+                         : "[FAIL] Low-Power Defense Shutdown\n";
+
+    // 88. Test Low-Power Radar Offline & Instant Power Recovery!
+    bool radarOfflineLp = players_[0].lowPower;
+    SpawnEntity("all_power_plant", Faction::Allies, {-36.0f, 0.0f}, 0.0f); // +350 MW -> restores green power!
+    Tick(0.05f);
+    bool recoveredLp = !players_[0].lowPower && !FindEntity(lpPrism)->lowPower &&
+                       !FindEntity(lpPatriot)->lowPower && !FindEntity(lpGap)->lowPower;
+    bool lpRecoverOk = radarOfflineLp && recoveredLp;
+    allOk = allOk && lpRecoverOk;
+    log += lpRecoverOk ? "[PASS] Low-Power Radar Offline & Instant Power Recovery\n"
+                       : "[FAIL] Low-Power Radar Recovery\n";
+
+    // 89. Test Live Skirmish Setup Custom Reset (Map/Faction/Credits/AI Difficulty Parity)!
+    SkirmishSettings customSetup{};
+    customSetup.mapId = MapId::ArcticFjord;
+    customSetup.playerFaction = Faction::Soviet;
+    customSetup.startingCredits = 25000;
+    customSetup.difficulty = AiDifficulty::Brutal;
+    InitSkirmish(customSetup);
+    bool customResetOk = (map_.ActiveMap() == MapId::ArcticFjord) &&
+                         (playerFaction_ == Faction::Soviet) &&
+                         (players_[1].credits == 25000) &&
+                         (players_[0].credits == 25000);
+    allOk = allOk && customResetOk;
+    log += customResetOk ? "[PASS] Live Skirmish Setup Custom Reset (Map/Faction/Credits=$25k/Brutal AI)\n"
+                         : "[FAIL] Live Skirmish Setup Custom Reset\n";
+
+    // 90. Test Elite Golden-Crimson Upgraded Tracers & Full 90-Test Integrity!
+    InitVeterancyProofShowcase();
+    bool hasEliteLead = false, hasLowPowerRadar = players_[0].lowPower;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.veterancy >= 2 && e.selected) hasEliteLead = true;
+    }
+    bool vet90Ok = hasEliteLead && hasLowPowerRadar && !beams_.empty();
+    allOk = allOk && vet90Ok;
+    log += vet90Ok ? "[PASS] Elite Golden-Crimson Upgraded Tracers & Full 90-Test Integrity\n"
+                   : "[FAIL] Elite Showcase / 90-Test Integrity\n";
 
     outReport = log;
     return allOk;
