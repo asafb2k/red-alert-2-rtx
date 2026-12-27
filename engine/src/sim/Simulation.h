@@ -105,6 +105,7 @@ struct Entity {
     float vtolNozzlePitchRad = 0.0f; // Gold #45 all_harrier v1.7 Pegasus VTOL nozzle angle (pi/2 hover -> 0 cruise!)
     std::string spyDisguiseDefId;    // non-empty = Allied Spy disguised as enemy infantry defId!
     uint32_t pendingSpyTargetId = 0; // Allied Spy marching to infiltrate this enemy building!
+    uint32_t pendingGrindTargetId = 0; // Friendly infantry marching into Cloning Vats for 50% refund!
     bool  guardMode = false;
     glm::vec2 guardAnchor = glm::vec2(0.0f);
     bool  attackMove = false;
@@ -326,6 +327,7 @@ public:
     bool OrderGarrison(const std::vector<uint32_t>& ids, uint32_t bunkerId);
     bool OrderEngineerAction(const std::vector<uint32_t>& ids, uint32_t targetId);
     bool OrderSpyAction(const std::vector<uint32_t>& ids, uint32_t targetId);
+    bool OrderGrindInfantry(const std::vector<uint32_t>& ids, uint32_t vatsId);
     int  EjectGarrison(uint32_t bunkerId);
     static constexpr float GAP_SHROUD_RADIUS = 35.0f;
     glm::vec2 ServiceDepotPadPos(const Entity& depot) const;
@@ -397,6 +399,7 @@ public:
     void InitHarrierSpyProofShowcase();
     void InitCratesMicroProofShowcase();
     void InitPrismChainProofShowcase();
+    void InitCloningVatsProofShowcase();
     struct BattleReelV3ShotState {
         int shotIndex = 0;
         MapId mapId = MapId::RiverCrossing;

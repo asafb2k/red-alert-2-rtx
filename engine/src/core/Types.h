@@ -218,6 +218,7 @@ struct AppConfig {
     bool harrierSpyProof = false;      // --harrier-spy-proof: 136/136 4K proof (Gold #45 all_harrier v1.7 VTOL + Allied Spy Infiltration)!
     bool cratesMicroProof = false;     // --crates-micro-proof: 140/140 4K proof (Battlefield Crates + [A] Attack-Move + [X] Scatter)!
     bool prismChainProof = false;      // --prism-chain-proof: 144/144 4K proof (3-Tower Prism Chain x3 + Post-Match Debrief)!
+    bool cloningVatsProof = false;     // --cloning-vats-proof: 148/148 4K proof (Gold #46 sov_cloning_vats NACLON + Bonus Clone)!
 };
 
 struct RtQualitySettings {

@@ -2004,6 +2004,24 @@ uint32_t Simulation::SpawnGarrisonBunker(glm::vec2 xz) {
     return id;
 }
 
+bool Simulation::OrderGrindInfantry(const std::vector<uint32_t>& ids, uint32_t vatsId) {
+    Entity* vats = FindEntity(vatsId);
+    if (!vats || vats->isHulk || vats->selling || vats->defId != "sov_cloning_vats") return false;
+    bool orderedAny = false;
+    for (uint32_t id : ids) {
+        Entity* e = FindEntity(id);
+        if (!e || e->isHulk || e->faction != vats->faction || e->category != UnitCategory::Infantry) continue;
+        e->pendingGrindTargetId = vatsId;
+        e->targetEntityId = 0;
+        e->patrolMode = false;
+        e->guardMode = false;
+        e->path = map_.FindPath({e->pos.x, e->pos.z}, {vats->pos.x, vats->pos.z}, MoveDomain::Ground);
+        orderedAny = true;
+    }
+    if (orderedAny && audio_) audio_->PlayUi(SfxType::MoveAck);
+    return orderedAny;
+}
+
 bool Simulation::OrderSpyAction(const std::vector<uint32_t>& ids, uint32_t targetId) {
     Entity* tgt = FindEntity(targetId);
     if (!tgt || tgt->isHulk) return false;
@@ -2321,6 +2339,30 @@ void Simulation::UpdatePowerAndQueues(float dt) {
                             (d->category == UnitCategory::Vehicle  && econ.spyVetVehicles)) {
                             spawned->veterancy = std::max(spawned->veterancy, 1);
                             spawned->kills = std::max(spawned->kills, 2);
+                        }
+                    }
+                    // Authentic RA2 Gold #46 Soviet Cloning Vats: powered Cloning Vats spawns a FREE BONUS CLONE of every trained infantry!
+                    if (d && d->category == UnitCategory::Infantry && !econ.lowPower) {
+                        glm::vec2 vatsPos(0.0f);
+                        bool hasPoweredVats = false;
+                        for (const auto& b : entities_) {
+                            if (!b.isHulk && !b.selling && b.faction == econ.faction &&
+                                b.buildProgress >= 0.99f && b.defId == "sov_cloning_vats") {
+                                vatsPos = glm::vec2(b.pos.x, b.pos.z) + glm::vec2(econ.faction == Faction::Allies ? 5.2f : -5.2f, 1.2f);
+                                hasPoweredVats = true;
+                                break;
+                            }
+                        }
+                        if (hasPoweredVats) {
+                            uint32_t cloneId = SpawnEntity(q.defId, econ.faction, vatsPos, spawnHeading, 1.0f);
+                            econ.unitsBuilt++;
+                            if (Entity* cl = FindEntity(cloneId); cl && econ.spyVetInfantry) {
+                                cl->veterancy = std::max(cl->veterancy, 1);
+                                cl->kills = std::max(cl->kills, 2);
+                            }
+                            OrderMove({cloneId}, destRally);
+                            popups_.push_back({{vatsPos.x, BattlefieldMap::HeightAt(vatsPos.x, vatsPos.y) + 3.6f, vatsPos.y},
+                                               "CLONE EMERGED!", {0.35f, 0.98f, 0.62f}, 0.0f, 2.4f});
                         }
                     }
                     if (q.defId == "all_harrier") {
@@ -2963,6 +3005,24 @@ void Simulation::UpdateEntities(float dt) {
             float diff = targetPitch - e.vtolNozzlePitchRad;
             float maxStep = dt * 3.6f;
             e.vtolNozzlePitchRad += std::clamp(diff, -maxStep, maxStep);
+        }
+
+        // Classic RA2 Cloning Vats Infantry Grinder: friendly infantry entering Cloning Vats refunds 50% cost!
+        if (e.category == UnitCategory::Infantry && e.pendingGrindTargetId != 0) {
+            Entity* vats = FindEntity(e.pendingGrindTargetId);
+            if (!vats || vats->isHulk || vats->selling || vats->faction != e.faction || vats->defId != "sov_cloning_vats") {
+                e.pendingGrindTargetId = 0;
+            } else if (glm::length(glm::vec2(vats->pos.x - e.pos.x, vats->pos.z - e.pos.z)) <= 6.5f) {
+                int refund = std::max(1, def->cost / 2);
+                players_[static_cast<int>(e.faction) % 2].credits += refund;
+                char rbuf[48];
+                snprintf(rbuf, sizeof(rbuf), "CLONING VATS REFUND +$%d", refund);
+                popups_.push_back({vats->pos + glm::vec3(0.0f, 4.6f, 0.0f), rbuf, {1.0f, 0.88f, 0.28f}, 0.0f, 2.4f});
+                if (audio_) audio_->PlayUi(SfxType::SellClick, 0.55f);
+                e.isHulk = true;
+                e.hulkTimer = -1.0f;
+                continue;
+            }
         }
 
         // Authentic RA2 Allied Spy Building Infiltration (Refinery +$2000, Power 30s Blackout, Barracks/WarFactory Veteran Tech!)
@@ -4937,6 +4997,35 @@ Simulation::BattleReelV3ShotState Simulation::EvalBattleReelV3Shot(float tFrac) 
         s.camDist = glm::mix(52.0f, 44.0f, u); s.camPitch = 31.0f; s.camYaw = glm::mix(-10.0f, 12.0f, u);
     }
     return s;
+}
+
+void Simulation::InitCloningVatsProofShowcase() {
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // Extra Tesla Reactor so Soviet base stays GREEN POWER with Cloning Vats (-200 MW)!
+    SpawnEntity("sov_tesla_reactor", Faction::Soviet, {55.5f, 2.0f}, kPi);
+
+    // 1. HERO: Gold Stamp #46 Soviet Cloning Vats v1.5f (NACLON, 9.23/10, 2x2 = 10x10m) in clear sunlit Soviet base apron!
+    uint32_t cvId = SpawnEntity("sov_cloning_vats", Faction::Soviet, {25.5f, -7.5f}, -kPi * 0.5f);
+    if (Entity* cv = FindEntity(cvId)) {
+        cv->selected = true;
+        popups_.push_back({cv->pos + glm::vec3(0.0f, 11.2f, 0.0f), "CLONE EMERGED!", {0.35f, 0.98f, 0.62f}, 0.0f, 4.0f});
+        PushAlert("CLONING VATS ONLINE - FREE BONUS CLONE EMERGED!", {0.35f, 0.98f, 0.62f}, SfxType::BuildComplete, false, {25.5f, -7.5f});
+    }
+    // 2. Twin Gold #43 Soviet Tesla Troopers emerging right from the Cloning Vats portal!
+    SpawnEntity("sov_tesla_trooper", Faction::Soviet, {19.8f, -6.2f}, -kPi * 0.5f);
+    SpawnEntity("sov_tesla_trooper", Faction::Soviet, {20.2f, -8.8f}, -kPi * 0.4f);
+    SpawnEntity("sov_conscript",     Faction::Soviet, {22.5f, -2.5f}, -kPi * 0.5f);
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #46 Soviet Cloning Vats (NACLON) Bonus Clone Proof Showcase initialized");
 }
 
 void Simulation::InitPrismChainProofShowcase() {
@@ -8505,6 +8594,60 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && deb144Ok;
     log += deb144Ok ? "[PASS] Victory/Defeat MatchOutcome Transition & Clean [PLAY AGAIN] Reset (144/144)\n"
                     : "[FAIL] Victory/Defeat Outcome / Reset\n";
+
+    // 145. Test Gold #46 Soviet Cloning Vats (NACLON, $2500, 10m 2x2) BLDG Sidebar & Canonical Scale!
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    const UnitDef* cvDef = rules_.Find("sov_cloning_vats");
+    bool cvQueued = StartBuild(Faction::Soviet, "sov_cloning_vats", 1);
+    bool cv145Ok = cvDef && (cvDef->ra2Id == "NACLON") && (cvDef->category == UnitCategory::Building) &&
+                   (cvDef->cost == 2500) && (std::fabs(RulesLoader::CanonicalTargetMeters(*cvDef) - 10.0f) < 0.01f) && cvQueued;
+    allOk = allOk && cv145Ok;
+    log += cv145Ok ? "[PASS] Gold #46 Soviet Cloning Vats (NACLON, $2500, 10m 2x2) BLDG Sidebar & Scale\n"
+                   : "[FAIL] Soviet Cloning Vats BLDG Sidebar / Scale\n";
+
+    // 146. Test Powered Cloning Vats Spawns 2 Infantry (1 at Barracks + 1 Free Bonus Clone at Vats)!
+    entities_.clear();
+    players_[1].credits = 5000;
+    SpawnEntity("sov_tesla_reactor", Faction::Soviet, {50.0f,  0.0f}, kPi);
+    SpawnEntity("sov_tesla_reactor", Faction::Soviet, {50.0f, 12.0f}, kPi);
+    SpawnEntity("sov_barracks",      Faction::Soviet, {36.0f,  0.0f}, kPi);
+    SpawnEntity("sov_cloning_vats",  Faction::Soviet, {26.0f, -8.0f}, kPi);
+    Tick(0.05f); // establish green power
+    StartBuild(Faction::Soviet, "sov_conscript", 1);
+    for (int step = 0; step < 45; ++step) Tick(0.05f); // 2.25s -> Conscript (1.6s) completes!
+    int conscriptsPowered = 0;
+    for (const auto& e : entities_) if (!e.isHulk && e.faction == Faction::Soviet && e.defId == "sov_conscript") conscriptsPowered++;
+    bool cv146Ok = (conscriptsPowered == 2);
+    allOk = allOk && cv146Ok;
+    log += cv146Ok ? "[PASS] Powered Cloning Vats Spawns 2 Infantry (1 Barracks + 1 Free Bonus Clone)\n"
+                   : "[FAIL] Powered Cloning Vats Bonus Clone\n";
+
+    // 147. Test Unpowered Cloning Vats Does NOT Spawn Free Bonus Clones (Only 1 Infantry at Barracks)!
+    entities_.clear();
+    players_[1].credits = 5000;
+    SpawnEntity("sov_barracks",     Faction::Soviet, {36.0f,  0.0f}, kPi);
+    SpawnEntity("sov_cloning_vats", Faction::Soviet, {26.0f, -8.0f}, kPi); // no power plants -> LOW POWER!
+    Tick(0.05f);
+    StartBuild(Faction::Soviet, "sov_conscript", 1);
+    for (int step = 0; step < 80; ++step) Tick(0.05f); // 4.0s at 0.5x low-power build rate -> 1.6s / 0.5 = 3.2s!
+    int conscriptsUnpowered = 0;
+    for (const auto& e : entities_) if (!e.isHulk && e.faction == Faction::Soviet && e.defId == "sov_conscript") conscriptsUnpowered++;
+    bool cv147Ok = players_[1].lowPower && (conscriptsUnpowered == 1);
+    allOk = allOk && cv147Ok;
+    log += cv147Ok ? "[PASS] Unpowered Cloning Vats Suppresses Bonus Clone (Low Power = 1 Infantry Only)\n"
+                   : "[FAIL] Unpowered Cloning Vats Suppression\n";
+
+    // 148. Test Cloning Vats Infantry Grinder Refunds 50% Cost & Consumes Friendly Infantry!
+    entities_.clear();
+    players_[1].credits = 1000;
+    uint32_t gVats = SpawnEntity("sov_cloning_vats",  Faction::Soviet, {26.0f, -8.0f}, kPi);
+    uint32_t gTpr  = SpawnEntity("sov_tesla_trooper", Faction::Soviet, {23.0f, -8.0f}, 0.0f); // $500 -> +$250 refund!
+    bool ordGrind = OrderGrindInfantry({gTpr}, gVats);
+    for (int step = 0; step < 10; ++step) Tick(0.05f);
+    bool cv148Ok = ordGrind && (players_[1].credits == 1250) && !FindEntity(gTpr);
+    allOk = allOk && cv148Ok;
+    log += cv148Ok ? "[PASS] Cloning Vats Infantry Grinder Refunds 50% Credits (+$250) & Consumes Unit (148/148)\n"
+                   : "[FAIL] Cloning Vats Infantry Grinder Refund\n";
 
     outReport = log;
     return allOk;
