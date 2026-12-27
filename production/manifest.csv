@@ -79,7 +79,7 @@ all_navy_seal,Navy SEAL,infantry,allied,4,32000,BODY2K|GEAR2K|HEAD1K,Naval speci
 all_chrono_legionnaire,Chrono Legionnaire,infantry,allied,4,36000,BODY2K|GEAR2K|HEAD1K,Armoured trooper with chrono rifle,CLEG,PENDING,,Chrono blue small emissive.
 all_tanya,Tanya,infantry,allied,4,36000,BODY2K|GEAR2K|HEAD1K,Commando; dual pistols; C4,TANY,PENDING,,Hero character; original likeness.
 all_sniper,Sniper,infantry,allied,4,32000,BODY2K|GEAR2K|HEAD1K,British sniper; ghillie elements; bolt rifle,SNIPE,PENDING,,
-sov_tesla_trooper,Tesla Trooper,infantry,soviet,4,38000,BODY2K|GEAR2K|HEAD1K,Heavy armoured suit with tesla gauntlets + backpack,SHK,PENDING,,Tesla emissive tips; ARC_0.
+sov_tesla_trooper,Tesla Trooper,infantry,soviet,4,38000,BODY2K|GEAR2K|HEAD1K,Heavy armoured suit with tesla gauntlets + backpack,SHK,DONE,8.7,Tesla emissive tips; ARC_0. Gold Stamp #43 (Re-Review #4 v1.3b, min 8.7 / mean 9.03).
 sov_flak_trooper,Flak Trooper,infantry,soviet,4,32000,BODY2K|GEAR2K|HEAD1K,Infantry with shoulder flak cannon,FLAKT,PENDING,,
 sov_crazy_ivan,Crazy Ivan,infantry,soviet,4,32000,BODY2K|GEAR2K|HEAD1K,Demolitions specialist; satchel charges,IVAN,PENDING,,
 sov_desolator,Desolator,infantry,soviet,4,38000,BODY2K|GEAR2K|HEAD1K,NBC suit; radiation projector,DESO,PENDING,,Green emissive tiny at idle.
