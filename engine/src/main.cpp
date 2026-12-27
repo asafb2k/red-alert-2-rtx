@@ -119,6 +119,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--superweapon-clash-proof") { cfg.superweaponClashProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--desert-turquoise-proof") { cfg.desertTurquoiseProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "desert"; cfg.biome = "desert"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--tesla-trooper-proof") { cfg.teslaTrooperProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--sov-depot-proof") { cfg.sovDepotProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--battle-reel-v3") { cfg.battleReelV3 = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
@@ -401,7 +402,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.teslaTrooperProof) {
+            if (cfg.sovDepotProof) {
+                sim.InitSovDepotProofShowcase();
+                // Dramatic 4K Hero Proof of Gold #44 Soviet Service Depot v1.9 (NADEPT, 9.17/10) + Slewing Crane!
+                scene.Camera().target   = {33.0f, 3.0f, -2.5f};
+                scene.Camera().distance = 34.0f;
+                scene.Camera().pitchDeg = 29.0f;
+                scene.Camera().yawDeg   = -24.0f;
+                scene.Camera().fovDeg   = 38.0f;
+            } else if (cfg.teslaTrooperProof) {
                 sim.InitTeslaTrooperProofShowcase();
                 // Dramatic 4K Hero Proof of Gold #43 Soviet Tesla Trooper v1.3b (9.03/10) + Tesla Coil Supercharge!
                 scene.Camera().target   = { 8.5f, 2.2f, -5.5f};
@@ -1256,10 +1265,10 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof && !cfg.desertEngineerProof && !cfg.superweaponClashProof && !cfg.desertTurquoiseProof && !cfg.teslaTrooperProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof && !cfg.desertEngineerProof && !cfg.superweaponClashProof && !cfg.desertTurquoiseProof && !cfg.teslaTrooperProof && !cfg.sovDepotProof);
         hudState.showProfiler = cfg.polishProof;
         hudState.showScoreboard = cfg.garrisonProof;
-        if (cfg.depotGapProof || cfg.repairSellProof) hudState.preferredBuildTab = 0; // BLDG tab showing Service Depot $800 & Tech Tree!
+        if (cfg.depotGapProof || cfg.repairSellProof || cfg.sovDepotProof) hudState.preferredBuildTab = 0; // BLDG tab showing Gold #44 Soviet Service Depot $800!
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
         if (cfg.garrisonProof || cfg.desertEngineerProof || cfg.superweaponClashProof || cfg.desertTurquoiseProof || cfg.teslaTrooperProof) hudState.preferredBuildTab = 2; // INF tab showing Gold #43 Tesla Trooper $500!
         if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof || cfg.skirmishLoopProof || cfg.veterancyProof || cfg.centurionProof || cfg.baseAttackProof) hudState.preferredBuildTab = 3; // VEH tab showing live 3x queue badge!
@@ -1356,7 +1365,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.teslaTrooperProof) {
+                if (cfg.sovDepotProof) {
+                    proofName = "/proof_sov_depot_4k.png";
+                } else if (cfg.teslaTrooperProof) {
                     proofName = "/proof_tesla_trooper_4k.png";
                 } else if (cfg.desertTurquoiseProof) {
                     proofName = "/proof_desert_oasis_turquoise_4k.png";

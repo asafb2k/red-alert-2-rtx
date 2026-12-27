@@ -77,6 +77,8 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
          500, 4.0f, 650.0f, 0.0f, 5.2f, 12.0f, -20, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_tesla_reactor"},
         {"sov_war_factory", "NAWEAP", "Soviet War Factory", Faction::Soviet, UnitCategory::Building,
          2000, 6.5f, 1150.0f, 0.0f, 8.4f, 12.2f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_refinery"},
+        {"sov_service_depot", "NADEPT", "Soviet Service Depot", Faction::Soviet, UnitCategory::Building,
+         800, 5.0f, 950.0f, 0.0f, 7.6f, 12.4f, -25, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_war_factory"},
         {"sov_iron_curtain", "NAIRON", "Iron Curtain", Faction::Soviet, UnitCategory::Building,
          2500, 10.0f, 1100.0f, 0.0f, 5.6f, 10.8f, -100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, true, false, 0.0f, "sov_war_factory"},
         {"sov_nuke_silo", "NAMISL", "Nuclear Silo", Faction::Soviet, UnitCategory::Building,
@@ -183,7 +185,7 @@ float RulesLoader::CanonicalTargetMeters(const UnitDef& def) {
     if (def.category == UnitCategory::Building) {
         if (id == "all_war_factory" || id == "sov_war_factory") return 25.0f; // 5x3
         if (id == "all_conyard" || id == "sov_conyard") return 20.0f;         // 4x4
-        if (id == "all_refinery" || id == "sov_refinery" || id == "all_chronosphere") return 20.0f; // 4x3
+        if (id == "all_refinery" || id == "sov_refinery" || id == "all_chronosphere" || id == "sov_service_depot") return 20.0f; // 4x3
         if (id == "all_power_plant" || id == "sov_barracks") return 10.0f;    // 2x2
         return 15.0f; // 3x2 / 3x3 (Tesla Reactor, Allied Barracks, Air Command, Weather Control, Iron Curtain, Nuke Silo)
     }

@@ -928,11 +928,11 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             } else if (u.find("ROTATOR") != std::string::npos && e.defId == "all_gap_generator") {
                 // Gold #42 Allied Gap Generator: smooth 4.0s/rev ROTATOR_0 spin while powered (freezes cleanly on Low Power!)
                 loc = loc * glm::rotate(glm::mat4(1), e.gapRotatorRad, {0, 1, 0});
-            } else if (e.defId == "all_service_depot" && !e.isHulk && !e.lowPower &&
-                       (u == "CRANE_0" || u == "ARM_BASE" || u == "ARM_LOWER" || u == "ARM_UPPER" || u == "ARM_WRIST")) {
-                // Gold #41 Allied Service Depot: articulated robotic welding arm slews & dips actively while repairing!
-                if (u == "CRANE_0") {
-                    float yaw = e.depotRepairActive ? (std::sin(timeSec * 2.6f + float(e.id)) * 0.42f)
+            } else if ((e.defId == "all_service_depot" || e.defId == "sov_service_depot") && !e.isHulk && !e.lowPower &&
+                       (u == "CRANE_0" || u == "CRANE" || u == "CRANE_BOOM" || u == "ARM_BASE" || u == "ARM_LOWER" || u == "ARM_UPPER" || u == "ARM_WRIST")) {
+                // Gold #41 Allied & Gold #44 Soviet Service Depots: crane/welding arm slews actively over REPAIR_PAD while repairing!
+                if (u == "CRANE_0" || u == "CRANE") {
+                    float yaw = e.depotRepairActive ? (std::sin(timeSec * 2.4f + float(e.id)) * 0.45f)
                                                     : (std::sin(timeSec * 0.55f + float(e.id)) * 0.12f);
                     loc = loc * glm::rotate(glm::mat4(1), yaw, {0, 1, 0});
                 } else if (u == "ARM_UPPER") {
@@ -942,7 +942,7 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                     float wag = e.depotRepairActive ? (std::sin(timeSec * 8.0f) * 0.22f) : 0.0f;
                     loc = loc * glm::rotate(glm::mat4(1), wag, {0, 1, 0});
                 }
-            } else if (u.find("CRANE") != std::string::npos && e.defId != "sov_mcv" && e.defId != "all_service_depot" && !e.isHulk && !e.lowPower) {
+            } else if (u.find("CRANE") != std::string::npos && e.defId != "sov_mcv" && e.defId != "all_service_depot" && e.defId != "sov_service_depot" && !e.isHulk && !e.lowPower) {
                 loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * 0.45f + float(e.id)) * 0.35f, {0, 1, 0});
             } else if ((u.find("RADAR") != std::string::npos || u.find("DISH") != std::string::npos ||
                         u.find("CHRONO") != std::string::npos || (u.find("RING") != std::string::npos && e.defId != "sov_mcv")) &&
@@ -1132,11 +1132,16 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 gpuLights_.push_back({{beaconP.x, beaconP.y + 0.4f, beaconP.z, 24.0f},
                                       {0.35f, 0.78f, 1.0f, 18.0f * blink},
                                       {0.6f, 1.0f, 0.0f, 0.0f}});
-            } else if (e.defId == "all_service_depot" && e.depotRepairActive) {
-                // Gold #41 Allied Service Depot: blazing golden-white robotic welding sparks + warm RT arc light on REPAIR_PAD!
-                glm::vec3 weldP = e.pos + glm::vec3(1.78f, 1.55f, 1.02f);
+            } else if ((e.defId == "all_service_depot" || e.defId == "sov_service_depot") && e.depotRepairActive) {
+                // Gold #41 Allied & Gold #44 Soviet Service Depots: blazing golden-white welding sparks + warm RT arc light on REPAIR_PAD!
+                glm::vec3 weldP = (e.defId == "sov_service_depot")
+                                ? (e.pos + glm::vec3(0.0f, 1.95f, 0.0f))
+                                : (e.pos + glm::vec3(1.78f, 1.55f, 1.02f));
                 for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
-                    if (model->nodes[ni].name == "ARM_WRIST") { weldP = glm::vec3(nodeW[ni][3]); break; }
+                    if (model->nodes[ni].name == "ARM_WRIST" || model->nodes[ni].name == "CRANE_HOOK") {
+                        weldP = glm::vec3(nodeW[ni][3]);
+                        break;
+                    }
                 }
                 float flk = 0.65f + 0.35f * std::sin(timeSec * 48.0f + float(e.id));
                 AppendRadialPuff(vfxVertices_, weldP, 0.58f * flk, glm::vec3(3.8f, 2.9f, 1.2f), 0.92f, camPos);

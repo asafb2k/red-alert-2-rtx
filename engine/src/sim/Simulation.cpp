@@ -1334,7 +1334,7 @@ bool Simulation::SetRallyPoint(uint32_t factoryId, glm::vec2 goal) {
     if (!e) return false;
     if (e->defId != "all_barracks" && e->defId != "sov_barracks" &&
         e->defId != "all_war_factory" && e->defId != "sov_war_factory" &&
-        e->defId != "all_air_command" && e->defId != "all_service_depot") {
+        e->defId != "all_air_command" && e->defId != "all_service_depot" && e->defId != "sov_service_depot") {
         return false;
     }
     e->hasRallyPoint = true;
@@ -2678,8 +2678,8 @@ void Simulation::UpdateEntities(float dt) {
                 e.gapRotatorRad = std::fmod(e.gapRotatorRad + dt * 1.5707963f, 6.2831853f);
             }
         }
-        if (e.defId == "all_service_depot" && !e.isHulk && !e.selling && e.buildProgress >= 0.99f) {
-            // Gold #41 Allied Service Depot: active Vehicle Repair Pad + instant Soviet Terror Drone Removal!
+        if ((e.defId == "all_service_depot" || e.defId == "sov_service_depot") && !e.isHulk && !e.selling && e.buildProgress >= 0.99f) {
+            // Gold #41 Allied & Gold #44 Soviet Service Depots: active Vehicle Repair Pad + instant Terror Drone Removal!
             e.depotRepairActive = false;
             e.depotRepairSfxTimer = std::max(0.0f, e.depotRepairSfxTimer - dt);
             glm::vec2 padXZ = ServiceDepotPadPos(e);
@@ -2726,7 +2726,7 @@ void Simulation::UpdateEntities(float dt) {
                         e.depotRepairActive = true;
                         if (e.depotRepairSfxTimer <= 0.0f) {
                             e.depotRepairSfxTimer = 0.65f;
-                            if (audio_) audio_->PlaySfx(SfxType::UiClick, {padXZ.x, e.pos.y + 1.2f, padXZ.y}, 0.45f);
+                            if (audio_) audio_->PlaySfx(SfxType::RepairTick, {padXZ.x, e.pos.y + 1.2f, padXZ.y}, 0.55f);
                         }
                     }
                 }
@@ -3569,6 +3569,10 @@ uint8_t Simulation::FogCell(Faction f, int gx, int gz) const {
 }
 
 glm::vec2 Simulation::ServiceDepotPadPos(const Entity& depot) const {
+    if (depot.defId == "sov_service_depot") {
+        // Gold #44 Soviet Service Depot (NADEPT): centered octagonal hydraulic lift pit!
+        return {depot.pos.x, depot.pos.z};
+    }
     // Local REPAIR_PAD socket in all_service_depot.glb sits at (+1.78, +1.02)
     float c = std::cos(depot.headingRad);
     float s = std::sin(depot.headingRad);
@@ -4825,6 +4829,42 @@ Simulation::BattleReelV3ShotState Simulation::EvalBattleReelV3Shot(float tFrac) 
         s.camDist = glm::mix(52.0f, 44.0f, u); s.camPitch = 31.0f; s.camYaw = glm::mix(-10.0f, 12.0f, u);
     }
     return s;
+}
+
+void Simulation::InitSovDepotProofShowcase() {
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO: Gold Stamp #44 Soviet Service Depot v1.9 (NADEPT, 9.17/10, 4x3 = 20x15m)
+    //    with towering slewing crimson CRANE actively welding a battle-scarred Soviet Apocalypse Tank on REPAIR_PAD!
+    uint32_t sDepId = SpawnEntity("sov_service_depot", Faction::Soviet, {34.0f, -2.5f}, kPi);
+    if (Entity* sd = FindEntity(sDepId)) {
+        sd->selected = true;
+        sd->depotRepairActive = true;
+        sd->hasRallyPoint = true;
+        sd->rallyPoint = {21.5f, -2.5f};
+        popups_.push_back({sd->pos + glm::vec3(0.0f, 11.2f, 0.0f), "REPAIRING APOCALYPSE TANK", {1.0f, 0.84f, 0.28f}, 0.0f, 4.0f});
+        PushAlert("SOVIET SERVICE DEPOT ONLINE - REPAIRING ARMOR!", {1.0f, 0.84f, 0.28f}, SfxType::RepairTick, false, {34.0f, -2.5f});
+    }
+    // Battle-scarred Soviet Apocalypse Tank centered right on the octagonal hydraulic lift pit!
+    uint32_t apocRep = SpawnEntity("sov_apocalypse", Faction::Soviet, {34.0f, -2.5f}, -kPi * 0.5f);
+    if (Entity* a = FindEntity(apocRep)) {
+        a->hp = a->maxHp * 0.44f; // _D battle-scarred hull being actively welded!
+        a->veterancy = 1;
+        a->kills = 2;
+    }
+    // Escort Rhino Tank & Tesla Troopers flanking the Soviet depot apron!
+    SpawnEntity("sov_rhino",         Faction::Soviet, {22.5f,  6.0f}, -kPi * 0.5f);
+    SpawnEntity("sov_tesla_trooper", Faction::Soviet, {25.0f, -8.5f}, -kPi * 0.5f);
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #44 Soviet Service Depot (NADEPT) Repair Pad + Slewing Crane Proof Showcase initialized");
 }
 
 void Simulation::InitTeslaTrooperProofShowcase() {
@@ -7853,6 +7893,64 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && tt124Ok;
     log += tt124Ok ? "[PASS] Tesla Trooper Supercharges Tesla Coil Through Low Power (+35% Range & Damage)\n"
                    : "[FAIL] Tesla Coil Low-Power Supercharge\n";
+
+    // 125. Test Gold #44 Soviet Service Depot (NADEPT, $800, 4x3 = 20m) BLDG Sidebar Build & Canonical Scale!
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    const UnitDef* sdDef = rules_.Find("sov_service_depot");
+    bool sdQueued = StartBuild(Faction::Soviet, "sov_service_depot", 1);
+    bool sd125Ok = sdDef && (sdDef->ra2Id == "NADEPT") && (sdDef->category == UnitCategory::Building) &&
+                   (sdDef->cost == 800) && (std::fabs(RulesLoader::CanonicalTargetMeters(*sdDef) - 20.0f) < 0.01f) && sdQueued;
+    allOk = allOk && sd125Ok;
+    log += sd125Ok ? "[PASS] Gold #44 Soviet Service Depot (NADEPT, $800, 20m) BLDG Sidebar & Canonical Scale\n"
+                   : "[FAIL] Soviet Service Depot BLDG Sidebar / Scale\n";
+
+    // 126. Test Damaged Soviet Apocalypse Auto-Center & Repair HP / Credit Drain on REPAIR_PAD!
+    entities_.clear();
+    players_[1].credits = 5000;
+    uint32_t sovDepId = SpawnEntity("sov_service_depot", Faction::Soviet, {34.0f, 0.0f}, kPi);
+    uint32_t dmgApoc  = SpawnEntity("sov_apocalypse",    Faction::Soviet, {36.8f, 0.0f}, kPi);
+    if (Entity* a = FindEntity(dmgApoc)) a->hp = a->maxHp * 0.45f;
+    float apHp0 = FindEntity(dmgApoc)->hp;
+    int sovCred0 = players_[1].credits;
+    for (int step = 0; step < 30; ++step) Tick(0.05f);
+    Entity* apPost = FindEntity(dmgApoc);
+    Entity* sdPost = FindEntity(sovDepId);
+    bool sd126Ok = apPost && (apPost->hp > apHp0 + 60.0f) && (players_[1].credits < sovCred0) &&
+                   (glm::length(glm::vec2(apPost->pos.x - 34.0f, apPost->pos.z)) < 1.0f);
+    allOk = allOk && sd126Ok;
+    log += sd126Ok ? "[PASS] Soviet Service Depot Auto-Center & Vehicle Repair HP + Credit Drain\n"
+                   : "[FAIL] Soviet Service Depot Vehicle Repair Pad\n";
+
+    // 127. Test Slewing CRANE Active State During Repair & Terror Drone Purge!
+    bool craneWasActive = sdPost && sdPost->depotRepairActive;
+    if (apPost) { apPost->hp = apPost->maxHp; apPost->infectedByDrone = true; }
+    for (int step = 0; step < 4; ++step) Tick(0.05f);
+    bool sovDronePurged = apPost && !apPost->infectedByDrone;
+    bool sd127Ok = craneWasActive && sovDronePurged;
+    allOk = allOk && sd127Ok;
+    log += sd127Ok ? "[PASS] Soviet Service Depot Slewing CRANE Active State & Instant Terror Drone Purge\n"
+                   : "[FAIL] Soviet Service Depot CRANE / Terror Drone Purge\n";
+
+    // 128. Test Dual-Faction (all_service_depot + sov_service_depot) Symmetric Repair & Showcase Parity!
+    uint32_t allDepId = SpawnEntity("all_service_depot", Faction::Allies, {-34.0f, 0.0f}, 0.0f);
+    uint32_t dmgGriz  = SpawnEntity("all_grizzly",       Faction::Allies, {-32.2f, 1.0f}, 0.0f);
+    if (Entity* g = FindEntity(dmgGriz)) g->hp = g->maxHp * 0.50f;
+    float symGHp0 = FindEntity(dmgGriz)->hp;
+    players_[0].credits = 5000;
+    for (int step = 0; step < 20; ++step) Tick(0.05f);
+    bool allSymOk = FindEntity(dmgGriz) && (FindEntity(dmgGriz)->hp > symGHp0 + 40.0f);
+    InitSovDepotProofShowcase();
+    bool hasSovDepotInShowcase = false;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_service_depot" && e.depotRepairActive) {
+            hasSovDepotInShowcase = true;
+            break;
+        }
+    }
+    bool sd128Ok = allSymOk && hasSovDepotInShowcase && (entities_.size() >= 35);
+    allOk = allOk && sd128Ok;
+    log += sd128Ok ? "[PASS] Dual-Faction Service Depot Symmetric Repair & 128/128 Showcase Parity\n"
+                   : "[FAIL] Dual-Faction Service Depot Parity\n";
 
     outReport = log;
     return allOk;

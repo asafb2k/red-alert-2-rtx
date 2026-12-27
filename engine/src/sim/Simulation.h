@@ -376,6 +376,7 @@ public:
     void TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ);
     void InitSuperweaponClashProofShowcase();
     void InitTeslaTrooperProofShowcase();
+    void InitSovDepotProofShowcase();
     struct BattleReelV3ShotState {
         int shotIndex = 0;
         MapId mapId = MapId::RiverCrossing;
