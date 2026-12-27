@@ -911,6 +911,7 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
             std::vector<uint8_t> px(cw * ch * 4, 255);
             bool isSov = (def.faction == Faction::Soviet);
             bool isEng = (def.id == "all_engineer" || def.id == "sov_engineer");
+            bool isSpy = (def.id == "all_spy");
             glm::vec3 bgTop = isSov ? glm::vec3(0.54f, 0.10f, 0.10f) : glm::vec3(0.09f, 0.28f, 0.62f);
             glm::vec3 bgBot = isSov ? glm::vec3(0.16f, 0.04f, 0.05f) : glm::vec3(0.04f, 0.09f, 0.20f);
             glm::vec3 goldC = glm::vec3(0.96f, 0.80f, 0.22f);
@@ -954,6 +955,29 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
                         bool jaw2 = (dJaw2 < 0.095f) && !(u < -0.22f && std::fabs(v) < 0.040f);
                         if (shaft || jaw1 || jaw2) {
                             c = steel * (0.85f + 0.20f * (0.5f - v * 4.0f));
+                        }
+                    } else if (isSpy) {
+                        // Crisp Tuxedo Silhouette + Fedora Hat + White Shirt V + Golden Bowtie!
+                        float sx = (fx - 0.50f) * 1.33f;
+                        float sy = (fy - 0.50f);
+                        // Charcoal tuxedo shoulders
+                        if (sy > 0.08f && std::fabs(sx) < 0.34f + (sy - 0.08f) * 0.45f) {
+                            c = glm::vec3(0.11f, 0.12f, 0.15f);
+                        }
+                        // Crisp white dress shirt V-lapel
+                        if (sy > 0.08f && sy < 0.38f && std::fabs(sx) < (0.38f - sy) * 0.42f) {
+                            c = glm::vec3(0.92f, 0.94f, 0.98f);
+                        }
+                        // Golden Spy bowtie
+                        if (std::fabs(sy - 0.14f) < 0.035f && std::fabs(sx) < 0.075f) {
+                            c = goldC;
+                        }
+                        // Fedora crown + wide brim + gold hatband
+                        if (sy > -0.32f && sy < -0.10f && std::fabs(sx) < 0.20f) {
+                            c = (sy > -0.15f) ? goldC : glm::vec3(0.14f, 0.16f, 0.20f);
+                        }
+                        if (sy >= -0.11f && sy < -0.05f && std::fabs(sx) < 0.33f) {
+                            c = glm::vec3(0.16f, 0.18f, 0.24f);
                         }
                     } else {
                         // Stylized Faction Star Emblem fallback

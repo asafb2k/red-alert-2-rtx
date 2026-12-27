@@ -1996,6 +1996,34 @@ uint32_t Simulation::SpawnGarrisonBunker(glm::vec2 xz) {
     return id;
 }
 
+bool Simulation::OrderSpyAction(const std::vector<uint32_t>& ids, uint32_t targetId) {
+    Entity* tgt = FindEntity(targetId);
+    if (!tgt || tgt->isHulk) return false;
+    bool orderedAny = false;
+    for (uint32_t id : ids) {
+        Entity* e = FindEntity(id);
+        if (!e || e->isHulk || e->defId != "all_spy") continue;
+        if (tgt->faction == e->faction || tgt->faction == Faction::Neutral) continue;
+        if (tgt->category == UnitCategory::Infantry) {
+            // Instant Spy Disguise as clicked enemy infantry!
+            e->spyDisguiseDefId = tgt->defId;
+            e->pendingSpyTargetId = 0;
+            popups_.push_back({e->pos + glm::vec3(0.0f, 2.8f, 0.0f), "SPY DISGUISED!", {0.32f, 0.96f, 0.68f}, 0.0f, 2.2f});
+            orderedAny = true;
+        } else if (tgt->category == UnitCategory::Building) {
+            // March Spy into enemy structure to infiltrate & sabotage!
+            e->pendingSpyTargetId = targetId;
+            e->targetEntityId = 0;
+            e->patrolMode = false;
+            e->guardMode = false;
+            e->path = map_.FindPath({e->pos.x, e->pos.z}, {tgt->pos.x, tgt->pos.z}, MoveDomain::Ground);
+            orderedAny = true;
+        }
+    }
+    if (orderedAny && audio_) audio_->PlayUi(SfxType::MoveAck);
+    return orderedAny;
+}
+
 bool Simulation::OrderEngineerAction(const std::vector<uint32_t>& ids, uint32_t targetId) {
     Entity* tgt = FindEntity(targetId);
     if (!tgt || tgt->isHulk) return false;
@@ -2214,7 +2242,10 @@ void Simulation::UpdatePowerAndQueues(float dt) {
             else if (e.defId == "all_chronosphere" || e.defId == "sov_iron_curtain") econ.hasSecondarySuperweapon = true;
             else if (d->isSuperweapon) econ.hasSuperweapon = true;
         }
-        econ.lowPower = (econ.powerConsumed > econ.powerGenerated);
+        if (econ.spyBlackoutTimer > 0.0f) {
+            econ.spyBlackoutTimer = std::max(0.0f, econ.spyBlackoutTimer - dt);
+        }
+        econ.lowPower = (econ.powerConsumed > econ.powerGenerated) || (econ.spyBlackoutTimer > 0.0f);
         if (econ.lowPower && !wasLow && econ.faction == playerFaction_) {
             PushAlert("LOW POWER", {1.0f, 0.30f, 0.22f}, SfxType::LowPower);
         }
@@ -2277,6 +2308,13 @@ void Simulation::UpdatePowerAndQueues(float dt) {
                     }
                     uint32_t uid = SpawnEntity(q.defId, econ.faction, spawnPos, spawnHeading, 1.0f);
                     econ.unitsBuilt++;
+                    if (Entity* spawned = FindEntity(uid); spawned && d) {
+                        if ((d->category == UnitCategory::Infantry && econ.spyVetInfantry) ||
+                            (d->category == UnitCategory::Vehicle  && econ.spyVetVehicles)) {
+                            spawned->veterancy = std::max(spawned->veterancy, 1);
+                            spawned->kills = std::max(spawned->kills, 2);
+                        }
+                    }
                     if (q.defId == "all_harrier") {
                         if (Entity* h = FindEntity(uid); h && AssignHarrierToPad(*h)) {
                             // Spawned docked & armed directly on an open Air Force Command HQ deck pad!
@@ -2905,6 +2943,52 @@ void Simulation::UpdateEntities(float dt) {
             }
         }
 
+        // Gold #45 Allied Harrier v1.7 Pegasus VTOL Nozzle Pitch (90 deg hover -> 0 deg cruise!)
+        if (e.defId == "all_harrier") {
+            float targetPitch = (e.airState == AirSortieState::Strike || e.airState == AirSortieState::Returning)
+                              ? 0.0f : (kPi * 0.5f);
+            float diff = targetPitch - e.vtolNozzlePitchRad;
+            float maxStep = dt * 3.6f;
+            e.vtolNozzlePitchRad += std::clamp(diff, -maxStep, maxStep);
+        }
+
+        // Authentic RA2 Allied Spy Building Infiltration (Refinery +$2000, Power 30s Blackout, Barracks/WarFactory Veteran Tech!)
+        if (e.defId == "all_spy" && e.pendingSpyTargetId != 0) {
+            Entity* tgt = FindEntity(e.pendingSpyTargetId);
+            if (!tgt || tgt->isHulk || tgt->faction == e.faction) {
+                e.pendingSpyTargetId = 0;
+            } else if (glm::length(glm::vec2(tgt->pos.x - e.pos.x, tgt->pos.z - e.pos.z)) <= 6.8f) {
+                auto& allyEcon  = players_[static_cast<int>(e.faction) % 2];
+                auto& enemyEcon = players_[static_cast<int>(tgt->faction) % 2];
+                if (tgt->defId == "sov_refinery" || tgt->defId == "all_refinery") {
+                    int stolen = std::min(enemyEcon.credits, 2000);
+                    enemyEcon.credits -= stolen;
+                    allyEcon.credits += 2000;
+                    popups_.push_back({tgt->pos + glm::vec3(0.0f, 5.0f, 0.0f), "CREDITS STOLEN! +$2000", {1.0f, 0.88f, 0.28f}, 0.0f, 3.0f});
+                    PushAlert("CREDITS STOLEN! +$2000", {1.0f, 0.88f, 0.28f}, SfxType::EngineerCapture, true, {tgt->pos.x, tgt->pos.z});
+                } else if (tgt->defId == "sov_tesla_reactor" || tgt->defId == "all_power_plant") {
+                    enemyEcon.spyBlackoutTimer = 30.0f;
+                    enemyEcon.lowPower = true;
+                    popups_.push_back({tgt->pos + glm::vec3(0.0f, 5.0f, 0.0f), "POWER SABOTAGED! 30s", {1.0f, 0.34f, 0.24f}, 0.0f, 3.0f});
+                    PushAlert("ENEMY POWER SABOTAGED - 30s BLACKOUT!", {1.0f, 0.34f, 0.24f}, SfxType::LowPower, true, {tgt->pos.x, tgt->pos.z});
+                } else if (tgt->defId == "sov_barracks" || tgt->defId == "all_barracks") {
+                    allyEcon.spyVetInfantry = true;
+                    popups_.push_back({tgt->pos + glm::vec3(0.0f, 5.0f, 0.0f), "INFANTRY TECH STOLEN!", {0.34f, 0.94f, 1.0f}, 0.0f, 3.0f});
+                    PushAlert("ENEMY TECH STOLEN - NEW INFANTRY START VETERAN!", {0.34f, 0.94f, 1.0f}, SfxType::UnitPromoted, true, {tgt->pos.x, tgt->pos.z});
+                } else if (tgt->defId == "sov_war_factory" || tgt->defId == "all_war_factory") {
+                    allyEcon.spyVetVehicles = true;
+                    popups_.push_back({tgt->pos + glm::vec3(0.0f, 5.0f, 0.0f), "VEHICLE TECH STOLEN!", {0.34f, 0.94f, 1.0f}, 0.0f, 3.0f});
+                    PushAlert("ENEMY TECH STOLEN - NEW VEHICLES START VETERAN!", {0.34f, 0.94f, 1.0f}, SfxType::UnitPromoted, true, {tgt->pos.x, tgt->pos.z});
+                } else {
+                    popups_.push_back({tgt->pos + glm::vec3(0.0f, 5.0f, 0.0f), "BUILDING INFILTRATED!", {0.34f, 0.94f, 1.0f}, 0.0f, 2.8f});
+                    PushAlert("ENEMY BUILDING INFILTRATED!", {0.34f, 0.94f, 1.0f}, SfxType::EngineerCapture, true, {tgt->pos.x, tgt->pos.z});
+                }
+                e.isHulk = true;
+                e.hulkTimer = -1.0f;
+                continue;
+            }
+        }
+
         // Authentic RA2 Engineer Instant-Capture (Enemy/Neutral Structure) & Instant-Repair (Damaged Friendly Building)!
         if (e.defId == "all_engineer" || e.defId == "sov_engineer") {
             bool consumed = false;
@@ -3050,6 +3134,8 @@ void Simulation::UpdateEntities(float dt) {
             for (auto* cand : active) {
                 if (cand->faction == e.faction || cand->faction == Faction::Neutral) continue;
                 if (cand->disguised && glm::length(glm::vec2(cand->pos.x - e.pos.x, cand->pos.z - e.pos.z)) > 6.0f) continue; // Disguised Mirage Tank is invisible beyond 6m close scout reveal!
+                if (cand->defId == "all_spy" && !cand->spyDisguiseDefId.empty() &&
+                    glm::length(glm::vec2(cand->pos.x - e.pos.x, cand->pos.z - e.pos.z)) > 6.0f) continue; // Disguised Spy is ignored beyond 6m close scout reveal!
                 const UnitDef* cd = rules_.Find(cand->defId);
                 bool candAir = cd && cd->flyAltitude > 0.5f;
                 if (candAir && !def->antiAir) continue;
@@ -4831,6 +4917,49 @@ Simulation::BattleReelV3ShotState Simulation::EvalBattleReelV3Shot(float tFrac) 
         s.camDist = glm::mix(52.0f, 44.0f, u); s.camPitch = 31.0f; s.camYaw = glm::mix(-10.0f, 12.0f, u);
     }
     return s;
+}
+
+void Simulation::InitHarrierSpyProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO: Gold Stamp #45 Allied Harrier v1.7 (ORCA, 9.22/10!) VTOL Flight Wing over Allied Air Force Command HQ!
+    //    - Harrier 1: VTOL Hover Takeoff with nozzles pitched 90 deg downward + Pegasus exhaust jets
+    //    - Harrier 2: Supersonic Cruise Strike with nozzles horizontal (0 deg) + twin CONTRAIL_L/R vapor ribbons!
+    uint32_t hHover = SpawnEntity("all_harrier", Faction::Allies, {-20.0f, -24.5f}, 0.35f);
+    if (Entity* hh = FindEntity(hHover)) {
+        hh->airState = AirSortieState::Takeoff;
+        hh->vtolNozzlePitchRad = kPi * 0.5f;
+        hh->pos.y = BattlefieldMap::HeightAt(-20.0f, -24.5f) + 5.8f;
+        hh->selected = true;
+        popups_.push_back({hh->pos + glm::vec3(0.0f, 2.8f, 0.0f), "VTOL TAKEOFF (90 DEG)", {0.38f, 0.90f, 1.0f}, 0.0f, 4.0f});
+    }
+    uint32_t hCruise = SpawnEntity("all_harrier", Faction::Allies, {-11.0f, -15.5f}, 0.78f);
+    if (Entity* hc = FindEntity(hCruise)) {
+        hc->airState = AirSortieState::Strike;
+        hc->vtolNozzlePitchRad = 0.0f;
+        hc->pos.y = BattlefieldMap::HeightAt(-11.0f, -15.5f) + 9.2f;
+        hc->selected = true;
+        popups_.push_back({hc->pos + glm::vec3(0.0f, 2.8f, 0.0f), "GOLD #45 HARRIER v1.7", {0.42f, 0.94f, 1.0f}, 0.0f, 4.0f});
+    }
+
+    // 2. Allied Spy ($1000) disguised as Soviet Conscript infiltrating across the bridgehead!
+    uint32_t spyHero = SpawnEntity("all_spy", Faction::Allies, {-14.5f, -19.5f}, 0.65f);
+    if (Entity* sp = FindEntity(spyHero)) {
+        sp->spyDisguiseDefId = "sov_conscript";
+        popups_.push_back({sp->pos + glm::vec3(0.0f, 2.8f, 0.0f), "SPY [DISGUISED]", {0.32f, 0.96f, 0.68f}, 0.0f, 4.0f});
+    }
+    players_[0].credits = 12000; // Reflects +$2000 stolen credits!
+    PushAlert("CREDITS STOLEN! +$2000 (SPY INFILTRATION)", {1.0f, 0.88f, 0.28f}, SfxType::EngineerCapture, false, {-14.5f, -19.5f});
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #45 Allied Harrier v1.7 VTOL + Allied Spy Infiltration Proof Showcase initialized");
 }
 
 void Simulation::InitMirageRtSettingsProofShowcase() {
@@ -8063,6 +8192,78 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && ascii132Ok;
     log += ascii132Ok ? "[PASS] Pure Printable ASCII EVA/HUD Strings (0 Garbled Dashes) & 132/132 Showcase Parity\n"
                       : "[FAIL] ASCII EVA/HUD String Check\n";
+
+    // 133. Test Gold #45 all_harrier v1.7 VTOL Nozzle Pitch (90 deg Hover -> 0 deg Cruise) & Canonical Scale!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t hvId = SpawnEntity("all_harrier", Faction::Allies, {-20.0f, -20.0f}, 0.0f);
+    if (Entity* hv = FindEntity(hvId)) { hv->airState = AirSortieState::Takeoff; hv->vtolNozzlePitchRad = 0.0f; }
+    for (int step = 0; step < 16; ++step) Tick(0.05f);
+    bool hoverPitchOk = FindEntity(hvId) && (FindEntity(hvId)->vtolNozzlePitchRad > 1.40f); // ~90 deg (1.57 rad)
+    if (Entity* hv = FindEntity(hvId)) hv->airState = AirSortieState::Strike;
+    for (int step = 0; step < 16; ++step) Tick(0.05f);
+    bool cruisePitchOk = FindEntity(hvId) && (FindEntity(hvId)->vtolNozzlePitchRad < 0.15f); // ~0 deg cruise!
+    bool h133Ok = hoverPitchOk && cruisePitchOk && (rules_.Find("all_spy") != nullptr);
+    allOk = allOk && h133Ok;
+    log += h133Ok ? "[PASS] Gold #45 all_harrier v1.7 VTOL Nozzle Pitch (90 deg Hover -> 0 deg Cruise)\n"
+                  : "[FAIL] all_harrier VTOL Nozzle Pitch\n";
+
+    // 134. Test Allied Spy ($1000) Disguise as Enemy Infantry, Enemy AI Ignore (>6m) & Close Scout Reveal (<=6m)!
+    entities_.clear();
+    uint32_t spyId = SpawnEntity("all_spy",       Faction::Allies, {-16.0f, 0.0f}, kPi * 0.5f);
+    uint32_t eInf  = SpawnEntity("sov_conscript", Faction::Soviet, {-4.0f,  0.0f}, -kPi * 0.5f);
+    bool ordDisg = OrderSpyAction({spyId}, eInf);
+    bool isDisg  = FindEntity(spyId) && (FindEntity(spyId)->spyDisguiseDefId == "sov_conscript");
+    float spyHp0 = FindEntity(spyId)->hp;
+    for (int step = 0; step < 20; ++step) Tick(0.05f);
+    bool spyIgnoredFar = FindEntity(spyId) && (std::fabs(FindEntity(spyId)->hp - spyHp0) < 0.1f);
+    uint32_t closeDog = SpawnEntity("sov_conscript", Faction::Soviet, {-12.0f, 0.0f}, -kPi * 0.5f); // 4m <= 6m reveal!
+    for (int step = 0; step < 24; ++step) Tick(0.05f);
+    bool spyDetectedClose = !FindEntity(spyId) || (FindEntity(spyId)->hp < spyHp0 - 5.0f);
+    bool spy134Ok = ordDisg && isDisg && spyIgnoredFar && spyDetectedClose;
+    allOk = allOk && spy134Ok;
+    log += spy134Ok ? "[PASS] Allied Spy ($1000) Enemy Disguise, AI Ignore (>6m) & Close Scout Reveal (<=6m)\n"
+                    : "[FAIL] Allied Spy Disguise / Scout Reveal\n";
+
+    // 135. Test Allied Spy Infiltration of Enemy Refinery (+$2000 Stolen) & Enemy Power Plant (30s Blackout)!
+    entities_.clear();
+    players_[0].credits = 5000;
+    players_[1].credits = 5000;
+    uint32_t sRef = SpawnEntity("sov_refinery",      Faction::Soviet, {20.0f,  0.0f}, kPi);
+    uint32_t sPwr = SpawnEntity("sov_tesla_reactor", Faction::Soviet, {20.0f, 12.0f}, kPi);
+    uint32_t spy1 = SpawnEntity("all_spy",           Faction::Allies, {16.5f,  0.0f}, kPi * 0.5f);
+    uint32_t spy2 = SpawnEntity("all_spy",           Faction::Allies, {16.5f, 12.0f}, kPi * 0.5f);
+    OrderSpyAction({spy1}, sRef);
+    OrderSpyAction({spy2}, sPwr);
+    for (int step = 0; step < 12; ++step) Tick(0.05f);
+    bool spy135Ok = (players_[0].credits == 7000) && (players_[1].credits == 3000) &&
+                    (players_[1].spyBlackoutTimer > 25.0f) && players_[1].lowPower &&
+                    (!FindEntity(spy1) && !FindEntity(spy2));
+    allOk = allOk && spy135Ok;
+    log += spy135Ok ? "[PASS] Allied Spy Infiltrates Enemy Refinery (+$2000) & Power Plant (30s Blackout)\n"
+                    : "[FAIL] Allied Spy Refinery / Power Sabotage\n";
+
+    // 136. Test Allied Spy Infiltration of Enemy War Factory -> Newly Trained Allied Vehicles Start Veteran (^)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    players_[0].credits = 10000;
+    SpawnEntity("all_power_plant", Faction::Allies, {-40.0f,  0.0f}, 0.0f);
+    SpawnEntity("all_war_factory", Faction::Allies, {-26.0f,  0.0f}, 0.0f);
+    uint32_t sWfId = SpawnEntity("sov_war_factory", Faction::Soviet, {28.0f, 0.0f}, kPi);
+    uint32_t spyWf = SpawnEntity("all_spy",         Faction::Allies, {25.0f, 0.0f}, kPi * 0.5f);
+    OrderSpyAction({spyWf}, sWfId);
+    for (int step = 0; step < 12; ++step) Tick(0.05f);
+    bool vetTechUnlocked = players_[0].spyVetVehicles;
+    size_t vetCountBefore = 0;
+    for (const auto& e : entities_) if (!e.isHulk && e.faction == Faction::Allies && e.defId == "all_grizzly" && e.veterancy >= 1) vetCountBefore++;
+    StartBuild(Faction::Allies, "all_grizzly", 1);
+    for (int step = 0; step < 100; ++step) Tick(0.05f); // 5.0s -> all_grizzly spawns at Veteran (^) rank!
+    size_t vetCountAfter = 0;
+    for (const auto& e : entities_) if (!e.isHulk && e.faction == Faction::Allies && e.defId == "all_grizzly" && e.veterancy >= 1) vetCountAfter++;
+    bool spy136Ok = vetTechUnlocked && (vetCountAfter > vetCountBefore);
+    allOk = allOk && spy136Ok;
+    log += spy136Ok ? "[PASS] Allied Spy Infiltrates Enemy War Factory -> New Vehicles Start Veteran (^)\n"
+                    : "[FAIL] Allied Spy War Factory Veteran Tech\n";
 
     outReport = log;
     return allOk;

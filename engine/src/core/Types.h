@@ -214,6 +214,7 @@ struct AppConfig {
     bool teslaTrooperProof = false;    // --tesla-trooper-proof: 124/124 4K proof (Gold #43 sov_tesla_trooper + Tesla Coil Supercharge)!
     bool sovDepotProof = false;        // --sov-depot-proof: 128/128 4K proof (Gold #44 sov_service_depot NADEPT + Slewing Crane)!
     bool mirageRtSettingsProof = false; // --mirage-rtsettings-proof: 132/132 4K proof (Mirage Tree Ambush + [F5] RT Settings Panel)!
+    bool harrierSpyProof = false;      // --harrier-spy-proof: 136/136 4K proof (Gold #45 all_harrier v1.7 VTOL + Allied Spy Infiltration)!
 };
 
 struct RtQualitySettings {

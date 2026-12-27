@@ -770,17 +770,23 @@ void Scene::SyncFromSimulation(const Simulation& sim,
 
         bool isMirageTree = (e.defId == "all_mirage" && e.disguised && !e.isHulk &&
                              registry_.Battlefield().pineTreeModelIdx >= 0);
+        bool isSpyDisguised = (e.defId == "all_spy" && !e.spyDisguiseDefId.empty() && !e.isHulk);
         if (isMirageTree) {
             modelIdx = registry_.Battlefield().pineTreeModelIdx;
+        } else if (isSpyDisguised) {
+            if (const AssetEntry* dae = registry_.Find(e.spyDisguiseDefId)) {
+                modelIdx = dae->intactModelIdx;
+            }
         }
 
         const LoadedModel* model = registry_.GetModel(modelIdx);
         if (!model) continue;
 
         // Bold unmistakable Allied Cobalt (#1D63D8) and Soviet Crimson (#C81E1E) linear team colors
+        Faction visFaction = isSpyDisguised ? ((e.faction == Faction::Allies) ? Faction::Soviet : Faction::Allies) : e.faction;
         glm::vec4 teamCol = isMirageTree
             ? glm::vec4(0.0f)
-            : ((e.faction == Faction::Allies)
+            : ((visFaction == Faction::Allies)
                 ? glm::vec4(0.06f, 0.28f, 0.92f, 1.0f)
                 : glm::vec4(0.86f, 0.06f, 0.05f, 1.0f));
         if (e.ironCurtainTimer > 0.0f) {
@@ -928,6 +934,9 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 } else {
                     loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {0, 0, 1});
                 }
+            } else if (e.defId == "all_harrier" && u.rfind("NOZZLE_", 0) == 0 && !e.isHulk) {
+                // Gold #45 Allied Harrier v1.7: Pegasus VTOL nozzles pitch 90 deg downward on hover -> 0 deg cruise!
+                loc = loc * glm::rotate(glm::mat4(1), e.vtolNozzlePitchRad, {1, 0, 0});
             } else if (u.find("ROTATOR") != std::string::npos && e.defId == "all_gap_generator") {
                 // Gold #42 Allied Gap Generator: smooth 4.0s/rev ROTATOR_0 spin while powered (freezes cleanly on Low Power!)
                 loc = loc * glm::rotate(glm::mat4(1), e.gapRotatorRad, {0, 1, 0});
@@ -1266,6 +1275,26 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                         gpuLights_.push_back({{jetAvg.x, jetAvg.y - 1.2f, jetAvg.z, 16.0f},
                                               {1.0f, 0.62f, 0.20f, 22.0f},
                                               {0.6f, 1.0f, 0.0f, 0.0f}});
+                    }
+                } else if (e.airState == AirSortieState::Strike || e.airState == AirSortieState::Returning) {
+                    // Gold #45 Allied Harrier v1.7: twin CONTRAIL_L/R wingtip vapor ribbons in supersonic cruise!
+                    glm::vec3 backDir(-std::sin(e.headingRad), 0.0f, -std::cos(e.headingRad));
+                    glm::vec3 rightDir(std::cos(e.headingRad), 0.0f, -std::sin(e.headingRad));
+                    int contrailCount = 0;
+                    for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                        if (model->nodes[ni].name.rfind("CONTRAIL_", 0) == 0) {
+                            glm::vec3 cp = glm::vec3(nodeW[ni][3]);
+                            AppendBeamShaft(vfxVertices_, cp, cp + backDir * 8.5f,
+                                            glm::vec3(0.88f, 0.94f, 1.0f), 1.65f, 0.11f, camPos);
+                            contrailCount++;
+                        }
+                    }
+                    if (contrailCount == 0) {
+                        for (float s : {-3.9f, 3.9f}) {
+                            glm::vec3 cp = e.pos + rightDir * s + backDir * 1.4f + glm::vec3(0.0f, 1.1f, 0.0f);
+                            AppendBeamShaft(vfxVertices_, cp, cp + backDir * 8.5f,
+                                            glm::vec3(0.88f, 0.94f, 1.0f), 1.65f, 0.11f, camPos);
+                        }
                     }
                 } else if (e.airState == AirSortieState::Docked && e.ammo < e.maxAmmo) {
                     // Glowing cyan-gold pad rearm ring under docked Harrier

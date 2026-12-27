@@ -1366,6 +1366,14 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
                 snprintf(stBuf, sizeof(stBuf), "DEPTH: %s  |  TWIN TORPEDOES", sub ? "SUBMERGED [STEALTH]" : "SURFACED [ATTACK]");
                 stCol = sub ? IM_COL32(82, 222, 255, 255) : IM_COL32(255, 128, 72, 255);
             }
+        } else if (lead->defId == "all_spy") {
+            if (!lead->spyDisguiseDefId.empty()) {
+                snprintf(stBuf, sizeof(stBuf), "[DISGUISED]  INFILTRATOR  |  RMB ENEMY BLDG");
+                stCol = IM_COL32(72, 245, 172, 255);
+            } else {
+                snprintf(stBuf, sizeof(stBuf), "SPY  |  RMB ENEMY INF DISGUISE / BLDG INFILTRATE");
+                stCol = IM_COL32(132, 214, 255, 255);
+            }
         } else if (lead->defId == "all_mirage") {
             if (lead->disguised) {
                 snprintf(stBuf, sizeof(stBuf), "[CAMOUFLAGED]  TREE DISGUISE  |  +25%% AMBUSH");
@@ -2010,7 +2018,7 @@ void HudOverlay::DrawRtSettingsOverlay(uint32_t /*w*/, uint32_t h, HudInputState
     float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
     float pw = 336.0f * scale;
     float ph = 258.0f * scale;
-    float py = state.showProfiler ? (310.0f * scale) : (96.0f * scale);
+    float py = state.showProfiler ? (310.0f * scale) : (112.0f * scale);
     ImGui::SetNextWindowPos(ImVec2(14.0f * scale, py), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(pw, ph), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.88f);

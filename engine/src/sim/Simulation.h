@@ -101,6 +101,9 @@ struct Entity {
     float fireTimer = 0.0f;
     float rutTimer = 0.0f;
     bool  supercharged = false; // true = sov_tesla_coil supercharged by adjacent sov_tesla_trooper (overrides Low Power!)
+    float vtolNozzlePitchRad = 0.0f; // Gold #45 all_harrier v1.7 Pegasus VTOL nozzle angle (pi/2 hover -> 0 cruise!)
+    std::string spyDisguiseDefId;    // non-empty = Allied Spy disguised as enemy infantry defId!
+    uint32_t pendingSpyTargetId = 0; // Allied Spy marching to infiltrate this enemy building!
     bool  guardMode = false;
     glm::vec2 guardAnchor = glm::vec2(0.0f);
     bool  attackMove = false;
@@ -246,6 +249,11 @@ struct PlayerEconomy {
     float secondarySuperweaponCharge = 0.0f;
     float secondarySuperweaponCooldown = 75.0f;
 
+    // Spy Sabotage & Infiltration state
+    float spyBlackoutTimer = 0.0f; // > 0 = 30s total base power blackout from Spy Power Plant infiltration!
+    bool  spyVetInfantry = false;  // true = newly trained infantry start Veteran (^) from Spy Barracks infiltration!
+    bool  spyVetVehicles = false;  // true = newly trained vehicles start Veteran (^) from Spy War Factory infiltration!
+
     // Match statistics
     int totalCreditsHarvested = 0;
     int techCreditsEarned = 0;
@@ -310,6 +318,7 @@ public:
     uint32_t SpawnGarrisonBunker(glm::vec2 xz);
     bool OrderGarrison(const std::vector<uint32_t>& ids, uint32_t bunkerId);
     bool OrderEngineerAction(const std::vector<uint32_t>& ids, uint32_t targetId);
+    bool OrderSpyAction(const std::vector<uint32_t>& ids, uint32_t targetId);
     int  EjectGarrison(uint32_t bunkerId);
     static constexpr float GAP_SHROUD_RADIUS = 35.0f;
     glm::vec2 ServiceDepotPadPos(const Entity& depot) const;
@@ -378,6 +387,7 @@ public:
     void InitTeslaTrooperProofShowcase();
     void InitSovDepotProofShowcase();
     void InitMirageRtSettingsProofShowcase();
+    void InitHarrierSpyProofShowcase();
     struct BattleReelV3ShotState {
         int shotIndex = 0;
         MapId mapId = MapId::RiverCrossing;
