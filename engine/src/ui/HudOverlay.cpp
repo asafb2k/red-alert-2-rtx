@@ -469,7 +469,7 @@ void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         row("WASD / Arrows",        "Pan Tactical Camera");
         row("Scroll / Middle-Drag", "Zoom & Free 3D Orbit Camera");
         row("LMB Drag / Dbl-Click", "Box Select / Select All Visible Same Type");
-        row("RMB / Shift+RMB",      "Move, Attack, Set Factory Rally / Queue Waypoints");
+        row("RMB / Z+RMB / Shift+RMB","Move, Attack, Set Rally / Queue Multi-Leg Waypoints");
         row("A / G / S / D / C",    "Attack-Move / Guard / Stop / Deploy / Cycle Stance");
         row("X / P / T",            "Scatter Squad / Select All Combat / Select Same Type");
         row("Ctrl+1..9 / 1..9",     "Assign / Recall Control Group (Dbl-Tap Centers)");
@@ -1444,6 +1444,7 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
             continue;
         }
         if (!e.selected && e.veterancy == 0 && e.sonarRevealedTimer <= 0.0f && !e.lowPower &&
+            e.defId != "all_harrier" &&
             e.hp >= e.maxHp * 0.98f && e.buildProgress >= 0.99f) continue;
 
         const UnitDef* d = sim.Rules().Find(e.defId);
@@ -1508,6 +1509,19 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
                 // Veteran: crisp cyan-silver single chevron
                 dl->AddText(ImGui::GetFont(), 13.0f * uiScale, ImVec2(vPos.x + 1, vPos.y + 1), IM_COL32(0, 0, 0, 230), "^");
                 dl->AddText(ImGui::GetFont(), 13.0f * uiScale, vPos, IM_COL32(120, 238, 255, 255), "^");
+            }
+        }
+
+        // Crisp Harrier Missile-Ready Pip ([●] cyan armed vs [○] amber returning to Air Command HQ to rearm!)
+        if (e.defId == "all_harrier") {
+            ImVec2 pipC(bx0 - 9.0f * uiScale, sy + barH * 0.5f);
+            float pr = 4.2f * uiScale;
+            if (e.ammo > 0) {
+                dl->AddCircleFilled(pipC, pr, IM_COL32(55, 232, 255, 250), 12);
+                dl->AddCircle(pipC, pr, IM_COL32(235, 252, 255, 240), 12, 1.2f * uiScale);
+            } else {
+                dl->AddCircleFilled(pipC, pr, IM_COL32(18, 22, 28, 220), 12);
+                dl->AddCircle(pipC, pr, IM_COL32(255, 192, 55, 245), 12, 1.6f * uiScale);
             }
         }
 

@@ -351,6 +351,13 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                     }
                     break;
                 }
+                case SfxType::BridgeRepair: {
+                    // Heavy steel bridge span crane lock + ascending hydraulic rivet chime!
+                    float f = (normT < 0.5f) ? 330.0f : 493.88f;
+                    float clang = std::sin(t * kTwoPi * f) * 0.55f + std::sin(t * kTwoPi * f * 2.0f) * 0.22f;
+                    s = (clang + FastNoise(v.seed) * 0.14f * std::exp(-t * 8.0f)) * env * 0.60f;
+                    break;
+                }
                 case SfxType::UiClick: {
                     s = std::sin(t * kTwoPi * 1400.0f) * std::exp(-t * 55.0f) * 0.5f;
                     break;
@@ -462,7 +469,7 @@ bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
     const SfxType allTypes[] = {
         SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::FlakCannon, SfxType::TeslaArc, SfxType::PrismBeam,
         SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::TorpedoLaunch, SfxType::SonarPing, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::KirovBombDrop, SfxType::ChronoWarp,
-        SfxType::TerrorDrone, SfxType::TankCrush, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete, SfxType::BuildUnfold, SfxType::RepairTick, SfxType::SellClick, SfxType::CratePickup, SfxType::TechCapture,
+        SfxType::TerrorDrone, SfxType::TankCrush, SfxType::BridgeCollapse, SfxType::BridgeRepair, SfxType::UiClick, SfxType::BuildComplete, SfxType::BuildUnfold, SfxType::RepairTick, SfxType::SellClick, SfxType::CratePickup, SfxType::TechCapture,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,
         SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::UnitPromoted, SfxType::SelectAck, SfxType::MoveAck,
         SfxType::AttackAck, SfxType::DeployAck

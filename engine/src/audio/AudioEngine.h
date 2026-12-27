@@ -28,6 +28,7 @@ enum class SfxType {
     TerrorDrone,
     TankCrush,
     BridgeCollapse,
+    BridgeRepair,
     UiClick,
     BuildComplete,
     BuildUnfold,

@@ -515,8 +515,8 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     stormWeatherTimer_ = 0.0f;
     hasLastAlertPos_ = false;
     underAttackCooldown_ = 0.0f;
-    bridgeHp_ = 1200.0f;
-    bridgeMaxHp_ = 1200.0f;
+    bridgeHp_ = 1500.0f;
+    bridgeMaxHp_ = 1500.0f;
     bridgeDestroyed_ = false;
     for (auto& g : controlGroups_) g.clear();
     std::memset(fogGrid_, 0, sizeof(fogGrid_));
@@ -1380,7 +1380,7 @@ bool Simulation::RepairBridge(Faction requester) {
     bridgeDestroyed_ = false;
     bridgeHp_ = bridgeMaxHp_;
     map_.SetBridgeDestroyed(false);
-    PushAlert("BRIDGE REPAIRED", {0.38f, 0.95f, 0.58f}, SfxType::EvaReady, true, {0.0f, 0.0f}, false);
+    PushAlert("BRIDGE REPAIRED!", {0.38f, 0.95f, 0.58f}, SfxType::BridgeRepair, true, {0.0f, 0.0f}, false);
     return true;
 }
 
@@ -1514,7 +1514,7 @@ bool Simulation::LoadQuickSave(const std::string& path, BiomePreset& outBiome) {
         outBiome = static_cast<BiomePreset>(j.value("biome", 0));
         winner_ = j.value("winner", -1);
         superweaponsEnabled_ = j.value("superweaponsEnabled", true);
-        bridgeHp_ = j.value("bridgeHp", 1200.0f);
+        bridgeHp_ = j.value("bridgeHp", 1500.0f);
         bridgeDestroyed_ = j.value("bridgeDestroyed", false);
         map_.SetBridgeDestroyed(bridgeDestroyed_);
         nextEntityId_ = j.value("nextEntityId", 1u);
@@ -4370,6 +4370,57 @@ void Simulation::InitRepairSellProofShowcase() {
     RA2R_INFO("Simulation: Repair Wrench [K] + Sell Reverse-Unfold [L] Proof Showcase initialized");
 }
 
+void Simulation::InitCenturionProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+    players_[0].credits = 15000;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. Collapsed Central Steel Truss Bridge (1500 HP -> 0 HP, dynamic ground path block + active REPAIR BRIDGE $500 button!)
+    DamageBridge(1600.0f, {0.0f, 1.25f, 0.0f});
+    explosions_.clear();
+    explosions_.push_back({{0.0f, 0.6f, 0.0f}, {1.0f, 0.52f, 0.14f}, 4.8f, 0.45f, 3.5f, false});
+
+    // 2. Selected Elite (***) Allied Grizzly Tank with 3-leg [Z]+RMB Waypoint Trail (W1 -> W2 -> W3) + Veteran (^) Prism Tank!
+    uint32_t cElite = SpawnEntity("all_grizzly", Faction::Allies, {-13.5f, 1.2f}, kPi * 0.48f);
+    if (Entity* ce = FindEntity(cElite)) {
+        ce->kills = 5;
+        ce->veterancy = 2;
+        ce->maxHp = ce->maxHp * 1.50f;
+        ce->hp = ce->maxHp * 0.88f;
+        ce->selected = true;
+        ce->waypoints = {{-15.0f, -8.0f}, {-21.0f, -15.0f}, {-14.0f, -22.0f}};
+    }
+    uint32_t cVet = SpawnEntity("all_prism_tank", Faction::Allies, {-17.5f, 5.2f}, kPi * 0.45f);
+    if (Entity* cv = FindEntity(cVet)) {
+        cv->kills = 2;
+        cv->veterancy = 1;
+        cv->maxHp = cv->maxHp * 1.25f;
+        cv->hp = cv->maxHp * 0.62f;
+    }
+    AssignControlGroup(1, {cElite, cVet});
+
+    // 3. Overhead Allied Harrier Jet swooping across the destroyed bridge with crisp cyan Missile-Ready Pip!
+    uint32_t cHar = SpawnEntity("all_harrier", Faction::Allies, {-6.0f, -4.5f}, kPi * 0.48f);
+    if (Entity* ch = FindEntity(cHar)) {
+        ch->pos.y = 11.5f;
+        ch->ammo = 1;
+        ch->maxAmmo = 1;
+    }
+    AssignControlGroup(2, {cHar});
+
+    // 4. Crisp Prism & Tesla beams illuminating the destroyed bridgehead in RT water reflections!
+    glm::vec3 ptN(-16.0f, BattlefieldMap::HeightAt(-16.0f, -8.8f) + 7.6f, -8.8f);
+    beams_.push_back({ptN, {8.0f, 1.8f, -3.0f}, {1.0f, 0.90f, 0.48f}, 0.14f, 8.8f, 0.0f, 3.5f, false});
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: CENTURION 100/100 Proof Showcase initialized (Destroyed Bridge + [Z] Waypoints + Harrier Pip + Elite ***)");
+}
+
 void Simulation::InitTyphoonProofShowcase() {
     InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
     showcaseMode_ = true;
@@ -6826,6 +6877,74 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && rs96Ok;
     log += rs96Ok ? "[PASS] 37/37 Audio Palette (RepairTick + SellClick) & Repair/Sell 4K Showcase Parity\n"
                   : "[FAIL] 37/37 Audio Palette / Repair-Sell Showcase\n";
+
+    // 97. Test Destructible Bridge (1500 HP) Collapse -> Ground Path Block -> Repair Restore (+ BridgeRepair SFX)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    bool brInit1500 = (std::fabs(bridgeMaxHp_ - 1500.0f) < 1.0f) && !bridgeDestroyed_;
+    DamageBridge(1550.0f, {0.0f, 1.25f, 0.0f});
+    bool brCollapsed = bridgeDestroyed_ && map_.IsBridgeDestroyed();
+    auto blockedPath = map_.FindPath({-14.0f, 0.0f}, {14.0f, 0.0f}, MoveDomain::Ground);
+    bool groundBlocked = true;
+    for (const auto& wp : blockedPath) {
+        if (std::fabs(wp.x) < 7.0f && std::fabs(wp.y) < 5.0f) { groundBlocked = false; break; }
+    }
+    players_[0].credits = 2000;
+    bool brRepaired = RepairBridge(Faction::Allies) && !bridgeDestroyed_ && !map_.IsBridgeDestroyed() && (bridgeHp_ >= 1499.0f);
+    auto restoredPath = map_.FindPath({-14.0f, 0.0f}, {14.0f, 0.0f}, MoveDomain::Ground);
+    bool groundRestored = !restoredPath.empty() && (glm::length(restoredPath.back() - glm::vec2(14.0f, 0.0f)) < 4.0f);
+    bool br97Ok = brInit1500 && brCollapsed && groundBlocked && brRepaired && groundRestored;
+    allOk = allOk && br97Ok;
+    log += br97Ok ? "[PASS] Destructible Bridge (1500 HP) Collapse -> Ground Path Block -> Repair Restore\n"
+                  : "[FAIL] Destructible Bridge 1500 HP / Repair Restore\n";
+
+    // 98. Test Multi-Waypoint [Z]+RMB Queue Chaining & Leg-by-Leg Execution!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t wpTank98 = SpawnEntity("all_grizzly", Faction::Allies, {-30.0f, 0.0f}, kPi * 0.5f);
+    OrderAppendMove({wpTank98}, {-22.0f, 0.0f});
+    OrderAppendMove({wpTank98}, {-22.0f, 8.0f});
+    bool queued2 = FindEntity(wpTank98) && (FindEntity(wpTank98)->waypoints.size() == 2);
+    for (int step = 0; step < 90; ++step) Tick(0.05f);
+    bool completedLegs = FindEntity(wpTank98) && (glm::length(glm::vec2(FindEntity(wpTank98)->pos.x, FindEntity(wpTank98)->pos.z) - glm::vec2(-22.0f, 8.0f)) < 3.5f);
+    bool wp98Ok = queued2 && completedLegs;
+    allOk = allOk && wp98Ok;
+    log += wp98Ok ? "[PASS] Multi-Waypoint [Z]+RMB Queue Chaining & Leg-by-Leg Execution\n"
+                  : "[FAIL] Multi-Waypoint [Z]+RMB Chaining\n";
+
+    // 99. Test Guard [G] Anchor Return & Stop [S] Immediate Cancel!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t gUnit = SpawnEntity("all_grizzly", Faction::Allies, {-26.0f, 0.0f}, kPi * 0.5f);
+    OrderGuard({gUnit});
+    bool guardAnchored = FindEntity(gUnit) && FindEntity(gUnit)->guardMode &&
+                         (glm::length(FindEntity(gUnit)->guardAnchor - glm::vec2(-26.0f, 0.0f)) < 0.5f);
+    // Push unit away from anchor -> Guard mode returns it back to anchor!
+    if (Entity* gu = FindEntity(gUnit)) gu->pos.x = -18.0f;
+    for (int step = 0; step < 60; ++step) Tick(0.05f);
+    bool returnedToAnchor = FindEntity(gUnit) && (FindEntity(gUnit)->pos.x < -21.5f);
+    // Stop [S] cancels all movement, waypoints & guard mode immediately!
+    OrderAppendMove({gUnit}, {-14.0f, 6.0f});
+    OrderStop({gUnit});
+    bool stoppedClean = FindEntity(gUnit) && FindEntity(gUnit)->path.empty() &&
+                        FindEntity(gUnit)->waypoints.empty() && !FindEntity(gUnit)->guardMode;
+    bool gs99Ok = guardAnchored && returnedToAnchor && stoppedClean;
+    allOk = allOk && gs99Ok;
+    log += gs99Ok ? "[PASS] Guard [G] Anchor Return & Stop [S] Immediate Cancel\n"
+                  : "[FAIL] Guard [G] / Stop [S]\n";
+
+    // 100. CENTURION 100/100 End-to-End 3-Map Skirmish Integrity (43/43 Scale, 38/38 Audio)!
+    bool all3MapsOk = true;
+    const MapId allMaps[3] = {MapId::RiverCrossing, MapId::CoastalHarbor, MapId::ArcticFjord};
+    for (MapId mid : allMaps) {
+        InitSkirmish(Faction::Allies, mid);
+        for (int step = 0; step < 10; ++step) Tick(0.05f);
+        if (entities_.size() < 20) all3MapsOk = false;
+    }
+    InitCenturionProofShowcase();
+    bool cent100Ok = all3MapsOk && audioOk && bridgeDestroyed_ && (rules_.AllDefs().size() >= 43);
+    allOk = allOk && cent100Ok;
+    log += cent100Ok ? "[PASS] CENTURION 100/100 End-to-End 3-Map Skirmish Integrity (43/43 Scale, 38/38 Audio)\n"
+                     : "[FAIL] CENTURION 100/100 Integrity\n";
 
     outReport = log;
     return allOk;

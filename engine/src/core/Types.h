@@ -203,6 +203,7 @@ struct AppConfig {
     bool skirmishLoopProof = false; // --skirmish-loop-proof: 4K proof of 5x Queue, Rally Flag, Chrono Miner Warp, Squad Tabs [1..9] & AI Director!
     bool veterancyProof = false;    // --veterancy-proof: 4K proof of Elite (***) Veterancy, Low-Power Consequences & Skirmish Setup!
     bool repairSellProof = false;   // --repair-sell-proof: 4K proof of REPAIR Wrench [K], SELL Reverse-Unfold [L], Tooltips & Minimap!
+    bool centurionProof = false;    // --centurion-proof: 100/100 Centurion 4K proof (Collapsed Bridge, [Z] Waypoints, Harrier Pip, Elite ***)!
 };
 
 struct PassTimingsMs {

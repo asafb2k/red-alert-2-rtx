@@ -287,6 +287,7 @@ public:
     void InitSkirmishLoopProofShowcase();
     void InitVeterancyProofShowcase();
     void InitRepairSellProofShowcase();
+    void InitCenturionProofShowcase();
     static constexpr float GAP_SHROUD_RADIUS = 35.0f;
     glm::vec2 ServiceDepotPadPos(const Entity& depot) const;
     bool IsHiddenByGapGenerator(Faction viewerFaction, glm::vec2 worldXZ) const;
@@ -442,8 +443,8 @@ private:
     float fogUpdateTimer_ = 0.0f;
     std::vector<uint32_t> controlGroups_[10]{};
     bool superweaponsEnabled_ = true;
-    float bridgeHp_ = 1200.0f;
-    float bridgeMaxHp_ = 1200.0f;
+    float bridgeHp_ = 1500.0f;
+    float bridgeMaxHp_ = 1500.0f;
     bool bridgeDestroyed_ = false;
 
     uint32_t nextEntityId_ = 1;
