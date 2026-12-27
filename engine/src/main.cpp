@@ -1126,6 +1126,14 @@ int main(int argc, char** argv) {
             }
         }
         else if (key == GLFW_KEY_F1) { c->hudState->showHelpOverlay = !c->hudState->showHelpOverlay; }
+        else if (key == GLFW_KEY_F2) { c->hudState->cinematicCam = !c->hudState->cinematicCam; }
+        else if (key == GLFW_KEY_F3) { c->hudState->photoMode = !c->hudState->photoMode; }
+        else if (key == GLFW_KEY_MINUS || (!c->hudState->splitEnabled && key == GLFW_KEY_LEFT_BRACKET)) {
+            c->hudState->gameSpeed = (c->hudState->gameSpeed > 1.5f) ? 1.0f : 0.5f;
+        }
+        else if (key == GLFW_KEY_EQUAL || (!c->hudState->splitEnabled && key == GLFW_KEY_RIGHT_BRACKET)) {
+            c->hudState->gameSpeed = (c->hudState->gameSpeed < 0.75f) ? 1.0f : 2.0f;
+        }
         else if (key == GLFW_KEY_F6) { c->hudState->shroudEnabled = !c->hudState->shroudEnabled; }
         else if (key == GLFW_KEY_R) { c->hudState->rtxEnabled = !c->hudState->rtxEnabled; }
         else if (key == GLFW_KEY_V) { c->hudState->splitEnabled = !c->hudState->splitEnabled; }
@@ -1263,6 +1271,9 @@ int main(int argc, char** argv) {
                     c->sim->SelectInBox(p0, p1, vp, uint32_t(fbW), uint32_t(fbH), c->hudState->playerFaction);
                     c->lastClickedEntity = 0;
                 }
+                if (!c->sim->SelectedIds().empty() && c->audio) {
+                    c->audio->PlayUi(ra2r::SfxType::SelectAck, 0.35f);
+                }
             }
         } else if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_PRESS) {
             if (!c->hudState->placingDefId.empty()) { c->hudState->placingDefId.clear(); return; }
@@ -1328,6 +1339,8 @@ int main(int argc, char** argv) {
     uint32_t frameIdx = 0;
     ra2r::PassTimingsMs lastTimings{};
     glm::vec2 camVelXZ(0.0f);
+    bool wasCinematicCam = false;
+    ra2r::CameraState savedRtsCam{};
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -1420,10 +1433,30 @@ int main(int argc, char** argv) {
         float yawRad = scene.Camera().yawDeg * 0.0174532925f;
         audio.SetListener(scene.Camera().EyePosition(), {std::cos(yawRad), 0.0f, -std::sin(yawRad)});
 
-        // Tick RTS Simulation (frozen cleanly while Tactical Pause Menu is open!)
+        // F2 Free-Orbit Low Cinematic Camera Mode (smoothly saves & restores RTS isometric camera!)
+        if (hudState.cinematicCam && !wasCinematicCam) {
+            savedRtsCam = scene.Camera();
+            wasCinematicCam = true;
+        } else if (!hudState.cinematicCam && wasCinematicCam) {
+            scene.Camera().distance = savedRtsCam.distance;
+            scene.Camera().pitchDeg = savedRtsCam.pitchDeg;
+            scene.Camera().yawDeg   = savedRtsCam.yawDeg;
+            wasCinematicCam = false;
+        }
+        if (hudState.cinematicCam) {
+            scene.Camera().distance = glm::mix(scene.Camera().distance, 26.0f, std::clamp(dt * 4.0f, 0.0f, 1.0f));
+            scene.Camera().pitchDeg = glm::mix(scene.Camera().pitchDeg, 20.0f, std::clamp(dt * 4.0f, 0.0f, 1.0f));
+            scene.Camera().yawDeg  += 14.0f * dt;
+        }
+
+        // Tick RTS Simulation with Game Speed (0.5x Slow-Mo / 1.0x Normal / 2.0x Fast, frozen when paused!)
         if (scene.IsBattlefieldMode() && !hudState.paused) {
-            sim.Tick(dt);
-            if (hudState.mode == ra2r::GameMode::Skirmish) ai.Update(sim, dt);
+            int subSteps = (hudState.gameSpeed > 1.5f) ? 2 : 1;
+            float subDt = (dt * hudState.gameSpeed) / float(subSteps);
+            for (int ss = 0; ss < subSteps; ++ss) {
+                sim.Tick(subDt);
+                if (hudState.mode == ra2r::GameMode::Skirmish) ai.Update(sim, subDt);
+            }
         }
 
         int fbW = 0, fbH = 0;

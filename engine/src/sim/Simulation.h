@@ -148,6 +148,7 @@ struct PlayerEconomy {
     // 4 build tabs: 0=Building, 1=Defense, 2=Infantry, 3=Vehicle/Air
     BuildQueueItem queues[4]{};
     bool queueActive[4]{false, false, false, false};
+    std::vector<std::string> pendingQueues[4]{}; // Classic RA2 multi-unit queue (+1 / Shift+Click +5)!
 
     // Superweapon readiness (0..1)
     bool  hasSuperweapon = false;
@@ -193,7 +194,9 @@ public:
 
     // Player / AI Commands
     uint32_t SpawnEntity(const std::string& defId, Faction faction, glm::vec2 xz, float headingRad, float buildProgress = 1.0f);
-    bool StartBuild(Faction faction, const std::string& defId);
+    bool StartBuild(Faction faction, const std::string& defId, int count = 1);
+    bool CancelBuild(Faction faction, const std::string& defId);
+    int  QueuedCount(Faction faction, const std::string& defId) const;
     static constexpr float BUILD_GRID_STEP = 5.0f;
     static glm::vec2 SnapToBuildGrid(glm::vec2 xz);
     PlacementStatus CheckPlacement(Faction faction, const std::string& defId, glm::vec2 rawXZ, glm::vec2& outSnappedXZ) const;

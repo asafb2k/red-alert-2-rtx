@@ -97,11 +97,16 @@ void SpatialAudioEngine::PlaySfx(SfxType type, const glm::vec3& worldPos, float 
     v.pitch = 0.92f + 0.16f * std::fabs(FastNoise(v.seed));
 
     switch (type) {
-        case SfxType::Cannon:        v.duration = 0.38f; break;
-        case SfxType::TeslaArc:      v.duration = 0.42f; break;
-        case SfxType::PrismBeam:     v.duration = 0.45f; break;
-        case SfxType::Explosion:     v.duration = 0.75f; break;
-        case SfxType::NukeBlast:     v.duration = 2.20f; v.gainL = volume * 0.9f; v.gainR = volume * 0.9f; break;
+        case SfxType::Cannon:          v.duration = 0.38f; break;
+        case SfxType::DualCannon:      v.duration = 0.48f; break;
+        case SfxType::TeslaArc:        v.duration = 0.42f; break;
+        case SfxType::PrismBeam:       v.duration = 0.45f; break;
+        case SfxType::Explosion:       v.duration = 0.75f; break;
+        case SfxType::NukeBlast:       v.duration = 2.20f; v.gainL = volume * 0.9f; v.gainR = volume * 0.9f; break;
+        case SfxType::KirovBomb:       v.duration = 1.15f; break;
+        case SfxType::ChronoWarp:      v.duration = 0.65f; break;
+        case SfxType::TerrorDrone:     v.duration = 0.44f; break;
+        case SfxType::BridgeCollapse:  v.duration = 1.40f; break;
         case SfxType::UiClick:         v.duration = 0.07f; break;
         case SfxType::BuildComplete:   v.duration = 0.35f; break;
         case SfxType::LowPower:        v.duration = 0.55f; break;
@@ -110,6 +115,10 @@ void SpatialAudioEngine::PlaySfx(SfxType type, const glm::vec3& worldPos, float 
         case SfxType::EvaUnderAttack:  v.duration = 0.58f; break;
         case SfxType::EvaInsufficient: v.duration = 0.30f; break;
         case SfxType::EvaPromoted:     v.duration = 0.48f; break;
+        case SfxType::SelectAck:       v.duration = 0.11f; break;
+        case SfxType::MoveAck:         v.duration = 0.14f; break;
+        case SfxType::AttackAck:       v.duration = 0.18f; break;
+        case SfxType::DeployAck:       v.duration = 0.22f; break;
     }
     voices_.push_back(v);
 }
@@ -123,6 +132,10 @@ void SpatialAudioEngine::PlayUi(SfxType type, float volume) {
     v.gainR = volume * 0.5f;
     v.seed = ++rng_ * 2654435761u;
     v.duration = (type == SfxType::UiClick) ? 0.06f
+               : (type == SfxType::SelectAck) ? 0.11f
+               : (type == SfxType::MoveAck) ? 0.14f
+               : (type == SfxType::AttackAck) ? 0.18f
+               : (type == SfxType::DeployAck) ? 0.22f
                : (type == SfxType::EvaWarning) ? 0.72f
                : (type == SfxType::EvaUnderAttack) ? 0.58f
                : (type == SfxType::EvaPromoted) ? 0.48f : 0.34f;
@@ -158,6 +171,68 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                 case SfxType::Cannon: {
                     float freq = (145.0f * std::exp(-t * 14.0f) + 38.0f) * v.pitch;
                     s = (std::sin(t * kTwoPi * freq) * 0.7f + FastNoise(v.seed) * 0.55f * std::exp(-t * 12.0f)) * env * env;
+                    break;
+                }
+                case SfxType::DualCannon: {
+                    // Twin-125mm Apocalypse staggered heavy cannon thump
+                    float t2 = std::max(0.0f, t - 0.075f);
+                    float f1 = (118.0f * std::exp(-t * 11.0f) + 30.0f) * v.pitch;
+                    float f2 = (112.0f * std::exp(-t2 * 11.0f) + 28.0f) * v.pitch;
+                    float th1 = std::sin(t * kTwoPi * f1) * std::exp(-t * 8.0f);
+                    float th2 = (t > 0.075f) ? (std::sin(t2 * kTwoPi * f2) * std::exp(-t2 * 8.0f)) : 0.0f;
+                    s = ((th1 + th2) * 0.65f + FastNoise(v.seed) * 0.45f * std::exp(-t * 9.0f)) * env;
+                    break;
+                }
+                case SfxType::KirovBomb: {
+                    // Descending bomb whistle -> heavy low-end impact boom
+                    if (normT < 0.42f) {
+                        float wf = 980.0f - 540.0f * (normT / 0.42f);
+                        s = std::sin(t * kTwoPi * wf) * 0.35f;
+                    } else {
+                        float bt = t - v.duration * 0.42f;
+                        float sub = std::sin(bt * kTwoPi * (46.0f + 25.0f * std::exp(-bt * 4.0f)));
+                        s = (sub * 0.75f + FastNoise(v.seed) * 0.70f) * env;
+                    }
+                    break;
+                }
+                case SfxType::ChronoWarp: {
+                    // Crystalline FM chrono-shimmer sweep
+                    float mod = std::sin(t * kTwoPi * 36.0f) * 180.0f;
+                    float cf = (520.0f + 680.0f * normT) * v.pitch + mod;
+                    s = (std::sin(t * kTwoPi * cf) * 0.55f + std::sin(t * kTwoPi * cf * 1.5f) * 0.30f) * env;
+                    break;
+                }
+                case SfxType::TerrorDrone: {
+                    // High-speed metallic spider skitter + drill burrow whine
+                    float clack = (std::fmod(t * 28.0f, 1.0f) < 0.35f) ? 1.0f : 0.25f;
+                    float whine = std::sin(t * kTwoPi * (640.0f + 420.0f * normT) * v.pitch);
+                    s = (whine * 0.48f + FastNoise(v.seed) * 0.42f * clack) * env;
+                    break;
+                }
+                case SfxType::BridgeCollapse: {
+                    // Heavy steel girder groan + foaming water splash
+                    float groan = std::sin(t * kTwoPi * (72.0f - 28.0f * normT)) * 0.65f;
+                    float splash = FastNoise(v.seed) * (0.45f + 0.55f * std::sin(normT * 3.14159f));
+                    s = (groan + splash * 0.75f) * env;
+                    break;
+                }
+                case SfxType::SelectAck: {
+                    s = std::sin(t * kTwoPi * 1120.0f) * env * 0.36f;
+                    break;
+                }
+                case SfxType::MoveAck: {
+                    float f = (normT < 0.5f) ? 784.0f : 988.0f;
+                    s = std::sin(t * kTwoPi * f) * env * 0.38f;
+                    break;
+                }
+                case SfxType::AttackAck: {
+                    float f = (normT < 0.5f) ? 620.0f : 495.0f;
+                    s = (std::sin(t * kTwoPi * f) * 0.65f + std::sin(t * kTwoPi * f * 1.5f) * 0.2f) * env * 0.42f;
+                    break;
+                }
+                case SfxType::DeployAck: {
+                    float f = 310.0f + 290.0f * normT;
+                    s = (std::sin(t * kTwoPi * f) * 0.55f + FastNoise(v.seed) * 0.22f) * env * 0.45f;
                     break;
                 }
                 case SfxType::TeslaArc: {
@@ -241,6 +316,48 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
     voices_.erase(std::remove_if(voices_.begin(), voices_.end(),
                                  [](const Voice& v) { return v.age >= v.duration; }),
                   voices_.end());
+}
+
+bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
+    const SfxType allTypes[] = {
+        SfxType::Cannon, SfxType::DualCannon, SfxType::TeslaArc, SfxType::PrismBeam,
+        SfxType::Explosion, SfxType::NukeBlast, SfxType::KirovBomb, SfxType::ChronoWarp,
+        SfxType::TerrorDrone, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete,
+        SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,
+        SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::SelectAck, SfxType::MoveAck,
+        SfxType::AttackAck, SfxType::DeployAck
+    };
+    bool prevMuted = muted_.load();
+    muted_.store(false);
+    std::vector<float> buf(512 * 2, 0.0f);
+    bool ok = true;
+    for (SfxType st : allTypes) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            voices_.clear();
+            Voice v{};
+            v.type = st;
+            v.duration = 0.35f;
+            v.gainL = 0.6f;
+            v.gainR = 0.6f;
+            v.pitch = 1.0f;
+            v.seed = 4242u;
+            voices_.push_back(v);
+        }
+        MixFrames(buf.data(), 512);
+        double energy = 0.0;
+        for (float sample : buf) {
+            if (!std::isfinite(sample)) { ok = false; break; }
+            energy += double(sample) * double(sample);
+        }
+        if (energy < 1e-6) ok = false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        voices_.clear();
+    }
+    muted_.store(prevMuted);
+    return ok;
 }
 
 } // namespace ra2r

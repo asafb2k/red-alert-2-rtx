@@ -387,6 +387,8 @@ void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         row("Ctrl+Click",           "Force-Fire on Ground or Destructible Bridge");
         row("Space / H / Home",     "Jump to Last EVA Alert / Jump to Home Base");
         row("F11 / F12",            "Atomic JSON QuickSave / QuickLoad Skirmish");
+        row("F2 / F3 / - +",        "Cinematic Orbit / Clean Photo Mode / Speed 0.5x-2x");
+        row("Shift+LMB / RMB Cameo","Queue +5 Units / Right-Click Cancel & Refund");
         row("F6 / F7-F10",          "Toggle Fog-of-War Shroud / Superweapon Payloads");
         row("R / V / Shift+1..4",   "Toggle Hardware RTX / Split-Wipe / Time of Day");
         row("ESC / M / F1",         "Tactical Pause Menu / Mute SFX / Toggle Help");
@@ -428,6 +430,16 @@ void HudOverlay::DrawTopRtxBar(uint32_t /*w*/, uint32_t h, HudInputState& state,
         if (ImGui::SmallButton("IRON [F10]")) state.requestDemoIron = true;
         ImGui::SameLine();
         if (ImGui::SmallButton(state.shroudEnabled ? "SHROUD: ON [F6]" : "SHROUD: OFF [F6]")) state.shroudEnabled = !state.shroudEnabled;
+        ImGui::SameLine();
+        char spdBuf[24];
+        snprintf(spdBuf, sizeof(spdBuf), "SPD:%.1fx", state.gameSpeed);
+        if (ImGui::SmallButton(spdBuf)) {
+            state.gameSpeed = (state.gameSpeed < 0.75f) ? 1.0f : ((state.gameSpeed < 1.5f) ? 2.0f : 0.5f);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton(state.cinematicCam ? "CAM:ORB [F2]" : "CAM:RTS [F2]")) state.cinematicCam = !state.cinematicCam;
+        ImGui::SameLine();
+        if (ImGui::SmallButton("PHOTO [F3]")) state.photoMode = !state.photoMode;
         ImGui::SameLine();
         if (ImGui::SmallButton(audio.IsMuted() ? "SFX: MUTE" : "SFX: ON")) audio.ToggleMute();
         ImGui::SameLine();
@@ -795,9 +807,14 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
                     state.repairMode = false;
                     state.sellMode = false;
                 } else {
-                    sim.StartBuild(state.playerFaction, def->id);
+                    int qty = ImGui::GetIO().KeyShift ? 5 : 1;
+                    sim.StartBuild(state.playerFaction, def->id, qty);
                 }
             }
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                sim.CancelBuild(state.playerFaction, def->id);
+            }
+            int qCount = sim.QueuedCount(state.playerFaction, def->id);
             bool hovered = ImGui::IsItemHovered();
 
             // Check Tech-Tree Prerequisite Satisfaction for Crisp Visual & Tooltip Feedback!
@@ -851,13 +868,21 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
             // Footer label bar
             dl->AddRectFilled(ImVec2(p0.x + 1, p0.y + cameoH), ImVec2(p1.x - 1, p1.y - 1), IM_COL32(10, 13, 19, 235));
 
-            // Cost badge (top-right pill)
+            // Cost badge (top-right pill) + Classic RA2 Queue Count Badge (top-left xN pill!)
             char costBuf[24];
             snprintf(costBuf, sizeof(costBuf), "$%d", def->cost);
             dl->AddRectFilled(ImVec2(p1.x - 46.0f * scale, p0.y + 3.0f * scale),
                               ImVec2(p1.x - 3.0f * scale, p0.y + 18.0f * scale), IM_COL32(8, 10, 14, 210), 2.0f);
             dl->AddText(ImGui::GetFont(), 12.0f * scale, ImVec2(p1.x - 43.0f * scale, p0.y + 4.0f * scale),
                         IM_COL32(255, 222, 72, 255), costBuf);
+            if (qCount > 0) {
+                char qBuf[16];
+                snprintf(qBuf, sizeof(qBuf), "x%d", qCount);
+                dl->AddRectFilled(ImVec2(p0.x + 3.0f * scale, p0.y + 3.0f * scale),
+                                  ImVec2(p0.x + 30.0f * scale, p0.y + 19.0f * scale), IM_COL32(20, 118, 225, 235), 2.0f);
+                dl->AddText(ImGui::GetFont(), 12.0f * scale, ImVec2(p0.x + 6.0f * scale, p0.y + 4.0f * scale),
+                            IM_COL32(255, 255, 255, 255), qBuf);
+            }
 
             // Unit short name in footer (fits full Allied/Soviet structure & unit names cleanly!)
             std::string shortNm = def->displayName;
@@ -1218,7 +1243,7 @@ void HudOverlay::Render(VkCommandBuffer cmd,
 
     if (state.mode == GameMode::Menu) {
         DrawMenuOverlay(width, height, state);
-    } else if (state.mode == GameMode::Skirmish || state.mode == GameMode::Showcase) {
+    } else if (!state.photoMode && (state.mode == GameMode::Skirmish || state.mode == GameMode::Showcase)) {
         DrawWorldOverlays(width, height, state, sim, scene);
         if (state.showTopBar) {
             DrawTopRtxBar(width, height, state, audio, timings, tlasTriangles);

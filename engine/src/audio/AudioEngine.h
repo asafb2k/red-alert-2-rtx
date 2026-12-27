@@ -10,10 +10,15 @@ namespace ra2r {
 
 enum class SfxType {
     Cannon,
+    DualCannon,
     TeslaArc,
     PrismBeam,
     Explosion,
     NukeBlast,
+    KirovBomb,
+    ChronoWarp,
+    TerrorDrone,
+    BridgeCollapse,
     UiClick,
     BuildComplete,
     LowPower,
@@ -21,7 +26,11 @@ enum class SfxType {
     EvaWarning,
     EvaUnderAttack,
     EvaInsufficient,
-    EvaPromoted
+    EvaPromoted,
+    SelectAck,
+    MoveAck,
+    AttackAck,
+    DeployAck
 };
 
 // Real miniaudio procedural spatial combat SFX & industrial march synth engine
@@ -41,6 +50,7 @@ public:
     float MasterVolume() const { return masterVolume_.load(); }
 
     void MixFrames(float* outStereo, uint32_t frameCount);
+    bool VerifyAudioPaletteOffline();
 
 private:
     struct Voice {

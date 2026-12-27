@@ -28,6 +28,9 @@ struct HudInputState {
     bool paused = false;
     bool showHelpOverlay = false;
     bool showSkirmishLobby = false;
+    float gameSpeed = 1.0f;        // 0.5x Slow-Mo | 1.0x Normal | 2.0x Fast
+    bool photoMode = false;        // F3: Clean Zero-HUD 4K Photo Mode
+    bool cinematicCam = false;     // F2: Free-Orbit Low Cinematic Camera
     BiomePreset biome = BiomePreset::Temperate;
     SkirmishSettings lobbySettings{};
 
