@@ -105,6 +105,8 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
          800, 5.0f, 240.0f, 5.4f, 2.8f, 6.5f, 0, WeaponKind::Rocket, 115.0f, 36.0f, 3.4f, false, true, false, false, false, false, 0.0f, "sov_war_factory"},
         {"sov_kirov", "ZEP", "Kirov Airship", Faction::Soviet, UnitCategory::Aircraft,
          2000, 8.5f, 1800.0f, 4.4f, 4.2f, 5.5f, 0, WeaponKind::Bomb, 160.0f, 12.0f, 2.4f, false, true, false, false, false, false, 15.0f, "sov_war_factory"},
+        {"sov_dreadnought", "DRED", "Dreadnought", Faction::Soviet, UnitCategory::Vehicle,
+         2000, 9.0f, 800.0f, 3.4f, 4.6f, 6.8f, 0, WeaponKind::DreadMissile, 195.0f, 60.0f, 4.8f, false, true, false, false, false, false, 0.0f, "sov_war_factory", MoveDomain::Naval},
     };
 
     // Enrich costs & HP from extracted RA2 rules.ini catalog when available

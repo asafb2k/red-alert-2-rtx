@@ -385,10 +385,12 @@ bool AssetLoader::LoadGLTF(const std::string& path,
                             }
                             matHcm = FindCompanionTexture(dir, mKey, "_hcm");
                             if (matHcm.empty()) {
-                                // Handle primary cab/hull sets whose HCM sits at <asset>_hcm.png (e.g. sov_demo_truck_CAB -> sov_demo_truck_hcm.png)
+                                // Handle primary cab/armor sets whose HCM sits at <asset>_hcm.png (e.g. sov_demo_truck_CAB, sov_dreadnought_ARMOR)
                                 std::string mKeyLow = ToLowerAscii(mKey);
                                 if (mKeyLow.size() > 4 && mKeyLow.compare(mKeyLow.size() - 4, 4, "_cab") == 0) {
                                     matHcm = FindCompanionTexture(dir, mKey.substr(0, mKey.size() - 4), "_hcm");
+                                } else if (mKeyLow.size() > 6 && mKeyLow.compare(mKeyLow.size() - 6, 6, "_armor") == 0) {
+                                    matHcm = FindCompanionTexture(dir, mKey.substr(0, mKey.size() - 6), "_hcm");
                                 }
                             }
                         }

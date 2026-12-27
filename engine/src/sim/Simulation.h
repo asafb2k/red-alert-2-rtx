@@ -75,6 +75,7 @@ struct Entity {
 };
 
 struct ActiveProjectile {
+    uint32_t id = 0;
     glm::vec3 pos;
     glm::vec3 vel;
     glm::vec3 targetPos;
@@ -84,6 +85,9 @@ struct ActiveProjectile {
     float splashRadius;
     float life;
     bool  isNuke = false;
+    bool  isCruiseMissile = false;
+    bool  isInterceptor = false;
+    uint32_t interceptTargetProjId = 0;
     uint32_t attackerId = 0;
 };
 
@@ -191,7 +195,9 @@ public:
     void InitCoastalHarborShowcase();
     void InitSentryHarborShowcase();
     void InitDemoTruckShowcase();
+    void InitDreadnoughtProofShowcase();
     bool DetonateDemoTruck(uint32_t entityId);
+    int  InterceptedMissiles() const { return interceptedMissiles_; }
     bool RunGameplaySelfTest(std::string& outReport);
 
     void SetEventLog(std::vector<BattleAudioEvent>* log) { eventLog_ = log; }
@@ -311,6 +317,8 @@ private:
     bool bridgeDestroyed_ = false;
 
     uint32_t nextEntityId_ = 1;
+    uint32_t nextProjId_ = 1;
+    int interceptedMissiles_ = 0;
     float simTime_ = 0.0f;
     float showcaseWaveTimer_ = 0.0f;
     float showcaseSuperTimer_ = 14.0f;

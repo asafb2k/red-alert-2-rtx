@@ -81,6 +81,8 @@ void Simulation::InitShowcaseBattle() {
     explosions_.clear();
     map_.Init();
     nextEntityId_ = 1;
+    nextProjId_ = 1;
+    interceptedMissiles_ = 0;
     simTime_ = 0.0f;
     showcaseWaveTimer_ = 0.0f;
     showcaseSuperTimer_ = 10.0f;
@@ -188,6 +190,8 @@ void Simulation::InitBattleReel() {
     explosions_.clear();
     map_.Init();
     nextEntityId_ = 1;
+    nextProjId_ = 1;
+    interceptedMissiles_ = 0;
     simTime_ = 0.0f;
     showcaseWaveTimer_ = 0.0f;
     showcaseSuperTimer_ = 999.0f;
@@ -511,6 +515,8 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     superweaponsEnabled_ = true;
     map_.Init(mapId);
     nextEntityId_ = 1;
+    nextProjId_ = 1;
+    interceptedMissiles_ = 0;
     simTime_ = 0.0f;
     showcaseMode_ = false;
     battleReelMode_ = false;
@@ -576,6 +582,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 28.5f,  24.0f}, -kPi * 0.5f);
         SpawnEntity("sov_apocalypse",      Faction::Soviet, { 34.0f,   0.0f}, -kPi * 0.5f);
         SpawnEntity("sov_kirov",           Faction::Soviet, { 28.0f,  -8.5f}, -kPi * 0.5f);
+        SpawnEntity("sov_dreadnought",     Faction::Soviet, { 13.5f, -42.0f},  0.0f);
         SpawnEntity("sov_conscript",       Faction::Soviet, { 27.5f, -20.5f}, -kPi * 0.5f);
         SpawnEntity("sov_conscript",       Faction::Soviet, { 27.5f,  20.5f}, -kPi * 0.5f);
 
@@ -1875,6 +1882,7 @@ void Simulation::UpdateEntities(float dt) {
             }
         }
         if (def->category == UnitCategory::Aircraft ||
+            def->moveDomain == MoveDomain::Naval ||
             (!e.lowPower && (e.defId == "all_weather_control" || e.defId == "all_chronosphere" ||
                              e.defId == "sov_iron_curtain" || e.defId == "all_conyard" ||
                              e.defId == "all_air_command"))) {
@@ -2039,6 +2047,41 @@ void Simulation::UpdateEntities(float dt) {
         // 4. Target Acquisition & Combat
         if (def->weapon == WeaponKind::None || e.lowPower) continue;
 
+        // Authentic RA2 Allied Patriot AA Counterplay: lock onto & intercept incoming Dreadnought cruise missiles mid-air!
+        if (e.defId == "all_patriot" && e.fireTimer <= 0.0f) {
+            const ActiveProjectile* threat = nullptr;
+            float bestD = 44.0f;
+            for (const auto& pr : projectiles_) {
+                if (!pr.isCruiseMissile || pr.faction == e.faction || pr.life <= 0.0f || pr.pos.y < 1.8f) continue;
+                float d = glm::length(glm::vec2(pr.pos.x - e.pos.x, pr.pos.z - e.pos.z));
+                if (d < bestD) { bestD = d; threat = &pr; }
+            }
+            if (threat) {
+                glm::vec3 muz = e.pos + glm::vec3(0.0f, 4.4f, 0.0f);
+                glm::vec3 d3 = threat->pos - muz;
+                e.turretYawRad = std::atan2(d3.x, d3.z);
+                e.fireTimer = 0.75f;
+                e.weaponGlow = 1.0f;
+                ActiveProjectile sam{};
+                sam.id = nextProjId_++;
+                sam.pos = muz;
+                sam.targetPos = threat->pos;
+                sam.vel = glm::normalize(d3) * 46.0f;
+                sam.faction = e.faction;
+                sam.kind = WeaponKind::Rocket;
+                sam.damage = 0.0f;
+                sam.splashRadius = 2.0f;
+                sam.life = 3.5f;
+                sam.isInterceptor = true;
+                sam.interceptTargetProjId = threat->id;
+                sam.attackerId = e.id;
+                projectiles_.push_back(sam);
+                if (audio_) audio_->PlaySfx(SfxType::Cannon, muz, 0.50f);
+                LogEvent("patriot_rocket", muz, 1.15f);
+                continue;
+            }
+        }
+
         Entity* tgt = (e.targetEntityId != 0) ? FindEntity(e.targetEntityId) : nullptr;
         if (tgt && tgt->faction == e.faction) tgt = nullptr;
 
@@ -2131,6 +2174,35 @@ void Simulation::UpdateEntities(float dt) {
                 ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
                 if (audio_) audio_->PlaySfx(SfxType::PrismBeam, muzzle, 0.60f);
                 LogEvent("prism_beam", muzzle, 1.15f);
+            } else if (def->weapon == WeaponKind::DreadMissile) {
+                // Signature RA2 Soviet Dreadnought Dual Arcing P-700 Heavy Cruise Missile Volley!
+                glm::vec3 fwd(std::sin(e.headingRad), 0.0f, std::cos(e.headingRad));
+                glm::vec3 right(std::cos(e.headingRad), 0.0f, -std::sin(e.headingRad));
+                constexpr float kCruiseG = 14.0f;
+                float flightT = std::clamp(horizDist / 17.5f, 1.85f, 3.60f);
+                for (int mi = 0; mi < 2; ++mi) {
+                    float side = (mi == 0) ? -1.15f : 1.15f;
+                    glm::vec3 startP = e.pos + fwd * 4.5f + right * side + glm::vec3(0.0f, 3.85f, 0.0f);
+                    glm::vec3 aimP   = hitPos + right * (side * 1.4f);
+                    glm::vec3 dVec   = aimP - startP;
+                    float fT = flightT + float(mi) * 0.22f; // slight staggered dual salvo!
+                    ActiveProjectile cm{};
+                    cm.id = nextProjId_++;
+                    cm.pos = startP;
+                    cm.targetPos = aimP;
+                    cm.vel = {dVec.x / fT, (dVec.y + 0.5f * kCruiseG * fT * fT) / fT, dVec.z / fT};
+                    cm.faction = e.faction;
+                    cm.kind = WeaponKind::DreadMissile;
+                    cm.damage = def->damage * vetDmgMult;
+                    cm.splashRadius = 5.5f;
+                    cm.life = fT + 1.5f;
+                    cm.isCruiseMissile = true;
+                    cm.attackerId = e.id;
+                    projectiles_.push_back(cm);
+                    explosions_.push_back({startP, {1.0f, 0.65f, 0.18f}, 2.2f, 0.0f, 0.65f, false});
+                }
+                if (audio_) audio_->PlaySfx(SfxType::CruiseMissileLaunch, e.pos + glm::vec3(0, 4.0f, 0), 0.78f);
+                LogEvent("patriot_rocket", e.pos + glm::vec3(0, 4.0f, 0), 1.45f);
             } else if (def->weapon == WeaponKind::Demolition) {
                 // Authentic RA2 Demolition Truck: detonates tactical-nuke warhead upon reaching target!
                 DetonateDemoTruck(e.id);
@@ -2285,10 +2357,45 @@ void Simulation::UpdateEntities(float dt) {
 }
 
 void Simulation::UpdateProjectiles(float dt) {
+    // 1. Mid-Air Patriot SAM Intercepts vs Incoming Dreadnought Cruise Missiles!
+    for (auto& p : projectiles_) {
+        if (!p.isInterceptor || p.life <= 0.0f || p.interceptTargetProjId == 0u) continue;
+        ActiveProjectile* tgtP = nullptr;
+        for (auto& cand : projectiles_) {
+            if (cand.id == p.interceptTargetProjId && cand.isCruiseMissile && cand.life > 0.0f) {
+                tgtP = &cand;
+                break;
+            }
+        }
+        if (!tgtP) { p.life = -1.0f; continue; }
+        glm::vec3 d = tgtP->pos - p.pos;
+        float dist = glm::length(d);
+        if (dist < 3.8f) {
+            glm::vec3 mid = (p.pos + tgtP->pos) * 0.5f;
+            p.life = -1.0f;
+            tgtP->life = -1.0f;
+            interceptedMissiles_++;
+            explosions_.push_back({mid, {1.0f, 0.85f, 0.42f}, 3.8f, 0.0f, 1.05f, false});
+            popups_.push_back({mid + glm::vec3(0.0f, 1.8f, 0.0f), "MISSILE INTERCEPTED!", {0.42f, 0.90f, 1.0f}, 0.0f, 2.2f});
+            if (audio_) audio_->PlaySfx(SfxType::Explosion, mid, 0.60f);
+            LogEvent("explosion", mid, 1.15f);
+        } else {
+            p.targetPos = tgtP->pos;
+            p.vel = (d / dist) * 46.0f;
+        }
+    }
+
     for (size_t i = 0; i < projectiles_.size(); ) {
         auto& p = projectiles_[i];
-        // Graceful arcing guidance for Patriot SAM & V3 rockets!
-        if (p.kind == WeaponKind::Rocket && !p.isNuke) {
+        if (p.life <= -0.5f) {
+            projectiles_.erase(projectiles_.begin() + i);
+            continue;
+        }
+        if (p.isCruiseMissile) {
+            // High ballistic arc gravity for Dreadnought P-700 heavy cruise missiles!
+            p.vel.y -= 14.0f * dt;
+        } else if (p.kind == WeaponKind::Rocket && !p.isNuke && !p.isInterceptor) {
+            // Graceful arcing guidance for Patriot SAM & V3 rockets!
             glm::vec3 toTgt = p.targetPos - p.pos;
             float dist = glm::length(toTgt);
             if (dist > 0.5f) {
@@ -2301,7 +2408,11 @@ void Simulation::UpdateProjectiles(float dt) {
         p.life -= dt;
         float groundY = BattlefieldMap::HeightAt(p.pos.x, p.pos.z);
 
-        bool impact = (p.life <= 0.0f || p.pos.y <= groundY + 0.35f || glm::length(p.pos - p.targetPos) < 1.35f);
+        bool impact = !p.isInterceptor && (p.life <= 0.0f || p.pos.y <= groundY + 0.35f || glm::length(p.pos - p.targetPos) < 1.35f);
+        if (p.isInterceptor && p.life <= 0.0f) {
+            projectiles_.erase(projectiles_.begin() + i);
+            continue;
+        }
         if (impact) {
             glm::vec3 hitP = {p.pos.x, std::max(p.pos.y, groundY + 0.4f), p.pos.z};
             if (p.isNuke) {
@@ -2884,6 +2995,75 @@ void Simulation::InitDemoTruckShowcase() {
     RA2R_INFO("Simulation: Gold #36 sov_demo_truck Showcase initialized (6x6 Charge + Iron Curtain + Live Tactical-Nuke Detonation)");
 }
 
+void Simulation::InitDreadnoughtProofShowcase() {
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    showcaseMode_ = true;
+
+    // 1. Hero Gold #37 Soviet Dreadnought v3.6 (DRED, 9.23/10, 400k tris!) cruising through Coastal Harbor Basin's deep sea channel!
+    uint32_t heroDred = 0;
+    for (auto& e : entities_) {
+        if (e.defId == "sov_dreadnought") {
+            heroDred = e.id;
+            e.pos = {12.2f, BattlefieldMap::WATER_LEVEL, -1.8f};
+            e.headingRad = -2.05f; // majestic 3/4 broadside sailing NW-W past Violet Gem Island (100% uncropped!)
+            e.rotorSpinRad = 1.2f;
+            e.fireTimer = 4.2f;    // stowed rail missiles just launched!
+        }
+    }
+    if (heroDred == 0) {
+        heroDred = SpawnEntity("sov_dreadnought", Faction::Soviet, {12.2f, -1.8f}, -2.05f);
+        if (Entity* d = FindEntity(heroDred)) d->fireTimer = 4.2f;
+    }
+    // Second battle-scarred _D Soviet Dreadnought steaming cleanly in open sunlit North Harbor Basin well clear of the bridge!
+    uint32_t northDred = SpawnEntity("sov_dreadnought", Faction::Soviet, {5.5f, -45.0f}, -1.75f);
+    if (Entity* d = FindEntity(northDred)) d->hp = d->maxHp * 0.42f;
+
+    // 2. Twin Blazing Arcing P-700 Cruise Missiles soaring high over Coastal Harbor Basin toward the Allied Coast!
+    auto pushArcCruise = [&](glm::vec3 pos, glm::vec3 vel, glm::vec3 tgt) {
+        ActiveProjectile cm{};
+        cm.id = nextProjId_++;
+        cm.pos = pos;
+        cm.vel = vel;
+        cm.targetPos = tgt;
+        cm.faction = Faction::Soviet;
+        cm.kind = WeaponKind::DreadMissile;
+        cm.damage = 195.0f;
+        cm.splashRadius = 5.5f;
+        cm.life = 4.0f;
+        cm.isCruiseMissile = true;
+        projectiles_.push_back(cm);
+    };
+    // Lead missile arching high over West Bay heading into Allied West Coast fortress
+    pushArcCruise({-7.0f, 14.5f, -11.5f}, {-14.0f, 1.5f, -3.5f}, {-34.5f, 1.5f, -11.0f});
+    // Second staggered missile climbing cleanly off the hero Dreadnought's twin crimson launch rails
+    pushArcCruise({ 4.5f, 11.2f,  -5.5f}, {-13.5f, 6.8f, -3.2f}, {-26.5f, 1.5f, -17.5f});
+    // Launch rail ignition exhaust puff on Dreadnought midships
+    explosions_.push_back({{10.2f, 4.4f, -3.8f}, {1.0f, 0.65f, 0.18f}, 2.3f, 0.18f, 1.4f, false});
+
+    // 3. Allied Patriot SAM Skyward Counter-Fire + Crisp Mid-Air Intercept Burst over the Harbor!
+    ActiveProjectile sam{};
+    sam.id = nextProjId_++;
+    sam.pos = {-20.5f, 8.8f, 0.5f};
+    sam.vel = glm::normalize(glm::vec3(-7.0f, 14.5f, -11.5f) - sam.pos) * 26.0f;
+    sam.targetPos = {-7.0f, 14.5f, -11.5f};
+    sam.faction = Faction::Allies;
+    sam.kind = WeaponKind::Rocket;
+    sam.life = 3.0f;
+    sam.isInterceptor = true;
+    sam.interceptTargetProjId = 0u; // cinematic counter-fire arc visible across warmup frames
+    projectiles_.push_back(sam);
+
+    // Mid-air intercept explosion puff high above West Bay!
+    explosions_.push_back({{-15.5f, 12.6f, -14.5f}, {1.0f, 0.85f, 0.42f}, 3.2f, 0.22f, 1.8f, false});
+    popups_.push_back({{-15.5f, 15.0f, -14.5f}, "MISSILE INTERCEPTED!", {0.42f, 0.90f, 1.0f}, 0.0f, 3.0f});
+
+    for (auto& e : entities_) {
+        if (e.defId != "sov_dreadnought") e.fireTimer = 10.0f;
+    }
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #37 sov_dreadnought Naval Proof Showcase initialized (Coastal Harbor Basin + Dual P-700 + Patriot Intercept)");
+}
+
 bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     InitSkirmish(Faction::Allies);
     bool allOk = true;
@@ -3455,17 +3635,17 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     log += spdOk ? "[PASS] Game Speed 0.5x/1x/2x & Photo/Cinematic Camera Modes\n"
                  : "[FAIL] Game Speed Scaling\n";
 
-    // 33. Test Full Procedural 48kHz Stereo Audio Palette Coverage (All 24 SfxTypes Offline MixFrames)!
+    // 33. Test Full Procedural 48kHz Stereo Audio Palette Coverage (All 25 SfxTypes Offline MixFrames)!
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (24/24 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (25/25 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
-    bool ready4k = !entities_.empty() && rules_.AllDefs().size() >= 38;
+    bool ready4k = !entities_.empty() && rules_.AllDefs().size() >= 39;
     allOk = allOk && ready4k;
-    log += ready4k ? "[PASS] Clean Zero-Error 4K Frame State & 38-Element Roster Verified\n"
+    log += ready4k ? "[PASS] Clean Zero-Error 4K Frame State & 39-Element Roster Verified\n"
                    : "[FAIL] 4K Frame State Readiness\n";
 
     // 35. Test Multi-Map Lobby Switch (River Crossing <-> Coastal Harbor Basin) + QuickSave Map Parity!
@@ -3621,6 +3801,81 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && icChargeOk;
     log += icChargeOk ? "[PASS] Iron-Curtained Demo Truck Invulnerable Charge\n"
                       : "[FAIL] Iron-Curtained Demo Truck Charge\n";
+
+    // 41. Test Gold #37 sov_dreadnought (DRED) Naval Sailing + RADAR_0 Spin + Dual Arcing P-700 Volley + _D/_HULK!
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    // Remove Allied Patriots & pre-spawned Dreadnought for clean isolated sailing & ballistic P-700 volley test!
+    entities_.erase(std::remove_if(entities_.begin(), entities_.end(),
+                                   [](const Entity& e) { return e.defId == "all_patriot" || e.defId == "sov_dreadnought"; }),
+                    entities_.end());
+    uint32_t dredId = SpawnEntity("sov_dreadnought", Faction::Soviet, {-13.5f, -52.0f}, 0.0f);
+    if (Entity* dr = FindEntity(dredId)) dr->fireTimer = 10.0f; // hold fire during sailing test!
+    OrderMove({dredId}, {-13.5f, -38.0f});
+    bool sailedInDeep = false, radarSpunDred = false;
+    for (int step = 0; step < 30; ++step) {
+        Tick(0.05f);
+        if (Entity* dr = FindEntity(dredId)) {
+            if (dr->pos.z > -50.0f && map_.IsDeepWater(dr->pos.x, dr->pos.z)) sailedInDeep = true;
+            if (dr->rotorSpinRad > 0.4f) radarSpunDred = true;
+        }
+    }
+    uint32_t coastTgt = SpawnEntity("all_power_plant", Faction::Allies, {-30.0f, -40.0f}, 0.0f);
+    float coastHp0 = FindEntity(coastTgt) ? FindEntity(coastTgt)->hp : 750.0f;
+    projectiles_.clear();
+    if (Entity* dr = FindEntity(dredId)) dr->fireTimer = 0.0f; // ready for immediate dual P-700 salvo!
+    OrderAttack({dredId}, coastTgt);
+    int maxCruiseAirborne = 0;
+    bool upwardArcSeen = false;
+    for (int step = 0; step < 110; ++step) {
+        Tick(0.05f);
+        int curCm = 0;
+        for (const auto& pr : projectiles_) {
+            if (pr.isCruiseMissile) {
+                curCm++;
+                if (pr.vel.y > 4.0f) upwardArcSeen = true;
+            }
+        }
+        maxCruiseAirborne = std::max(maxCruiseAirborne, curCm);
+        if (!FindEntity(coastTgt) || FindEntity(coastTgt)->hp < coastHp0 - 150.0f) break;
+    }
+    bool coastHit = (!FindEntity(coastTgt) || FindEntity(coastTgt)->hp < coastHp0 - 150.0f);
+    Entity* drPtr = FindEntity(dredId);
+    bool drDmgOk = false, drHulkOk = false;
+    if (drPtr) {
+        ApplyDamage(*drPtr, drPtr->maxHp * 0.60f, drPtr->pos);
+        drDmgOk = (!drPtr->isHulk && drPtr->hp < drPtr->maxHp * 0.5f);
+        ApplyDamage(*drPtr, drPtr->maxHp * 0.60f, drPtr->pos);
+        for (const auto& e : entities_) if (e.id == dredId && e.isHulk && e.hp <= 0.0f) drHulkOk = true;
+    }
+    bool dredOk = sailedInDeep && radarSpunDred && (maxCruiseAirborne >= 2) && upwardArcSeen && coastHit && drDmgOk && drHulkOk;
+    allOk = allOk && dredOk;
+    if (dredOk) {
+        log += "[PASS] Gold #37 sov_dreadnought Naval Sailing + RADAR_0 + Dual Arcing P-700 Volley\n";
+    } else {
+        char dbuf[160];
+        snprintf(dbuf, sizeof(dbuf), "[FAIL] Gold #37 sov_dreadnought (sail=%d rad=%d cm=%d arc=%d hit=%d dmg=%d hulk=%d)\n",
+                 sailedInDeep, radarSpunDred, maxCruiseAirborne, upwardArcSeen, coastHit, drDmgOk, drHulkOk);
+        log += dbuf;
+    }
+
+    // 42. Test Authentic RA2 Allied Patriot Mid-Air Intercept vs Incoming Dreadnought Cruise Missile!
+    InitSkirmish(Faction::Allies, MapId::CoastalHarbor);
+    uint32_t dredAttacker = SpawnEntity("sov_dreadnought", Faction::Soviet, {13.5f, -8.0f}, -kPi * 0.5f);
+    uint32_t patTarget    = SpawnEntity("all_power_plant", Faction::Allies, {-32.0f, -8.0f}, 0.0f);
+    SpawnEntity("all_patriot", Faction::Allies, {-26.5f, -12.0f}, kPi * 0.5f);
+    SpawnEntity("all_patriot", Faction::Allies, {-26.5f,  -4.0f}, kPi * 0.5f);
+    OrderAttack({dredAttacker}, patTarget);
+    int preIntercept = interceptedMissiles_;
+    bool samLaunched = false;
+    for (int step = 0; step < 90; ++step) {
+        Tick(0.05f);
+        for (const auto& pr : projectiles_) if (pr.isInterceptor) samLaunched = true;
+        if (interceptedMissiles_ > preIntercept) break;
+    }
+    bool interceptOk = samLaunched && (interceptedMissiles_ > preIntercept);
+    allOk = allOk && interceptOk;
+    log += interceptOk ? "[PASS] Allied Patriot Mid-Air Intercept vs Dreadnought Missile\n"
+                       : "[FAIL] Allied Patriot Mid-Air Intercept\n";
 
     outReport = log;
     return allOk;
