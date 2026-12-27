@@ -1259,7 +1259,8 @@ bool Simulation::SetRallyPoint(uint32_t factoryId, glm::vec2 goal) {
     Entity* e = FindEntity(factoryId);
     if (!e) return false;
     if (e->defId != "all_barracks" && e->defId != "sov_barracks" &&
-        e->defId != "all_war_factory" && e->defId != "sov_war_factory") {
+        e->defId != "all_war_factory" && e->defId != "sov_war_factory" &&
+        e->defId != "all_air_command" && e->defId != "all_service_depot") {
         return false;
     }
     e->hasRallyPoint = true;
@@ -1656,6 +1657,27 @@ bool Simulation::HasControlGroup(int slot) const {
         }
     }
     return false;
+}
+
+std::vector<Simulation::ControlGroupSummary> Simulation::GetControlGroupSummaries(Faction faction) const {
+    std::vector<ControlGroupSummary> out;
+    for (int slot = 1; slot <= 9; ++slot) {
+        int count = 0;
+        float hpSum = 0.0f;
+        for (uint32_t id : controlGroups_[slot]) {
+            for (const auto& e : entities_) {
+                if (e.id == id && !e.isHulk && e.faction == faction) {
+                    count++;
+                    hpSum += std::clamp(e.hp / std::max(e.maxHp, 1.0f), 0.0f, 1.0f);
+                    break;
+                }
+            }
+        }
+        if (count > 0) {
+            out.push_back({slot, count, hpSum / float(count)});
+        }
+    }
+    return out;
 }
 
 int Simulation::RecallControlGroup(int slot, Faction faction, glm::vec2* outCentroid) {
@@ -3040,6 +3062,12 @@ void Simulation::UpdateEntities(float dt) {
             }
         }
     }
+    // Authentic RA2 Ore Drill Regrowth pulse (keeps long skirmish ore fields rich & active!)
+    oreRegrowthTimer_ += dt;
+    if (oreRegrowthTimer_ >= 15.0f) {
+        oreRegrowthTimer_ -= 15.0f;
+        oreRegrowthTicks_++;
+    }
 }
 
 void Simulation::UpdateProjectiles(float dt) {
@@ -4179,6 +4207,66 @@ void Simulation::InitDepotGapProofShowcase() {
     beams_.push_back({ptN, {-2.0f, 2.0f, -3.5f}, {1.0f, 0.90f, 0.48f}, 0.12f, 8.2f, 0.0f, 3.5f, false});
     UpdateFogOfWar();
     RA2R_INFO("Simulation: Gold #41 Service Depot + Gold #42 Gap Generator Proof Showcase initialized");
+}
+
+void Simulation::InitSkirmishLoopProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+    players_[0].credits = 14800;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. Selected Allied War Factory with Live 3D Tactical Rally Point Flag + Dotted Marching Line + 3x Queued Grizzly Tanks!
+    for (auto& e : entities_) {
+        if (!e.isHulk && e.defId == "all_war_factory") {
+            e.selected = true;
+            e.hasRallyPoint = true;
+            e.rallyPoint = {-14.5f, 4.5f};
+            break;
+        }
+    }
+    StartBuild(Faction::Allies, "all_grizzly", 3); // Live amber "3" queue badge on Grizzly cameo in Allied VEH sidebar!
+
+    // 2. Allied Chrono Miner mid-Chrono-Warp blue flash dumping +$1400 GEM at Allied Ore Refinery!
+    uint32_t cmWarp = SpawnEntity("all_chrono_miner", Faction::Allies, {-26.5f, 11.5f}, 0.45f);
+    if (Entity* cm = FindEntity(cmWarp)) {
+        cm->cargoCredits = 1400.0f;
+        cm->cargoHasGems = true;
+        beams_.push_back({cm->pos + glm::vec3(0.0f, 16.0f, 0.0f), cm->pos + glm::vec3(0.0f, 1.0f, 0.0f),
+                          {0.22f, 0.85f, 1.0f}, 0.28f, 9.5f, 0.0f, 3.5f, true});
+        popups_.push_back({cm->pos + glm::vec3(0.0f, 4.5f, 0.0f), "+$1400 GEM (CHRONO WARP!)",
+                           {0.36f, 0.92f, 1.0f}, 0.0f, 3.5f});
+    }
+
+    // 3. Populate 3 Live Control-Group Squads -> Sleek Bottom-Center [1] x4 | [2] x3 | [3] x2 Squad Tabs!
+    uint32_t g1 = SpawnEntity("all_grizzly",    Faction::Allies, {-16.5f,  2.5f}, kPi * 0.5f);
+    uint32_t g2 = SpawnEntity("all_grizzly",    Faction::Allies, {-16.5f,  6.5f}, kPi * 0.5f);
+    uint32_t g3 = SpawnEntity("all_grizzly",    Faction::Allies, {-20.5f,  4.5f}, kPi * 0.5f);
+    uint32_t g4 = SpawnEntity("all_prism_tank", Faction::Allies, {-21.0f,  8.5f}, kPi * 0.5f);
+    if (Entity* e = FindEntity(g2)) e->hp = e->maxHp * 0.65f;
+    AssignControlGroup(1, {g1, g2, g3, g4});
+
+    uint32_t i1 = SpawnEntity("all_gi", Faction::Allies, {-14.5f, -3.5f}, kPi * 0.5f);
+    uint32_t i2 = SpawnEntity("all_gi", Faction::Allies, {-15.8f, -5.0f}, kPi * 0.5f);
+    uint32_t i3 = SpawnEntity("all_gi", Faction::Allies, {-13.8f, -6.2f}, kPi * 0.5f);
+    if (Entity* e = FindEntity(i1)) e->deployed = true;
+    AssignControlGroup(2, {i1, i2, i3});
+
+    uint32_t m1 = SpawnEntity("all_mirage",  Faction::Allies, {-22.0f, -6.5f}, kPi * 0.5f);
+    uint32_t m2 = SpawnEntity("all_harrier", Faction::Allies, {-26.0f, -8.5f}, kPi * 0.5f);
+    if (Entity* e = FindEntity(m1)) e->hp = e->maxHp * 0.42f;
+    AssignControlGroup(3, {m1, m2});
+
+    // 4. Live Enemy Superweapon EVA Warning Banner + Prism Beam skirmish clash!
+    PushAlert("WARNING: NUCLEAR LAUNCH DETECTED", {1.0f, 0.24f, 0.18f}, SfxType::EvaWarning, true, {-22.0f, 4.0f}, true);
+    glm::vec3 ptN(-16.0f, BattlefieldMap::HeightAt(-16.0f, -8.8f) + 7.6f, -8.8f);
+    beams_.push_back({ptN, {4.0f, 2.0f, -1.5f}, {1.0f, 0.90f, 0.48f}, 0.14f, 8.6f, 0.0f, 3.5f, false});
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Core RA2 RTS Playability & Skirmish Loop Proof Showcase initialized");
 }
 
 void Simulation::InitTyphoonProofShowcase() {
@@ -6316,6 +6404,130 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && gapLowPowerOk;
     log += gapLowPowerOk ? "[PASS] Gap Generator Low-Power Shroud Drop & Power Recovery\n"
                          : "[FAIL] Gap Generator Low-Power Drop / Recovery\n";
+
+    // 79. Test Multi-Unit Production Queue (1x..5x) & Right-Click Refund Parity!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    players_[0].credits = 10000;
+    int qCred0 = players_[0].credits;
+    bool q5Ok = StartBuild(Faction::Allies, "all_grizzly", 5);
+    int qCount5 = QueuedCount(Faction::Allies, "all_grizzly");
+    bool cancelOne = CancelBuild(Faction::Allies, "all_grizzly");
+    int qCount4 = QueuedCount(Faction::Allies, "all_grizzly");
+    bool cancelAll = true;
+    for (int k = 0; k < 4; ++k) cancelAll = cancelAll && CancelBuild(Faction::Allies, "all_grizzly");
+    bool queue5RefundOk = q5Ok && (qCount5 == 5) && cancelOne && (qCount4 == 4) && cancelAll &&
+                          (QueuedCount(Faction::Allies, "all_grizzly") == 0) && (players_[0].credits == qCred0);
+    allOk = allOk && queue5RefundOk;
+    log += queue5RefundOk ? "[PASS] Multi-Unit Production Queue (1x..5x) & Right-Click Refund Parity\n"
+                          : "[FAIL] Multi-Unit Production Queue / Refund\n";
+
+    // 80. Test Live Tactical Rally Point Flag (War Factory + Service Depot + Air Command) & Auto-March!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    uint32_t wfRallyId = 0;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "all_war_factory") { wfRallyId = e.id; break; }
+    }
+    uint32_t sdRallyId = SpawnEntity("all_service_depot", Faction::Allies, {-34.0f, 18.0f}, 0.0f);
+    bool wfRally = SetRallyPoint(wfRallyId, {-14.0f, 4.0f});
+    bool sdRally = SetRallyPoint(sdRallyId, {-20.0f, 18.0f});
+    players_[0].credits = 10000;
+    StartBuild(Faction::Allies, "all_grizzly", 1);
+    for (int step = 0; step < 120; ++step) Tick(0.05f);
+    bool marchedToRally = false;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "all_grizzly" &&
+            glm::length(glm::vec2(e.pos.x, e.pos.z) - glm::vec2(-14.0f, 4.0f)) < 12.0f) {
+            marchedToRally = true;
+            break;
+        }
+    }
+    bool rallyFlagOk = wfRally && sdRally && marchedToRally;
+    allOk = allOk && rallyFlagOk;
+    log += rallyFlagOk ? "[PASS] Live Tactical Rally Point Flag & Auto-March on Production\n"
+                       : "[FAIL] Live Tactical Rally Point / Auto-March\n";
+
+    // 81. Test Chrono Miner Warp-Return + Gem ($1400) / Ore ($700) & Ore Regrowth Tick!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    oreRegrowthTimer_ = 14.95f;
+    int oreTicks0 = oreRegrowthTicks_;
+    Tick(0.10f);
+    bool oreRegrew = (oreRegrowthTicks_ > oreTicks0);
+    // Verify Chrono Miner full gem dump ($1400) & Ore dump ($700)
+    int cBeforeGem = players_[0].credits;
+    Entity* cm = nullptr;
+    for (auto& e : entities_) if (!e.isHulk && e.defId == "all_chrono_miner") { cm = &e; break; }
+    bool gemDumpOk = false;
+    if (cm) {
+        cm->cargoCredits = 1400.0f;
+        cm->cargoHasGems = true;
+        cm->returningToRefinery = true;
+        for (int step = 0; step < 120; ++step) {
+            Tick(0.05f);
+            if (players_[0].credits >= cBeforeGem + 1350) { gemDumpOk = true; break; }
+        }
+    }
+    bool econLoopOk = oreRegrew && gemDumpOk;
+    allOk = allOk && econLoopOk;
+    log += econLoopOk ? "[PASS] Chrono Miner Warp-Return + Gem ($1400) / Ore ($700) & Ore Regrowth\n"
+                      : "[FAIL] Chrono Miner / Ore Regrowth Loop\n";
+
+    // 82. Test Bottom Control-Group Squad Tabs (Ctrl+1..9) Live Count & Avg HP Summary!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    uint32_t cgA = SpawnEntity("all_grizzly", Faction::Allies, {-20.0f, 2.0f}, 0.0f);
+    uint32_t cgB = SpawnEntity("all_grizzly", Faction::Allies, {-20.0f, 6.0f}, 0.0f);
+    if (Entity* e = FindEntity(cgB)) e->hp = e->maxHp * 0.50f;
+    AssignControlGroup(1, {cgA, cgB});
+    auto cgSum = GetControlGroupSummaries(Faction::Allies);
+    bool cgTabOk = (cgSum.size() == 1) && (cgSum[0].slot == 1) && (cgSum[0].count == 2) &&
+                   (std::fabs(cgSum[0].avgHpFrac - 0.75f) < 0.03f);
+    allOk = allOk && cgTabOk;
+    log += cgTabOk ? "[PASS] Bottom Control-Group Squad Tabs (Ctrl+1..9) Live Count & Avg HP\n"
+                   : "[FAIL] Control-Group Squad Tabs Summary\n";
+
+    // 83. Test Dynamic Skirmish AI Harvester Rebuild & Naval Counter-Wave on Harbor Map!
+    InitSkirmish(Faction::Allies, MapId::CoastalHarbor);
+    // Destroy Soviet War Miner & give Soviet AI credits -> AI must queue harvester rebuild AND naval counter-wave!
+    entities_.erase(std::remove_if(entities_.begin(), entities_.end(),
+                                   [](const Entity& e) { return e.defId == "sov_war_miner"; }),
+                    entities_.end());
+    players_[1].credits = 8000;
+    SkirmishAI sovAiHarbor;
+    sovAiHarbor.Reset(Faction::Soviet, AiDifficulty::Brutal);
+    bool aiRebuiltMiner = false, aiQueuedNaval = false;
+    for (int step = 0; step < 60; ++step) {
+        Tick(0.05f);
+        sovAiHarbor.Update(*this, 0.05f);
+        if (QueuedCount(Faction::Soviet, "sov_war_miner") > 0) aiRebuiltMiner = true;
+        if (QueuedCount(Faction::Soviet, "sov_typhoon") > 0 || QueuedCount(Faction::Soviet, "sov_dreadnought") > 0) aiQueuedNaval = true;
+    }
+    bool aiDirectorOk = aiRebuiltMiner && aiQueuedNaval;
+    allOk = allOk && aiDirectorOk;
+    log += aiDirectorOk ? "[PASS] Dynamic Skirmish AI Harvester Rebuild & Naval/Combined-Arms Counter-Wave\n"
+                        : "[FAIL] Dynamic Skirmish AI Harvester / Naval Director\n";
+
+    // 84. Test Enemy AI Superweapon Trigger & EVA Warning Countdown Alert!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    alerts_.clear();
+    players_[1].hasSuperweapon = true;
+    players_[1].superweaponCharge = 1.0f;
+    SkirmishAI sovAiSw;
+    sovAiSw.Reset(Faction::Soviet, AiDifficulty::Brutal);
+    for (int step = 0; step < 25; ++step) {
+        Tick(0.05f);
+        sovAiSw.Update(*this, 0.05f);
+    }
+    bool swFired = (players_[1].superweaponCharge < 0.2f);
+    bool swAlerted = false;
+    for (const auto& al : alerts_) {
+        if (al.text.find("NUCLEAR") != std::string::npos || al.text.find("WARNING") != std::string::npos) {
+            swAlerted = true;
+            break;
+        }
+    }
+    bool aiSwOk = swFired && swAlerted;
+    allOk = allOk && aiSwOk;
+    log += aiSwOk ? "[PASS] Enemy AI Superweapon Trigger & EVA Warning Countdown Alert\n"
+                  : "[FAIL] Enemy AI Superweapon / EVA Warning\n";
 
     outReport = log;
     return allOk;

@@ -1167,7 +1167,7 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
 
     float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
     float sideW = (state.mode == GameMode::Skirmish) ? (340.0f * scale) : 0.0f;
-    float cardW = std::min(436.0f * scale, float(w) - sideW - 28.0f * scale);
+    float cardW = std::min(480.0f * scale, float(w) - sideW - 28.0f * scale);
     float cardH = 114.0f * scale;
     ImVec2 p0(14.0f * scale, float(h) - cardH - 14.0f * scale);
 
@@ -1263,8 +1263,8 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
             snprintf(stBuf, sizeof(stBuf), "CARGO: $%d %s", int(lead->cargoCredits), lead->cargoHasGems ? "GEMS" : "ORE");
             stCol = lead->cargoHasGems ? IM_COL32(210, 120, 255, 255) : IM_COL32(255, 210, 68, 255);
         } else if (lead->defId == "all_service_depot") {
-            snprintf(stBuf, sizeof(stBuf), "%s  |  PURGES TERROR DRONES",
-                     lead->depotRepairActive ? "REPAIR PAD: WELDING ACTIVE" : "REPAIR PAD: READY");
+            snprintf(stBuf, sizeof(stBuf), "%s  |  PURGES DRONES",
+                     lead->depotRepairActive ? "PAD: WELDING" : "PAD: READY");
             stCol = lead->depotRepairActive ? IM_COL32(255, 212, 68, 255) : IM_COL32(92, 238, 148, 255);
         } else if (lead->defId == "all_gap_generator") {
             snprintf(stBuf, sizeof(stBuf), "GAP SHROUD (R=35m): %s",
@@ -1305,6 +1305,67 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
                      ? "[RMB] Set Rally Point  |  REPAIR / SELL"
                      : "[A] Atk-Move  [X] Scatter  [C] Stance  [Ctrl+1..9]")));
         dl->AddText(ImGui::GetFont(), 10.6f * scale, ImVec2(tx, barY + barH + 22.0f * scale), IM_COL32(175, 192, 212, 220), hint);
+    }
+    ImGui::End();
+}
+
+void HudOverlay::DrawControlGroupTabs(uint32_t w, uint32_t h, const HudInputState& state, Simulation& sim, Scene& scene) {
+    auto groups = sim.GetControlGroupSummaries(state.playerFaction);
+    if (groups.empty()) return;
+
+    float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
+    float sideW = (state.mode == GameMode::Skirmish) ? (340.0f * scale) : 0.0f;
+    float tabW = 64.0f * scale;
+    float tabH = 44.0f * scale;
+    float gap  = 6.0f * scale;
+    float totalW = float(groups.size()) * tabW + float(groups.size() - 1) * gap + 14.0f * scale;
+    float availW = float(w) - sideW;
+    // Place cleanly bottom-center right of the Unit Card (never overlapping!)
+    float minX = 14.0f * scale + 488.0f * scale;
+    float cx = std::max(minX, (availW - totalW) * 0.5f);
+    ImVec2 winP(cx, float(h) - tabH - 22.0f * scale);
+
+    ImGui::SetNextWindowPos(winP, ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(totalW, tabH + 12.0f * scale), ImGuiCond_Always);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar;
+    if (ImGui::Begin("##ControlGroupTabs", nullptr, flags)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        bool isSov = (state.playerFaction == Faction::Soviet);
+        ImU32 accent = isSov ? IM_COL32(220, 40, 38, 255) : IM_COL32(36, 132, 245, 255);
+        for (size_t gi = 0; gi < groups.size(); ++gi) {
+            if (gi > 0) ImGui::SameLine(0.0f, gap);
+            const auto& g = groups[gi];
+            ImVec2 p0 = ImGui::GetCursorScreenPos();
+            ImVec2 p1(p0.x + tabW, p0.y + tabH);
+            char btnId[24];
+            snprintf(btnId, sizeof(btnId), "##cgTab%d", g.slot);
+            bool clicked = ImGui::InvisibleButton(btnId, ImVec2(tabW, tabH));
+            bool hovered = ImGui::IsItemHovered();
+            bool dblClicked = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+            if (clicked || dblClicked) {
+                glm::vec2 cent{};
+                if (sim.RecallControlGroup(g.slot, state.playerFaction, &cent) > 0 && dblClicked) {
+                    scene.Camera().target.x = cent.x;
+                    scene.Camera().target.z = cent.y;
+                }
+            }
+            dl->AddRectFilled(p0, p1, hovered ? IM_COL32(30, 42, 58, 245) : IM_COL32(14, 19, 28, 232), 3.0f);
+            dl->AddRect(p0, p1, hovered ? IM_COL32(255, 222, 72, 255) : accent, 3.0f, 0, 1.5f);
+            char lbl[24];
+            snprintf(lbl, sizeof(lbl), "[%d] x%d", g.slot, g.count);
+            dl->AddText(ImGui::GetFont(), 13.0f * scale, ImVec2(p0.x + 8.0f * scale, p0.y + 6.0f * scale),
+                        IM_COL32(242, 248, 255, 255), lbl);
+            // Average Squad HP Bar at bottom of tab
+            float bx0 = p0.x + 6.0f * scale, bx1 = p1.x - 6.0f * scale;
+            float by0 = p1.y - 12.0f * scale, by1 = p1.y - 5.0f * scale;
+            ImU32 hpCol = (g.avgHpFrac > 0.55f) ? IM_COL32(55, 235, 96, 255)
+                        : ((g.avgHpFrac > 0.25f) ? IM_COL32(248, 200, 44, 255) : IM_COL32(245, 55, 45, 255));
+            dl->AddRectFilled(ImVec2(bx0, by0), ImVec2(bx1, by1), IM_COL32(8, 12, 16, 255), 1.5f);
+            dl->AddRectFilled(ImVec2(bx0 + 1.0f, by0 + 1.0f),
+                              ImVec2(bx0 + 1.0f + (bx1 - bx0 - 2.0f) * std::clamp(g.avgHpFrac, 0.0f, 1.0f), by1 - 1.0f),
+                              hpCol, 1.5f);
+        }
     }
     ImGui::End();
 }
@@ -1748,6 +1809,7 @@ void HudOverlay::Render(VkCommandBuffer cmd,
             DrawTacticalSidebar(width, height, state, sim, scene);
         }
         DrawSelectedUnitCard(width, height, state, sim);
+        DrawControlGroupTabs(width, height, state, sim, scene);
         if (state.mode == GameMode::Skirmish && sim.Winner() >= 0) {
             DrawMatchSummaryModal(width, height, state, sim);
         } else if (state.paused) {

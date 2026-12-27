@@ -100,6 +100,16 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
         if (sim.StartBuild(faction_, unitPick)) buildStep_++;
     }
 
+    // 4b. Naval Counter-Wave Production on Harbor & Arctic Fjord maps (Typhoon Subs + Dreadnoughts!)
+    if (faction_ == Faction::Soviet &&
+        (sim.Map().ActiveMap() == MapId::CoastalHarbor || sim.Map().ActiveMap() == MapId::ArcticFjord) &&
+        !econ.queueActive[4] && econ.credits >= 1200) {
+        const char* navPick = (countDef("sov_typhoon") < 2) ? "sov_typhoon" : "sov_dreadnought";
+        if (econ.credits >= (std::string(navPick) == "sov_dreadnought" ? 2000 : 1000)) {
+            sim.StartBuild(faction_, navPick);
+        }
+    }
+
     // 5. Base Defense Intercept: rally idle combat forces if enemy intrudes near home base!
     Faction enemy = (faction_ == Faction::Allies) ? Faction::Soviet : Faction::Allies;
     uint32_t intruderId = 0;

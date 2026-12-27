@@ -284,6 +284,7 @@ public:
     void InitSonarProofShowcase();
     void InitMcvProofShowcase();
     void InitDepotGapProofShowcase();
+    void InitSkirmishLoopProofShowcase();
     static constexpr float GAP_SHROUD_RADIUS = 35.0f;
     glm::vec2 ServiceDepotPadPos(const Entity& depot) const;
     bool IsHiddenByGapGenerator(Faction viewerFaction, glm::vec2 worldXZ) const;
@@ -350,6 +351,13 @@ public:
     void AssignControlGroup(int slot, const std::vector<uint32_t>& ids);
     int  RecallControlGroup(int slot, Faction faction, glm::vec2* outCentroid = nullptr);
     bool HasControlGroup(int slot) const;
+    struct ControlGroupSummary {
+        int slot = 0;
+        int count = 0;
+        float avgHpFrac = 1.0f;
+    };
+    std::vector<ControlGroupSummary> GetControlGroupSummaries(Faction faction) const;
+    int OreRegrowthTicks() const { return oreRegrowthTicks_; }
     int  SelectSameTypeVisible(const std::string& defId, Faction faction,
                                const glm::mat4& viewProj, uint32_t width, uint32_t height);
     std::string EntityDefId(uint32_t id) const;
@@ -418,6 +426,8 @@ private:
     std::vector<BonusCrate> crates_;
     uint32_t nextCrateId_ = 1;
     float crateRespawnTimer_ = 26.0f;
+    float oreRegrowthTimer_ = 0.0f;
+    int   oreRegrowthTicks_ = 0;
     std::vector<TechPad> techPads_;
     uint32_t nextTechPadId_ = 1;
     float matchSeconds_ = 0.0f;

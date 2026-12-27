@@ -97,6 +97,7 @@ private:
                        const PassTimingsMs& timings, uint64_t tlasTriangles);
     void DrawRtProfilerOverlay(uint32_t w, uint32_t h, const EngineStats& stats, const Simulation& sim);
     void DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputState& state, Simulation& sim);
+    void DrawControlGroupTabs(uint32_t w, uint32_t h, const HudInputState& state, Simulation& sim, Scene& scene);
     void DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& state, const Simulation& sim, const Scene& scene);
 
     VulkanContext* ctx_ = nullptr;
