@@ -40,12 +40,15 @@ public:
     static glm::vec2  CellToWorld(int cx, int cz);
 
     bool IsPassable(int cx, int cz) const;
+    bool IsNavalPassable(int cx, int cz) const;
+    bool IsDeepWater(float x, float z) const;
     bool IsBuildable(float x, float z, float radius) const;
     void SetBridgeDestroyed(bool destroyed);
     bool IsBridgeDestroyed() const { return bridgeDestroyed_; }
 
-    // A* pathfinding across terrain & central bridge
-    std::vector<glm::vec2> FindPath(glm::vec2 startWorld, glm::vec2 goalWorld) const;
+    // A* pathfinding across terrain & bridges (Ground), deep sea channels (Naval), or direct (Air)
+    std::vector<glm::vec2> FindPath(glm::vec2 startWorld, glm::vec2 goalWorld,
+                                    MoveDomain domain = MoveDomain::Ground) const;
 
     // Resource harvesting queries
     float HarvestAt(float x, float z, float amount, bool& outIsGem);
@@ -64,8 +67,9 @@ public:
     }
 
 private:
-    std::vector<uint8_t> passable_;  // 1 = walkable/drivable, 0 = deep water/cliff
-    std::vector<float>   oreAmount_; // 0..1000 per cell
+    std::vector<uint8_t> passable_;      // 1 = walkable/drivable ground/bridge, 0 = water/cliff
+    std::vector<uint8_t> navalPassable_; // 1 = navigable deep water (MoveDomain::Naval)
+    std::vector<float>   oreAmount_;     // 0..1000 per cell
     std::vector<uint8_t> oreIsGem_;  // 1 = violet gem (2x credits)
 
     std::vector<uint8_t> splatRGBA_; // R=asphalt/pad, G=ore/gem, B=track ruts, A=scorch craters

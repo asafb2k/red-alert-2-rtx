@@ -56,6 +56,7 @@ struct UnitDef {
     float flyAltitude = 0.0f; // > 0 for Harrier / Kirov
 
     std::string prerequisite; // e.g. "all_war_factory", "sov_barracks"
+    MoveDomain moveDomain = MoveDomain::Ground;
 };
 
 class RulesLoader {

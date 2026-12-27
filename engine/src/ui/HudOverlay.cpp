@@ -748,11 +748,13 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
         const char* tabNames[4] = {"BLDG", "DEF", "INF", "VEH"};
         if (ImGui::BeginTabBar("##BuildTabs")) {
             for (int t = 0; t < 4; ++t) {
-                if (ImGui::BeginTabItem(tabNames[t])) {
+                ImGuiTabItemFlags tFlags = (state.preferredBuildTab == t) ? ImGuiTabItemFlags_SetSelected : 0;
+                if (ImGui::BeginTabItem(tabNames[t], nullptr, tFlags)) {
                     activeBuildTab_ = t;
                     ImGui::EndTabItem();
                 }
             }
+            if (state.preferredBuildTab >= 0) state.preferredBuildTab = -1;
             ImGui::EndTabBar();
         }
 

@@ -188,6 +188,7 @@ public:
     void InitSignatureMechanicsShowcase();
     void InitBridgeDestructionShowcase();
     void InitCoastalHarborShowcase();
+    void InitSentryHarborShowcase();
     bool RunGameplaySelfTest(std::string& outReport);
 
     void SetEventLog(std::vector<BattleAudioEvent>* log) { eventLog_ = log; }

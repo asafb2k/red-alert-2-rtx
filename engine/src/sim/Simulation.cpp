@@ -61,7 +61,9 @@ uint32_t Simulation::SpawnEntity(const std::string& defId, Faction faction, glm:
     e.defId = defId;
     e.faction = faction;
     e.category = def->category;
-    float y = BattlefieldMap::HeightAt(xz.x, xz.y) + def->flyAltitude;
+    float y = (def->moveDomain == MoveDomain::Naval)
+            ? BattlefieldMap::WATER_LEVEL
+            : (BattlefieldMap::HeightAt(xz.x, xz.y) + def->flyAltitude);
     e.pos = {xz.x, y, xz.y};
     e.headingRad = headingRad;
     e.turretYawRad = headingRad;
@@ -562,10 +564,10 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 56.5f, -23.5f}, kPi);
         SpawnEntity("sov_barracks",        Faction::Soviet, { 40.0f, -24.0f}, kPi);
         SpawnEntity("sov_refinery",        Faction::Soviet, { 37.5f, -11.0f}, kPi);
-        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f,  17.5f}, kPi);
-        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f, -17.5f}, kPi);
-        SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 27.0f,   8.0f}, kPi);
-        SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 27.0f,  -8.0f}, kPi);
+        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f,  14.5f}, kPi);
+        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f, -14.5f}, kPi);
+        SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 26.0f,  19.2f}, -kPi * 0.5f);
+        SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 26.0f, -19.2f}, -kPi * 0.5f);
         SpawnEntity("sov_war_miner",       Faction::Soviet, { 40.5f, -35.5f}, -0.8f);
         SpawnEntity("sov_terror_drone",    Faction::Soviet, { 28.5f, -29.0f}, -kPi * 0.5f);
         SpawnEntity("sov_terror_drone",    Faction::Soviet, { 28.5f,  29.0f}, -kPi * 0.5f);
@@ -955,7 +957,7 @@ void Simulation::OrderMove(const std::vector<uint32_t>& ids, glm::vec2 goal) {
         if (d->flyAltitude > 0.1f) {
             e->path = {dest};
         } else {
-            e->path = map_.FindPath({e->pos.x, e->pos.z}, dest);
+            e->path = map_.FindPath({e->pos.x, e->pos.z}, dest, d->moveDomain);
         }
     }
     if (!ids.empty() && audio_) audio_->PlayUi(SfxType::MoveAck);
@@ -1998,18 +2000,26 @@ void Simulation::UpdateEntities(float dt) {
                 float step = def->speed * vetSpdMult * infSpdMult * dt;
                 glm::vec2 nextXZ = cur + glm::vec2(std::sin(e.headingRad), std::cos(e.headingRad)) * step;
 
-                bool blockedByBlownBridge = (bridgeDestroyed_ && def->flyAltitude <= 0.1f &&
+                bool blockedByBlownBridge = (bridgeDestroyed_ && def->moveDomain == MoveDomain::Ground &&
                                              std::fabs(nextXZ.y) < 5.8f && std::fabs(nextXZ.x) < 9.5f);
+                bool canEnterTile = (def->moveDomain == MoveDomain::Air)
+                                  ? true
+                                  : ((def->moveDomain == MoveDomain::Naval)
+                                     ? map_.IsDeepWater(nextXZ.x, nextXZ.y)
+                                     : !BattlefieldMap::IsInRiver(nextXZ.x, nextXZ.y));
                 if (blockedByBlownBridge) {
                     e.path.clear();
-                } else if (def->flyAltitude > 0.1f || !BattlefieldMap::IsInRiver(nextXZ.x, nextXZ.y)) {
+                } else if (canEnterTile) {
                     e.pos.x = std::clamp(nextXZ.x, -70.0f, 70.0f);
                     e.pos.z = std::clamp(nextXZ.y, -70.0f, 70.0f);
                     float effAlt = (battleReelMode_ && e.defId == "sov_kirov") ? 10.2f : def->flyAltitude;
-                    e.pos.y = BattlefieldMap::HeightAt(e.pos.x, e.pos.z) + effAlt;
+                    e.pos.y = (def->moveDomain == MoveDomain::Naval)
+                            ? BattlefieldMap::WATER_LEVEL
+                            : (BattlefieldMap::HeightAt(e.pos.x, e.pos.z) + effAlt);
                     e.wheelRollRad += step * 1.4f;
                     e.rutTimer += dt;
-                    if (def->category == UnitCategory::Vehicle && e.rutTimer > 0.35f && !BattlefieldMap::IsRoadOrPad(e.pos.x, e.pos.z)) {
+                    if (def->category == UnitCategory::Vehicle && def->moveDomain == MoveDomain::Ground &&
+                        e.rutTimer > 0.35f && !BattlefieldMap::IsRoadOrPad(e.pos.x, e.pos.z)) {
                         map_.PaintTrackRut(e.pos.x, e.pos.z, 0.75f);
                         e.rutTimer = 0.0f;
                     }
@@ -2185,10 +2195,26 @@ void Simulation::UpdateEntities(float dt) {
                 if (audio_) audio_->PlaySfx(SfxType::PrismBeam, muzzle, 0.55f);
                 LogEvent("prism_beam", muzzle, chainMult > 1.05f ? 1.35f : 1.0f);
             } else if (def->weapon == WeaponKind::Bullet || def->weapon == WeaponKind::FlakAA) {
-                glm::vec3 col = (def->weapon == WeaponKind::FlakAA) ? glm::vec3(1.0f, 0.65f, 0.25f) : glm::vec3(1.0f, 0.85f, 0.45f);
-                beams_.push_back({muzzle, hitPos, col, 0.08f, 4.5f, 0.0f, 0.14f, false});
-                ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
-                LogEvent("bullet", muzzle, 0.9f);
+                if (e.defId == "sov_sentry_gun") {
+                    // Gold #35 Soviet Sentry Gun (NALASR): twin 6-barrel rotary Vulcan yellow-white tracer burst!
+                    glm::vec3 fwd(std::sin(e.turretYawRad), 0.0f, std::cos(e.turretYawRad));
+                    glm::vec3 right(std::cos(e.turretYawRad), 0.0f, -std::sin(e.turretYawRad));
+                    glm::vec3 podBase = e.pos + fwd * 2.35f + glm::vec3(0.0f, 2.02f, 0.0f);
+                    glm::vec3 muzL = podBase - right * 0.56f;
+                    glm::vec3 muzR = podBase + right * 0.56f;
+                    glm::vec3 tracerCol(1.0f, 0.94f, 0.62f);
+                    beams_.push_back({muzL, hitPos - right * 0.25f, tracerCol, 0.095f, 7.8f, 0.0f, 0.16f, false});
+                    beams_.push_back({muzR, hitPos + right * 0.25f, tracerCol, 0.095f, 7.8f, 0.0f, 0.16f, false});
+                    explosions_.push_back({hitPos, {1.0f, 0.72f, 0.25f}, 1.15f, 0.0f, 0.30f, false});
+                    ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
+                    if (audio_) audio_->PlaySfx(SfxType::VulcanBurst, podBase, 0.58f);
+                    LogEvent("bullet", podBase, 1.15f);
+                } else {
+                    glm::vec3 col = (def->weapon == WeaponKind::FlakAA) ? glm::vec3(1.0f, 0.65f, 0.25f) : glm::vec3(1.0f, 0.85f, 0.45f);
+                    beams_.push_back({muzzle, hitPos, col, 0.08f, 4.5f, 0.0f, 0.14f, false});
+                    ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
+                    LogEvent("bullet", muzzle, 0.9f);
+                }
             } else {
                 // Physical Cannon / DualCannon / Rocket / Kirov Bomb projectile
                 float projSpeed = (def->weapon == WeaponKind::Bomb) ? 14.0f : ((def->weapon == WeaponKind::Rocket) ? 24.0f : 38.0f);
@@ -2689,6 +2715,75 @@ void Simulation::InitCoastalHarborShowcase() {
     for (auto& e : entities_) e.fireTimer = 10.0f;
     UpdateFogOfWar();
     RA2R_INFO("Simulation: Coastal Harbor Basin Showcase initialized (Broad Sea Bay + Dual Causeways + Central Gem Island + Rippling RT Water)");
+}
+
+void Simulation::InitSentryHarborShowcase() {
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    showcaseMode_ = true;
+
+    // 1. Reuse the existing South Bridgehead Gold #35 Soviet Sentry Gun v1.6 at (26.0, 19.2) (zero overlap!)
+    //    and move the nearby south Terror Drone clear of the second Sentry Gun!
+    uint32_t sgHero1 = 0;
+    for (auto& e : entities_) {
+        if (e.defId == "sov_sentry_gun" && e.pos.z > 0.0f) {
+            sgHero1 = e.id;
+            e.pos = {25.8f, BattlefieldMap::HeightAt(25.8f, 18.8f), 18.8f};
+            e.headingRad = -kPi * 0.5f;
+        }
+        if (e.defId == "sov_terror_drone" && e.pos.z > 0.0f) {
+            e.pos = {30.5f, BattlefieldMap::HeightAt(30.5f, 34.5f), 34.5f};
+        }
+    }
+    if (sgHero1 == 0) sgHero1 = SpawnEntity("sov_sentry_gun", Faction::Soviet, {25.8f, 18.8f}, -kPi * 0.5f);
+    uint32_t sgHero2 = SpawnEntity("sov_sentry_gun", Faction::Soviet, {26.2f, 29.6f}, -kPi * 0.5f);
+
+    // 2. Damaged (<50% HP -> sov_sentry_gun_D.glb) & Wrecked (_HULK -> sov_sentry_gun_HULK.glb) cleanly visible nearby!
+    uint32_t sgDmg  = SpawnEntity("sov_sentry_gun", Faction::Soviet, {32.2f, 29.6f}, -kPi * 0.55f);
+    uint32_t sgHulk = SpawnEntity("sov_sentry_gun", Faction::Soviet, {32.2f, 18.8f}, -kPi * 0.45f);
+    if (Entity* e = FindEntity(sgDmg))  { e->hp = e->maxHp * 0.34f; }
+    if (Entity* e = FindEntity(sgHulk)) { e->hp = 0.0f; e->isHulk = true; e->hulkTimer = 60.0f; }
+
+    // 3. Incoming Allied Assault Squad on the South Causeway Bridge being shredded by twin rotary Vulcan tracers!
+    uint32_t tgtGrizzly = SpawnEntity("all_grizzly", Faction::Allies, {10.5f, 23.6f}, kPi * 0.5f);
+    uint32_t tgtGi1     = SpawnEntity("all_gi",      Faction::Allies, {14.5f, 22.0f}, kPi * 0.5f);
+    uint32_t tgtGi2     = SpawnEntity("all_gi",      Faction::Allies, {15.2f, 25.4f}, kPi * 0.5f);
+    SpawnEntity("all_prism_tank", Faction::Allies, { 4.0f, 24.4f}, kPi * 0.5f);
+
+    // Aim both intact Sentry Guns directly at the approaching Allied bridgehead targets & emit twin yellow-white tracers!
+    // (Keep selected=false so their true Soviet Crimson + brushed gunmetal Gold v1.6 PBR paint reads 100% pure!)
+    auto stageSentryVolley = [&](uint32_t sgId, uint32_t targetId) {
+        Entity* sg = FindEntity(sgId);
+        Entity* tg = FindEntity(targetId);
+        if (!sg || !tg) return;
+        glm::vec3 d = tg->pos - sg->pos;
+        sg->turretYawRad = std::atan2(d.x, d.z);
+        sg->weaponGlow = 1.0f;
+        sg->recoilOffset = 0.35f;
+        sg->selected = false;
+        sg->kills = 1; sg->veterancy = 1;
+        glm::vec3 fwd(std::sin(sg->turretYawRad), 0.0f, std::cos(sg->turretYawRad));
+        glm::vec3 right(std::cos(sg->turretYawRad), 0.0f, -std::sin(sg->turretYawRad));
+        glm::vec3 podBase = sg->pos + fwd * 2.40f + glm::vec3(0.0f, 2.02f, 0.0f);
+        glm::vec3 hitP = tg->pos + glm::vec3(0.0f, 1.3f, 0.0f);
+        beams_.push_back({podBase - right * 0.56f, hitP - right * 0.22f, {1.0f, 0.94f, 0.62f}, 0.11f, 8.8f, 0.0f, 3.0f, false});
+        beams_.push_back({podBase + right * 0.56f, hitP + right * 0.22f, {1.0f, 0.94f, 0.62f}, 0.11f, 8.8f, 0.0f, 3.0f, false});
+        explosions_.push_back({hitP, {1.0f, 0.72f, 0.24f}, 1.35f, 0.0f, 1.8f, false});
+    };
+    stageSentryVolley(sgHero1, tgtGi1);
+    stageSentryVolley(sgHero2, tgtGrizzly);
+    (void)tgtGi2;
+
+    // Soviet Apocalypse & Kirov backing up the coastal harbor bridgehead
+    SpawnEntity("sov_apocalypse", Faction::Soviet, {22.5f, 24.4f}, -kPi * 0.5f);
+    for (auto& e : entities_) {
+        if (e.defId == "sov_kirov") {
+            e.pos = {13.5f, 11.0f, 9.0f};
+            e.headingRad = -kPi * 0.55f;
+        }
+        e.fireTimer = 10.0f;
+    }
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #35 sov_sentry_gun Coastal Harbor Showcase initialized (Twin Vulcan Tracers + _D/_HULK)");
 }
 
 bool Simulation::RunGameplaySelfTest(std::string& outReport) {
@@ -3262,11 +3357,11 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     log += spdOk ? "[PASS] Game Speed 0.5x/1x/2x & Photo/Cinematic Camera Modes\n"
                  : "[FAIL] Game Speed Scaling\n";
 
-    // 33. Test Full Procedural 48kHz Stereo Audio Palette Coverage (All 22 SfxTypes Offline MixFrames)!
+    // 33. Test Full Procedural 48kHz Stereo Audio Palette Coverage (All 23 SfxTypes Offline MixFrames)!
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (22/22 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (23/23 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
@@ -3319,6 +3414,59 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && harborPathEconOk;
     log += harborPathEconOk ? "[PASS] Coastal Harbor Dual-Bridge Pathing & Gem Island Economy\n"
                             : "[FAIL] Coastal Harbor Dual-Bridge Pathing / Gem Island Economy\n";
+
+    // 37. Test Gold #35 sov_sentry_gun (NALASR) Turret Yaw + Twin Vulcan Tracer Burst + _D/_HULK!
+    // (Staged in open SE coastal clearing (52, 52) completely isolated from other Soviet units!)
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    uint32_t sgTestId = SpawnEntity("sov_sentry_gun", Faction::Soviet, {54.0f, 52.0f}, -kPi * 0.5f);
+    uint32_t giTargetId = SpawnEntity("all_gi", Faction::Allies, {45.0f, 58.0f}, kPi * 0.5f);
+    if (Entity* giT = FindEntity(giTargetId)) giT->fireTimer = 10.0f;
+    float giHp0 = FindEntity(giTargetId) ? FindEntity(giTargetId)->hp : 140.0f;
+    size_t beamsPreSg = beams_.size();
+    bool twinTracersFired = false;
+    bool turretTracked = false;
+    float expectedSgYaw = std::atan2(45.0f - 54.0f, 58.0f - 52.0f);
+    OrderAttack({sgTestId}, giTargetId);
+    for (int step = 0; step < 18; ++step) {
+        Tick(0.05f);
+        if (beams_.size() >= beamsPreSg + 2) twinTracersFired = true;
+        if (Entity* sg = FindEntity(sgTestId)) {
+            if (std::fabs(WrapAngle(sg->turretYawRad - expectedSgYaw)) < 0.25f) turretTracked = true;
+        }
+    }
+    bool giHitByVulcan = (!FindEntity(giTargetId) || FindEntity(giTargetId)->hp < giHp0 - 20.0f);
+    Entity* sgE = FindEntity(sgTestId);
+    bool sgDmgState = false, sgHulkState = false;
+    if (sgE) {
+        ApplyDamage(*sgE, sgE->maxHp * 0.62f, sgE->pos);
+        sgDmgState = (!sgE->isHulk && sgE->hp < sgE->maxHp * 0.5f);
+        ApplyDamage(*sgE, sgE->maxHp * 0.62f, sgE->pos);
+        for (const auto& e : entities_) if (e.id == sgTestId && e.isHulk && e.hp <= 0.0f) sgHulkState = true;
+    }
+    bool sentryOk = turretTracked && twinTracersFired && giHitByVulcan && sgDmgState && sgHulkState;
+    allOk = allOk && sentryOk;
+    log += sentryOk ? "[PASS] Gold #35 sov_sentry_gun (NALASR) Turret Yaw + Twin Vulcan Tracer Burst + _D/_HULK\n"
+                    : "[FAIL] Gold #35 sov_sentry_gun Turret/Vulcan/_D/_HULK\n";
+
+    // 38. Test Coastal Harbor MoveDomain::Naval Deep-Water Pathfinding (Zero Land / Gem Island Crossings!)
+    InitSkirmish(Faction::Allies, MapId::CoastalHarbor);
+    auto navalLaneNS = map_.FindPath({-14.0f, -52.0f}, {-14.0f,  52.0f}, MoveDomain::Naval);
+    auto navalCross  = map_.FindPath({-14.0f, -45.0f}, { 14.0f,  45.0f}, MoveDomain::Naval);
+    auto checkAllDeep = [&](const std::vector<glm::vec2>& path, glm::vec2 goal) {
+        if (path.size() < 3) return false;
+        if (glm::length(path.back() - goal) > 4.0f) return false;
+        for (const auto& wp : path) {
+            if (!map_.IsDeepWater(wp.x, wp.y)) return false;
+        }
+        return true;
+    };
+    bool navalOk = checkAllDeep(navalLaneNS, {-14.0f, 52.0f}) &&
+                   checkAllDeep(navalCross,  { 14.0f, 45.0f}) &&
+                   !map_.IsDeepWater(0.0f, 0.0f) &&
+                   !map_.IsDeepWater(-40.0f, 0.0f);
+    allOk = allOk && navalOk;
+    log += navalOk ? "[PASS] Coastal Harbor MoveDomain::Naval Deep-Water Pathfinding\n"
+                   : "[FAIL] Coastal Harbor MoveDomain::Naval Deep-Water Pathfinding\n";
 
     outReport = log;
     return allOk;

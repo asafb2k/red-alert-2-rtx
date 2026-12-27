@@ -127,6 +127,12 @@ enum class MapId {
     CoastalHarbor = 1
 };
 
+enum class MoveDomain {
+    Ground = 0,
+    Air    = 1,
+    Naval  = 2
+};
+
 enum class AiDifficulty {
     Easy   = 0,
     Normal = 1,
@@ -179,6 +185,7 @@ struct AppConfig {
     bool sigProof = false;        // --sig-proof: 4K proof showcase of Prism chaining, Prism split beams & Mirage tree ambush!
     bool bridgeProof = false;     // --bridge-proof: 4K proof showcase of destructible bridge collapse + Force-Fire + QuickSave!
     bool harborProof = false;     // --harbor-proof: 4K proof showcase of Coastal Harbor Basin (dual bridges, Gem island, RT water!)
+    bool sentryHarborProof = false; // --sentry-harbor-proof: 4K proof of Gold #35 sov_sentry_gun v1.6 on Coastal Harbor Basin!
 };
 
 struct PassTimingsMs {

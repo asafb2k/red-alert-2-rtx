@@ -58,6 +58,7 @@ struct HudInputState {
     bool requestQuickSave = false;
     bool requestQuickLoad = false;
     bool attackMoveMode = false;
+    int  preferredBuildTab = -1; // >=0 forces initial build tab (e.g. 1=DEF for defense proof!)
 };
 
 class HudOverlay {

@@ -11,6 +11,7 @@ namespace ra2r {
 enum class SfxType {
     Cannon,
     DualCannon,
+    VulcanBurst,
     TeslaArc,
     PrismBeam,
     Explosion,

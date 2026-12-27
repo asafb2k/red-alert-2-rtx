@@ -238,6 +238,7 @@ void BattlefieldMap::Init(MapId mapId) {
     activeMap_ = mapId;
     bridgeDestroyed_ = false;
     passable_.assign(GRID_W * GRID_H, 1);
+    navalPassable_.assign(GRID_W * GRID_H, 0);
     oreAmount_.assign(GRID_W * GRID_H, 0.0f);
     oreIsGem_.assign(GRID_W * GRID_H, 0);
     splatRGBA_.assign(SPLAT_RES * SPLAT_RES * 4, 0);
@@ -261,10 +262,14 @@ void BattlefieldMap::Init(MapId mapId) {
     for (int cz = 0; cz < GRID_H; ++cz) {
         for (int cx = 0; cx < GRID_W; ++cx) {
             glm::vec2 wp = CellToWorld(cx, cz);
+            float terrH = TerrainHeightAt(wp.x, wp.y);
             float h = HeightAt(wp.x, wp.y);
             bool inWater = (h < WATER_LEVEL + 0.05f) && !IsOnBridge(wp.x, wp.y);
             bool tooFar = (std::fabs(wp.x) > 68.0f || std::fabs(wp.y) > 68.0f);
             passable_[cz * GRID_W + cx] = (!inWater && !tooFar) ? 1 : 0;
+            // Deep navigable water strictly clear of beaches, banks & islands (MoveDomain::Naval!)
+            bool deepNaval = (terrH < WATER_LEVEL - 0.65f) && (std::fabs(wp.x) <= 70.0f && std::fabs(wp.y) <= 70.0f);
+            navalPassable_[cz * GRID_W + cx] = deepNaval ? 1 : 0;
 
             if (!inWater && !tooFar && !IsRoadOrPad(wp.x, wp.y)) {
                 for (const auto& oc : oreCenters) {
@@ -342,6 +347,16 @@ bool BattlefieldMap::IsPassable(int cx, int cz) const {
     return passable_[cz * GRID_W + cx] != 0;
 }
 
+bool BattlefieldMap::IsNavalPassable(int cx, int cz) const {
+    if (cx < 0 || cz < 0 || cx >= GRID_W || cz >= GRID_H) return false;
+    return !navalPassable_.empty() && navalPassable_[cz * GRID_W + cx] != 0;
+}
+
+bool BattlefieldMap::IsDeepWater(float x, float z) const {
+    glm::ivec2 c = WorldToCell(x, z);
+    return IsNavalPassable(c.x, c.y);
+}
+
 void BattlefieldMap::SetBridgeDestroyed(bool destroyed) {
     bridgeDestroyed_ = destroyed;
     for (int cz = 0; cz < GRID_H; ++cz) {
@@ -376,25 +391,36 @@ bool BattlefieldMap::IsBuildable(float x, float z, float radius) const {
     return maxDiff < 1.35f;
 }
 
-std::vector<glm::vec2> BattlefieldMap::FindPath(glm::vec2 startWorld, glm::vec2 goalWorld) const {
+std::vector<glm::vec2> BattlefieldMap::FindPath(glm::vec2 startWorld, glm::vec2 goalWorld, MoveDomain domain) const {
+    if (domain == MoveDomain::Air) {
+        return {goalWorld};
+    }
+
+    auto cellPassable = [&](int cx, int cz) -> bool {
+        return (domain == MoveDomain::Naval) ? IsNavalPassable(cx, cz) : IsPassable(cx, cz);
+    };
+
     glm::ivec2 s = WorldToCell(startWorld.x, startWorld.y);
     glm::ivec2 g = WorldToCell(goalWorld.x, goalWorld.y);
 
-    // Snap goal to nearest passable cell if clicked on water
-    if (!IsPassable(g.x, g.y)) {
-        for (int r = 1; r <= 12; ++r) {
-            bool found = false;
-            for (int dz = -r; dz <= r && !found; ++dz) {
-                for (int dx = -r; dx <= r && !found; ++dx) {
-                    if (IsPassable(g.x + dx, g.y + dz)) {
-                        g = {g.x + dx, g.y + dz};
-                        found = true;
+    // Snap start/goal to nearest passable cell for domain (land for Ground, deep water for Naval!)
+    auto snapNearest = [&](glm::ivec2& cell) {
+        if (cellPassable(cell.x, cell.y)) return;
+        for (int r = 1; r <= 16; ++r) {
+            for (int dz = -r; dz <= r; ++dz) {
+                for (int dx = -r; dx <= r; ++dx) {
+                    if (cellPassable(cell.x + dx, cell.y + dz)) {
+                        cell = {cell.x + dx, cell.y + dz};
+                        return;
                     }
                 }
             }
-            if (found) break;
         }
-    }
+    };
+    snapNearest(s);
+    snapNearest(g);
+    glm::vec2 snappedGoalWorld = (domain == MoveDomain::Naval && !IsDeepWater(goalWorld.x, goalWorld.y))
+                               ? CellToWorld(g.x, g.y) : goalWorld;
 
     const int N = GRID_W * GRID_H;
     std::vector<float> gScore(N, 1e9f);
@@ -424,7 +450,7 @@ std::vector<glm::vec2> BattlefieldMap::FindPath(glm::vec2 startWorld, glm::vec2 
     const float cost8[8] = {1.0f, 1.0f, 1.0f, 1.0f, 1.414f, 1.414f, 1.414f, 1.414f};
 
     int expanded = 0;
-    while (!open.empty() && expanded < 4096) {
+    while (!open.empty() && expanded < 8192) {
         int cur = open.top().id;
         open.pop();
         if (closed[cur]) continue;
@@ -436,7 +462,9 @@ std::vector<glm::vec2> BattlefieldMap::FindPath(glm::vec2 startWorld, glm::vec2 
 
         for (int k = 0; k < 8; ++k) {
             int nx = cx + dx8[k], nz = cz + dz8[k];
-            if (!IsPassable(nx, nz)) continue;
+            if (!cellPassable(nx, nz)) continue;
+            // Prevent diagonal corner-cutting across dry shore or water edge
+            if (k >= 4 && (!cellPassable(cx + dx8[k], cz) || !cellPassable(cx, cz + dz8[k]))) continue;
             int nid = idxOf(nx, nz);
             if (closed[nid]) continue;
             float ng = gScore[cur] + cost8[k];
@@ -450,7 +478,8 @@ std::vector<glm::vec2> BattlefieldMap::FindPath(glm::vec2 startWorld, glm::vec2 
 
     std::vector<glm::vec2> path;
     if (cameFrom[goalId] == -1 && startId != goalId) {
-        path.push_back(goalWorld);
+        if (domain == MoveDomain::Naval) return path; // never force a ship onto dry land!
+        path.push_back(snappedGoalWorld);
         return path;
     }
 
@@ -461,14 +490,15 @@ std::vector<glm::vec2> BattlefieldMap::FindPath(glm::vec2 startWorld, glm::vec2 
     }
     std::reverse(path.begin(), path.end());
 
-    // Thin waypoints every 3 steps for smooth RTS driving
+    // Thin waypoints every 2-3 steps for smooth driving/sailing
+    size_t stepStride = (domain == MoveDomain::Naval) ? 2 : 3;
     if (path.size() > 4) {
         std::vector<glm::vec2> smooth;
-        for (size_t i = 0; i < path.size(); i += 3) smooth.push_back(path[i]);
-        smooth.push_back(goalWorld);
+        for (size_t i = 0; i < path.size(); i += stepStride) smooth.push_back(path[i]);
+        smooth.push_back(snappedGoalWorld);
         return smooth;
     }
-    if (!path.empty()) path.back() = goalWorld;
+    if (!path.empty()) path.back() = snappedGoalWorld;
     return path;
 }
 

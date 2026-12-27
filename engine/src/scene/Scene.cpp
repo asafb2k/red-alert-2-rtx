@@ -723,8 +723,9 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             worldPos.y += variantOffY * effScale;
         }
         glm::mat4 rootW = glm::translate(glm::mat4(1.0f), worldPos);
-        // Blender GLB vehicles/aircraft use +X forward (per bible/ASSET_CONTRACT.md); procedural proxies use +Z forward
-        float modelYawOffset = (!isMirageTree && ae->isRealGlb && (def->category == UnitCategory::Vehicle || def->category == UnitCategory::Aircraft))
+        // Blender GLB vehicles/aircraft & +X-forward turrets (sov_sentry_gun) use +X forward (per bible/ASSET_CONTRACT.md)
+        float modelYawOffset = (!isMirageTree && ae->isRealGlb &&
+            (def->category == UnitCategory::Vehicle || def->category == UnitCategory::Aircraft || e.defId == "sov_sentry_gun"))
             ? -1.5707963f : 0.0f;
         rootW = glm::rotate(rootW, e.headingRad + modelYawOffset, {0, 1, 0});
         if ((ae->isRealGlb || isMirageTree) && std::fabs(effScale - 1.0f) > 0.005f) {
@@ -751,8 +752,15 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             } else if (u.find("MANTLET") != std::string::npos) {
                 loc = loc * glm::rotate(glm::mat4(1), -e.barrelPitchRad, {1, 0, 0});
             } else if (u.find("BARREL") != std::string::npos) {
-                loc = loc * glm::translate(glm::mat4(1), {0.0f, 0.0f, -e.recoilOffset});
-                loc = loc * glm::rotate(glm::mat4(1), -e.barrelPitchRad, {1, 0, 0});
+                if (e.defId == "sov_sentry_gun") {
+                    // Twin 6-barrel rotary Vulcan (+X forward): rapid -X recoil & rotary firing vibration!
+                    float vib = (e.weaponGlow > 0.05f && !e.isHulk) ? (std::sin(timeSec * 85.0f + float(e.id)) * 0.045f * e.weaponGlow) : 0.0f;
+                    loc = loc * glm::translate(glm::mat4(1), {-e.recoilOffset * 0.16f + vib, 0.0f, 0.0f});
+                    loc = loc * glm::rotate(glm::mat4(1), e.barrelPitchRad, {0, 0, 1});
+                } else {
+                    loc = loc * glm::translate(glm::mat4(1), {0.0f, 0.0f, -e.recoilOffset});
+                    loc = loc * glm::rotate(glm::mat4(1), -e.barrelPitchRad, {1, 0, 0});
+                }
             } else if (u.find("WHEEL") != std::string::npos) {
                 loc = loc * glm::rotate(glm::mat4(1), e.wheelRollRad, {1, 0, 0});
             } else if (u.find("ROTOR") != std::string::npos || u.find("PROP") != std::string::npos) {
@@ -851,6 +859,31 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             }
         }
 
+        // Naval Vessel Animated Bow & Stern Wake Foam Trails (MoveDomain::Naval ready for Wave 5 Naval Gold Stamps!)
+        if (def->moveDomain == MoveDomain::Naval && !e.isHulk) {
+            glm::vec3 fwd(std::sin(e.headingRad), 0.0f, std::cos(e.headingRad));
+            glm::vec3 right(std::cos(e.headingRad), 0.0f, -std::sin(e.headingRad));
+            float wy = BattlefieldMap::WATER_LEVEL + 0.08f;
+            // V-shaped animated bow spray wake
+            glm::vec3 bow = glm::vec3(e.pos.x, wy, e.pos.z) + fwd * (def->radius * 1.15f);
+            for (int k = 0; k < 4; ++k) {
+                float ph = std::fmod(timeSec * 0.85f + float(k) * 0.25f, 1.0f);
+                float spread = 0.6f + ph * def->radius * 1.15f;
+                glm::vec3 pL = bow - fwd * (ph * def->radius * 1.6f) - right * spread;
+                glm::vec3 pR = bow - fwd * (ph * def->radius * 1.6f) + right * spread;
+                float a = std::sin(ph * 3.14159f) * 0.42f;
+                AppendRadialPuff(vfxVertices_, pL, 0.45f + ph * 0.85f, glm::vec3(0.76f, 0.90f, 0.96f), a, camPos);
+                AppendRadialPuff(vfxVertices_, pR, 0.45f + ph * 0.85f, glm::vec3(0.76f, 0.90f, 0.96f), a, camPos);
+            }
+            // Trailing stern propwash foam ribbon
+            glm::vec3 stern = glm::vec3(e.pos.x, wy, e.pos.z) - fwd * (def->radius * 1.10f);
+            for (int k = 0; k < 5; ++k) {
+                float ph = std::fmod(timeSec * 0.72f + float(k) * 0.20f, 1.0f);
+                glm::vec3 sp = stern - fwd * (ph * 6.5f);
+                AppendRadialPuff(vfxVertices_, sp, 0.55f + ph * 1.35f, glm::vec3(0.70f, 0.86f, 0.94f), (1.0f - ph) * 0.36f, camPos);
+            }
+        }
+
         // Dynamic RT lights on Tesla Coils, Prism Towers, Chronosphere, Iron Curtain & shielded units!
         if (!e.isHulk && !e.lowPower && e.buildProgress >= 0.99f && gpuLights_.size() < 28) {
             if (e.defId == "sov_tesla_coil") {
@@ -883,6 +916,27 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 gpuLights_.push_back({{e.pos.x, e.pos.y + 7.0f, e.pos.z, 26.0f},
                                       {0.95f, 0.12f, 0.14f, 20.0f * p},
                                       {1.0f, 1.0f, 0.0f, 0.0f}});
+            } else if (e.defId == "sov_sentry_gun" && e.weaponGlow > 0.08f) {
+                // Blazing twin 6-barrel rotary Vulcan muzzle flashes + warm RT flash light right at MUZZLE_0 & MUZZLE_1!
+                glm::vec3 muzAvg(0.0f);
+                int muzHits = 0;
+                for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                    const std::string& nm = model->nodes[ni].name;
+                    if (nm == "MUZZLE_0" || nm == "MUZZLE_1") {
+                        glm::vec3 mp = glm::vec3(nodeW[ni][3]);
+                        float flick = 0.72f + 0.38f * std::sin(timeSec * 92.0f + float(muzHits * 3 + e.id));
+                        AppendRadialPuff(vfxVertices_, mp, 0.62f * e.weaponGlow * flick, glm::vec3(3.8f, 2.5f, 0.75f), 0.92f, camPos);
+                        AppendRadialPuff(vfxVertices_, mp, 0.28f * e.weaponGlow * flick, glm::vec3(5.0f, 4.6f, 3.2f),  0.95f, camPos);
+                        muzAvg += mp;
+                        muzHits++;
+                    }
+                }
+                if (muzHits > 0 && gpuLights_.size() < 28) {
+                    muzAvg /= float(muzHits);
+                    gpuLights_.push_back({{muzAvg.x, muzAvg.y, muzAvg.z, 15.0f},
+                                          {1.0f, 0.76f, 0.28f, 18.0f * e.weaponGlow},
+                                          {0.4f, 1.0f, 0.0f, 0.0f}});
+                }
             } else if (e.defId == "sov_terror_drone") {
                 // Menacing crimson cyclops laser eye glint + RT glow from LIGHT_EYE_0!
                 glm::vec3 eyeP = e.pos + glm::vec3(0.0f, 1.15f, 0.0f);

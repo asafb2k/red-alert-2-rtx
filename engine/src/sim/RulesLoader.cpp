@@ -78,7 +78,7 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
 
         // ---- SOVIET DEFENSES ----
         {"sov_sentry_gun", "NALASR", "Sentry Gun", Faction::Soviet, UnitCategory::Defense,
-         500, 3.5f, 450.0f, 0.0f, 2.5f, 3.1f, 0, WeaponKind::Bullet, 30.0f, 22.0f, 0.42f, false, true, true, false, false, false, 0.0f, "sov_barracks"},
+         500, 3.5f, 450.0f, 0.0f, 2.5f, 3.1f, 0, WeaponKind::Bullet, 32.0f, 22.0f, 0.36f, false, true, true, false, false, false, 0.0f, "sov_barracks"},
         {"sov_flak_cannon", "NAFLAK", "Flak Cannon", Faction::Soviet, UnitCategory::Defense,
          1000, 4.5f, 550.0f, 0.0f, 2.4f, 4.2f, -35, WeaponKind::FlakAA, 48.0f, 32.0f, 0.75f, true, true, true, false, false, false, 0.0f, "sov_barracks"},
         {"sov_tesla_coil", "TESLA", "Tesla Coil", Faction::Soviet, UnitCategory::Defense,
@@ -133,6 +133,7 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
     }
 
     for (size_t i = 0; i < defs_.size(); ++i) {
+        if (defs_[i].flyAltitude > 0.1f) defs_[i].moveDomain = MoveDomain::Air;
         indexById_[defs_[i].id] = i;
     }
     return true;

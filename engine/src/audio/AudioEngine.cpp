@@ -99,6 +99,7 @@ void SpatialAudioEngine::PlaySfx(SfxType type, const glm::vec3& worldPos, float 
     switch (type) {
         case SfxType::Cannon:          v.duration = 0.38f; break;
         case SfxType::DualCannon:      v.duration = 0.48f; break;
+        case SfxType::VulcanBurst:     v.duration = 0.28f; break;
         case SfxType::TeslaArc:        v.duration = 0.42f; break;
         case SfxType::PrismBeam:       v.duration = 0.45f; break;
         case SfxType::Explosion:       v.duration = 0.75f; break;
@@ -181,6 +182,16 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                     float th1 = std::sin(t * kTwoPi * f1) * std::exp(-t * 8.0f);
                     float th2 = (t > 0.075f) ? (std::sin(t2 * kTwoPi * f2) * std::exp(-t2 * 8.0f)) : 0.0f;
                     s = ((th1 + th2) * 0.65f + FastNoise(v.seed) * 0.45f * std::exp(-t * 9.0f)) * env;
+                    break;
+                }
+                case SfxType::VulcanBurst: {
+                    // High-speed twin 6-barrel rotary Vulcan autocannon brrrt (Soviet Sentry Gun NALASR!)
+                    float pulsePhase = std::fmod(t * 42.0f, 1.0f);
+                    float gate = std::exp(-pulsePhase * 6.5f);
+                    float bark = std::sin(t * kTwoPi * (210.0f * v.pitch)) * 0.55f
+                               + std::sin(t * kTwoPi * (540.0f * v.pitch)) * 0.25f;
+                    float crack = FastNoise(v.seed) * 0.72f;
+                    s = (bark + crack) * gate * env * 0.75f;
                     break;
                 }
                 case SfxType::KirovBomb: {
@@ -320,7 +331,7 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
 
 bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
     const SfxType allTypes[] = {
-        SfxType::Cannon, SfxType::DualCannon, SfxType::TeslaArc, SfxType::PrismBeam,
+        SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::TeslaArc, SfxType::PrismBeam,
         SfxType::Explosion, SfxType::NukeBlast, SfxType::KirovBomb, SfxType::ChronoWarp,
         SfxType::TerrorDrone, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,

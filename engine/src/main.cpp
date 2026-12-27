@@ -95,6 +95,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--sig-proof")    { cfg.sigProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--bridge-proof") { cfg.bridgeProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--harbor-proof") { cfg.harborProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--sentry-harbor-proof") { cfg.sentryHarborProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -355,7 +356,15 @@ int main(int argc, char** argv) {
                 RA2R_ERROR("Gameplay self-test FAILED!");
                 return 3;
             }
-            if (cfg.harborProof) {
+            if (cfg.sentryHarborProof) {
+                sim.InitSentryHarborShowcase();
+                // Dramatic 4K close-mid hero framing on Gold #35 sov_sentry_gun v1.6 firing twin Vulcan tracers
+                // across the Soviet Coastal Harbor Basin South Causeway Bridgehead!
+                scene.Camera().target   = {21.0f, 1.8f, 21.5f};
+                scene.Camera().distance = 34.0f;
+                scene.Camera().pitchDeg = 32.5f;
+                scene.Camera().yawDeg   = 18.0f;
+            } else if (cfg.harborProof) {
                 sim.InitCoastalHarborShowcase();
                 // Dramatic 4K aerial framing showcasing broad RT harbor bay, dual causeway bridges,
                 // Central Rich Gem Island, sandy beaches, Kirov + Prism/Tesla water reflections!
@@ -921,7 +930,8 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof);
+        if (cfg.sentryHarborProof) hudState.preferredBuildTab = 1; // DEF tab showing Soviet Sentry Gun cameo!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
                 // Showcase live 3D snapped 5.0m building placement grid on Arctic Snow proof capture!
@@ -1011,7 +1021,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.harborProof) {
+                if (cfg.sentryHarborProof) {
+                    proofName = "/proof_sentry_harbor_4k.png";
+                } else if (cfg.harborProof) {
                     proofName = "/proof_coastal_harbor_4k.png";
                 } else if (cfg.bridgeProof) {
                     proofName = "/proof_bridge_destruction_4k.png";

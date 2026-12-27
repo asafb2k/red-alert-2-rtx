@@ -73,6 +73,8 @@ std::string FindCompanionTexture(const std::filesystem::path& dir, const std::st
     pushIfDir(dir / "variants");
     pushIfDir(dir / "damaged");
     pushIfDir(dir / "hulk");
+    pushIfDir(dir / "base_tex" / "2k");
+    pushIfDir(dir / "base_tex");
     pushIfDir(dir / "2k");
     searchDirs.push_back(dir);
     if (std::filesystem::exists(dir / "sets") && std::filesystem::is_directory(dir / "sets")) {
