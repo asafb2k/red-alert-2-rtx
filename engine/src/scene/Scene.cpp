@@ -999,6 +999,36 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                                           {1.0f, 0.64f, 0.18f, 24.0f * e.weaponGlow},
                                           {0.55f, 1.0f, 0.0f, 0.0f}});
                 }
+            } else if (e.defId == "all_harrier") {
+                // Authentic RA2 Harrier VTOL Pegasus 4-Nozzle Downward Exhaust Jets during Takeoff / Landing & Deck Rearm Glow!
+                if (e.airState == AirSortieState::Takeoff || e.airState == AirSortieState::Landing) {
+                    glm::vec3 jetAvg(0.0f);
+                    int jetHits = 0;
+                    for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                        if (model->nodes[ni].name.rfind("NOZZLE_", 0) == 0) {
+                            glm::vec3 np = glm::vec3(nodeW[ni][3]);
+                            AppendBeamShaft(vfxVertices_, np, np + glm::vec3(0.0f, -2.35f, 0.0f),
+                                            glm::vec3(1.0f, 0.68f, 0.25f), 8.5f, 0.24f, camPos);
+                            AppendRadialPuff(vfxVertices_, np + glm::vec3(0.0f, -0.45f, 0.0f), 0.55f,
+                                             glm::vec3(3.2f, 2.2f, 0.95f), 0.78f, camPos);
+                            AppendRadialPuff(vfxVertices_, np + glm::vec3(0.0f, -2.2f, 0.0f), 0.95f,
+                                             glm::vec3(0.75f, 0.78f, 0.85f), 0.34f, camPos);
+                            jetAvg += np;
+                            jetHits++;
+                        }
+                    }
+                    if (jetHits > 0 && gpuLights_.size() < 28) {
+                        jetAvg /= float(jetHits);
+                        gpuLights_.push_back({{jetAvg.x, jetAvg.y - 1.2f, jetAvg.z, 16.0f},
+                                              {1.0f, 0.62f, 0.20f, 22.0f},
+                                              {0.6f, 1.0f, 0.0f, 0.0f}});
+                    }
+                } else if (e.airState == AirSortieState::Docked && e.ammo < e.maxAmmo) {
+                    // Glowing cyan-gold pad rearm ring under docked Harrier
+                    float pulse = 0.65f + 0.35f * std::sin(timeSec * 8.0f + float(e.id));
+                    AppendRadialPuff(vfxVertices_, e.pos + glm::vec3(0.0f, 0.35f, 0.0f), 2.2f * pulse,
+                                     glm::vec3(0.32f, 1.45f, 2.2f), 0.36f * pulse, camPos);
+                }
             } else if (e.defId == "sov_demo_truck") {
                 // Pulsing green Cherenkov sight-glass glow + eerie nuclear emerald RT light from CORE_0!
                 glm::vec3 coreP = e.pos + glm::vec3(0.0f, 1.95f, 0.0f);
@@ -1212,8 +1242,18 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 glm::vec3 sp = p.pos - dir * dist + glm::vec3(0.0f, float(k) * 0.08f, 0.0f);
                 AppendRadialPuff(vfxVertices_, sp, 0.32f + float(k) * 0.16f, glm::vec3(0.55f, 0.54f, 0.52f), 0.48f - float(k) * 0.07f, camPos);
             }
-        } else if (isBomb || p.isNuke) {
-            AppendRadialPuff(vfxVertices_, tail, isBomb ? 0.75f : 1.6f, glm::vec3(0.14f, 0.12f, 0.11f), 0.52f, camPos);
+        } else if (isBomb) {
+            // Gleaming heavy Soviet Kirov aerial bomb body + crimson nose cone + whistling air wake!
+            glm::vec3 bHead = p.pos + dir * 0.95f;
+            glm::vec3 bTail = p.pos - dir * 1.45f;
+            AppendBeamShaft(vfxVertices_, bTail, bHead, glm::vec3(0.28f, 0.30f, 0.34f), 2.4f, 0.42f, camPos);
+            AppendRadialPuff(vfxVertices_, bHead, 0.46f, glm::vec3(2.8f, 0.42f, 0.16f), 0.88f, camPos);
+            for (int k = 0; k < 5; ++k) {
+                glm::vec3 sp = bTail - dir * (float(k) * 0.95f);
+                AppendRadialPuff(vfxVertices_, sp, 0.24f + float(k) * 0.12f, glm::vec3(0.62f, 0.65f, 0.72f), 0.36f - float(k) * 0.06f, camPos);
+            }
+        } else if (p.isNuke) {
+            AppendRadialPuff(vfxVertices_, tail, 1.6f, glm::vec3(0.14f, 0.12f, 0.11f), 0.52f, camPos);
         }
     }
 

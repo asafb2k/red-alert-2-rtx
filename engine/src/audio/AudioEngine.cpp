@@ -109,6 +109,7 @@ void SpatialAudioEngine::PlaySfx(SfxType type, const glm::vec3& worldPos, float 
         case SfxType::CruiseMissileLaunch: v.duration = 1.15f; break;
         case SfxType::NavalSplash:     v.duration = 0.85f; break;
         case SfxType::KirovBomb:       v.duration = 1.15f; break;
+        case SfxType::KirovBombDrop:   v.duration = 1.35f; break;
         case SfxType::ChronoWarp:      v.duration = 0.65f; break;
         case SfxType::TerrorDrone:     v.duration = 0.44f; break;
         case SfxType::BridgeCollapse:  v.duration = 1.40f; break;
@@ -232,6 +233,21 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                         float bt = t - v.duration * 0.42f;
                         float sub = std::sin(bt * kTwoPi * (46.0f + 25.0f * std::exp(-bt * 4.0f)));
                         s = (sub * 0.75f + FastNoise(v.seed) * 0.70f) * env;
+                    }
+                    break;
+                }
+                case SfxType::KirovBombDrop: {
+                    // Authentic RA2 Kirov bomb bay clank -> falling aerodynamic whistle -> thunderous crater shockwave!
+                    if (normT < 0.52f) {
+                        float p = normT / 0.52f;
+                        float clank = (t < 0.06f) ? (FastNoise(v.seed) * 0.55f * (1.0f - t / 0.06f)) : 0.0f;
+                        float wf = (1180.0f - 760.0f * p * p) * v.pitch;
+                        s = (std::sin(t * kTwoPi * wf) * (0.32f + 0.25f * p) + clank);
+                    } else {
+                        float bt = t - v.duration * 0.52f;
+                        float sub = std::sin(bt * kTwoPi * (38.0f + 24.0f * std::exp(-bt * 3.2f)));
+                        float blast = FastNoise(v.seed) * std::exp(-bt * 2.2f);
+                        s = (sub * 0.85f + blast * 0.80f) * env;
                     }
                     break;
                 }
@@ -374,7 +390,7 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
 bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
     const SfxType allTypes[] = {
         SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::FlakCannon, SfxType::TeslaArc, SfxType::PrismBeam,
-        SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::ChronoWarp,
+        SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::KirovBombDrop, SfxType::ChronoWarp,
         SfxType::TerrorDrone, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,
         SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::SelectAck, SfxType::MoveAck,

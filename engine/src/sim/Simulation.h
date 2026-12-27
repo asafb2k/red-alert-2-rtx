@@ -11,6 +11,14 @@
 
 namespace ra2r {
 
+enum class AirSortieState {
+    Docked    = 0,
+    Takeoff   = 1,
+    Strike    = 2,
+    Returning = 3,
+    Landing   = 4
+};
+
 struct Entity {
     uint32_t id = 0;
     std::string defId;
@@ -72,6 +80,14 @@ struct Entity {
     bool  returningToRefinery = false;
     bool  dumpingCargo = false;
     float dumpRemainder = 0.0f;
+
+    // Air Force Command HQ 4-Pad Harrier VTOL Sortie & Rearm State
+    AirSortieState airState = AirSortieState::Strike;
+    uint32_t homeAirfieldId = 0;
+    int      homePadIndex = -1; // 0..3 matching all_air_command DOCK_0..3
+    int      ammo = 1;
+    int      maxAmmo = 1;
+    float    rearmTimer = 0.0f;
 };
 
 struct ActiveProjectile {
@@ -199,6 +215,9 @@ public:
     void InitDreadnoughtProofShowcase();
     void InitScaleLineupShowcase();
     void InitFlakProofShowcase();
+    void InitAirWarProofShowcase();
+    glm::vec3 AirPadWorldPos(const Entity& airfield, int padIdx) const;
+    bool AssignHarrierToPad(Entity& harrier);
     glm::vec2 FindNavalSpawnPos(Faction faction) const;
     bool DetonateDemoTruck(uint32_t entityId);
     int  InterceptedMissiles() const { return interceptedMissiles_; }

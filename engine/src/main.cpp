@@ -100,6 +100,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--dreadnought-proof") { cfg.dreadnoughtProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--lineup-proof") { cfg.lineupProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--flak-proof") { cfg.flakProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--airwar-proof") { cfg.airwarProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -377,7 +378,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.flakProof) {
+            if (cfg.airwarProof) {
+                sim.InitAirWarProofShowcase();
+                // Sweeping 4K Air War showcase framing Gold #33 Air Force Command HQ's 4 pads (Harriers docked, VTOL lifting off & returning!),
+                // giant 22m Soviet Kirov dropping heavy bombs onto Allied coast, Flak airbursts, and live Selected-Unit Tactical Card!
+                scene.Camera().target   = {-24.0f, 6.2f, -24.0f};
+                scene.Camera().distance = 52.0f;
+                scene.Camera().pitchDeg = 27.5f;
+                scene.Camera().yawDeg   = 26.0f;
+            } else if (cfg.flakProof) {
                 sim.InitFlakProofShowcase();
                 // Dramatic low-angle 4K AA showcase framing Gold #38 sov_flak_cannon v1.5 batteries elevated skyward
                 // blasting incoming Allied Harriers with glowing 57mm tracers & charcoal-black/orange-core flak clouds!
@@ -982,9 +991,9 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof);
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
-        if (cfg.demoTruckProof)    hudState.preferredBuildTab = 3; // VEH tab showing Demo Truck cameo!
+        if (cfg.demoTruckProof || cfg.airwarProof)  hudState.preferredBuildTab = 3; // VEH tab showing Demo Truck / Harrier Jet cameos!
         if (cfg.dreadnoughtProof || cfg.lineupProof) hudState.preferredBuildTab = 4; // NAV tab showing Dreadnought $2000 cameo!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
@@ -1075,7 +1084,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.flakProof) {
+                if (cfg.airwarProof) {
+                    proofName = "/proof_airwar_4k.png";
+                } else if (cfg.flakProof) {
                     proofName = "/proof_flak_aa_4k.png";
                 } else if (cfg.lineupProof) {
                     proofName = "/proof_scale_lineup_4k.png";

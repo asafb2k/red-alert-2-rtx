@@ -190,6 +190,7 @@ struct AppConfig {
     bool dreadnoughtProof = false;  // --dreadnought-proof: 4K proof of Gold #37 sov_dreadnought v3.6 sailing in Coastal Harbor Basin!
     bool lineupProof = false;       // --lineup-proof: 4K canonical 5.0m/cell RA2 scale & proportion lineup along Coastal Harbor!
     bool flakProof = false;         // --flak-proof: 4K proof of Gold #38 sov_flak_cannon v1.5 AA flak airbursts over Coastal Harbor!
+    bool airwarProof = false;       // --airwar-proof: 4K proof of Air Command 4-pad Harrier VTOL sorties, Kirov bombing & Unit Card!
 };
 
 struct PassTimingsMs {

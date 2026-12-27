@@ -1009,6 +1009,121 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
     }
 }
 
+void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputState& state, const Simulation& sim) {
+    auto selIds = sim.SelectedIds();
+    if (selIds.empty()) return;
+
+    const Entity* lead = nullptr;
+    for (const auto& e : sim.Entities()) {
+        if (!e.isHulk && e.id == selIds[0]) { lead = &e; break; }
+    }
+    if (!lead) return;
+    const UnitDef* def = sim.Rules().Find(lead->defId);
+    if (!def) return;
+
+    float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
+    float sideW = (state.mode == GameMode::Skirmish) ? (340.0f * scale) : 0.0f;
+    float cardW = std::min(436.0f * scale, float(w) - sideW - 28.0f * scale);
+    float cardH = 114.0f * scale;
+    ImVec2 p0(14.0f * scale, float(h) - cardH - 14.0f * scale);
+
+    ImGui::SetNextWindowPos(p0, ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(cardW, cardH), ImGuiCond_Always);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar;
+    if (ImGui::Begin("##SelectedUnitCard", nullptr, flags)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 wp = ImGui::GetWindowPos();
+        ImVec2 ws = ImGui::GetWindowSize();
+        bool isSov = (lead->faction == Faction::Soviet);
+        ImU32 accent = isSov ? IM_COL32(220, 40, 38, 255) : IM_COL32(36, 132, 245, 255);
+
+        // Left faction spine + subtle metallic inner border
+        dl->AddRectFilled(wp, ImVec2(wp.x + 4.5f * scale, wp.y + ws.y), accent);
+        dl->AddRect(ImVec2(wp.x + 1, wp.y + 1), ImVec2(wp.x + ws.x - 1, wp.y + ws.y - 1), accent, 4.0f, 0, 1.5f);
+
+        // 1. Cameo Portrait (left, 112x84 at 1x -> 224x168 at 4K)
+        float camW = 112.0f * scale;
+        float camH = 84.0f * scale;
+        ImVec2 c0(wp.x + 12.0f * scale, wp.y + (ws.y - camH) * 0.5f);
+        ImVec2 c1(c0.x + camW, c0.y + camH);
+        dl->AddRectFilled(c0, c1, IM_COL32(14, 18, 26, 255), 3.0f);
+        auto itC = cameoDescSets_.find(lead->defId);
+        if (itC != cameoDescSets_.end() && itC->second) {
+            dl->AddImage(reinterpret_cast<ImTextureID>(itC->second),
+                         ImVec2(c0.x + 2, c0.y + 2), ImVec2(c1.x - 2, c1.y - 2));
+        }
+        dl->AddRect(c0, c1, accent, 3.0f, 0, 1.6f);
+
+        // Multi-selection badge if >1 units selected
+        if (selIds.size() > 1) {
+            char mBuf[24];
+            snprintf(mBuf, sizeof(mBuf), "x%zu", selIds.size());
+            dl->AddRectFilled(ImVec2(c1.x - 32.0f * scale, c0.y + 3.0f * scale),
+                              ImVec2(c1.x - 3.0f * scale, c0.y + 20.0f * scale), IM_COL32(16, 22, 32, 235), 2.0f);
+            dl->AddText(ImGui::GetFont(), 12.5f * scale, ImVec2(c1.x - 28.0f * scale, c0.y + 4.0f * scale),
+                        IM_COL32(255, 222, 72, 255), mBuf);
+        }
+
+        // 2. Unit Telemetry Column (right of portrait)
+        float tx = c1.x + 12.0f * scale;
+        float ty = wp.y + 10.0f * scale;
+        float colW = (wp.x + ws.x - 12.0f * scale) - tx;
+
+        // Name + Veterancy badge
+        dl->AddText(ImGui::GetFont(), 15.5f * scale, ImVec2(tx, ty), IM_COL32(244, 248, 255, 255), def->displayName.c_str());
+        const char* vetLbl = (lead->veterancy >= 2) ? "*** ELITE" : ((lead->veterancy == 1) ? "^ VETERAN" : "ROOKIE");
+        ImU32 vetCol = (lead->veterancy >= 2) ? IM_COL32(255, 86, 68, 255)
+                     : ((lead->veterancy == 1) ? IM_COL32(255, 215, 58, 255) : IM_COL32(155, 175, 198, 225));
+        char vkBuf[48];
+        snprintf(vkBuf, sizeof(vkBuf), "%s  |  %d KILLS", vetLbl, lead->kills);
+        dl->AddText(ImGui::GetFont(), 12.0f * scale, ImVec2(tx, ty + 20.0f * scale), vetCol, vkBuf);
+
+        // Crisp Green/Amber/Red HP Bar + Exact HP Readout
+        float hpFrac = std::clamp(lead->hp / std::max(lead->maxHp, 1.0f), 0.0f, 1.0f);
+        ImU32 hpCol = (hpFrac > 0.55f) ? IM_COL32(48, 232, 92, 255)
+                    : ((hpFrac > 0.25f) ? IM_COL32(245, 192, 42, 255) : IM_COL32(245, 52, 46, 255));
+        float barY = ty + 38.0f * scale;
+        float barH = 14.0f * scale;
+        dl->AddRectFilled(ImVec2(tx, barY), ImVec2(tx + colW, barY + barH), IM_COL32(12, 16, 22, 255), 2.0f);
+        dl->AddRectFilled(ImVec2(tx + 1.5f, barY + 1.5f),
+                          ImVec2(tx + 1.5f + (colW - 3.0f) * hpFrac, barY + barH - 1.5f), hpCol, 2.0f);
+        dl->AddRect(ImVec2(tx, barY), ImVec2(tx + colW, barY + barH), IM_COL32(95, 112, 132, 210), 2.0f);
+        char hpTxt[40];
+        snprintf(hpTxt, sizeof(hpTxt), "HP %d / %d", int(std::ceil(lead->hp)), int(std::ceil(lead->maxHp)));
+        dl->AddText(ImGui::GetFont(), 11.5f * scale, ImVec2(tx + 6.0f * scale, barY + 1.0f * scale), IM_COL32(255, 255, 255, 255), hpTxt);
+
+        // Live Contextual Status Line (Harrier Ammo/Pad, Harvester Cargo, Building Power/Status)
+        char stBuf[96] = {};
+        ImU32 stCol = IM_COL32(125, 212, 255, 255);
+        if (lead->defId == "all_harrier") {
+            const char* aNames[5] = {"DOCKED", "VTOL TAKEOFF", "STRIKE RUN", "RETURNING", "VTOL LANDING"};
+            int ai = std::clamp(static_cast<int>(lead->airState), 0, 4);
+            snprintf(stBuf, sizeof(stBuf), "AMMO %d/%d  |  PAD %d  |  %s",
+                     lead->ammo, lead->maxAmmo, std::max(1, lead->homePadIndex + 1), aNames[ai]);
+            stCol = (lead->ammo > 0) ? IM_COL32(92, 228, 255, 255) : IM_COL32(255, 195, 68, 255);
+        } else if (def->isHarvester) {
+            snprintf(stBuf, sizeof(stBuf), "CARGO: $%d %s", int(lead->cargoCredits), lead->cargoHasGems ? "GEMS" : "ORE");
+            stCol = lead->cargoHasGems ? IM_COL32(210, 120, 255, 255) : IM_COL32(255, 210, 68, 255);
+        } else if (def->category == UnitCategory::Building || def->category == UnitCategory::Defense) {
+            snprintf(stBuf, sizeof(stBuf), "POWER %+d MW  |  %s", def->powerDelta, lead->lowPower ? "LOW POWER" : "ONLINE");
+            stCol = lead->lowPower ? IM_COL32(255, 72, 62, 255) : IM_COL32(92, 238, 128, 255);
+        } else {
+            snprintf(stBuf, sizeof(stBuf), "COST $%d  |  SPEED %.1f m/s", def->cost, def->speed);
+        }
+        dl->AddText(ImGui::GetFont(), 11.8f * scale, ImVec2(tx, barY + barH + 5.0f * scale), stCol, stBuf);
+
+        // Contextual Command Hint Footer
+        const char* hint = def->canDeploy
+            ? "[A] Attack-Move  [G] Guard  [S] Stop  [D] Deploy"
+            : ((def->category == UnitCategory::Building)
+               ? "[RMB] Set Rally Point  |  REPAIR / SELL"
+               : "[A] Attack-Move  [G] Guard  [S] Stop  [Ctrl+1..9]");
+        dl->AddText(ImGui::GetFont(), 10.6f * scale, ImVec2(tx, barY + barH + 22.0f * scale), IM_COL32(175, 192, 212, 220), hint);
+    }
+    ImGui::End();
+}
+
 void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& state,
                                    const Simulation& sim, const Scene& scene) {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
@@ -1298,6 +1413,7 @@ void HudOverlay::Render(VkCommandBuffer cmd,
         if (state.mode == GameMode::Skirmish) {
             DrawTacticalSidebar(width, height, state, sim, scene);
         }
+        DrawSelectedUnitCard(width, height, state, sim);
         if (state.paused) {
             DrawPauseOverlay(width, height, state, audio);
         } else if (state.showHelpOverlay) {

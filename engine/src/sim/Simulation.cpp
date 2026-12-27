@@ -545,6 +545,11 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("all_power_plant",     Faction::Allies, {-59.0f,  25.0f}, 0.0f);
         SpawnEntity("all_barracks",        Faction::Allies, {-34.5f, -13.0f}, 0.0f);
         SpawnEntity("all_air_command",     Faction::Allies, {-34.5f, -35.0f}, 0.0f);
+        // Assign 2 Allied Harriers docked & ready on Gold #33 Air Command HQ deck pads (DOCK_0 & DOCK_1)!
+        for (int hi = 0; hi < 2; ++hi) {
+            uint32_t hId = SpawnEntity("all_harrier", Faction::Allies, {-34.5f, -35.0f}, kPi * 0.5f);
+            if (Entity* h = FindEntity(hId)) AssignHarrierToPad(*h);
+        }
         SpawnEntity("all_chronosphere",    Faction::Allies, {-53.5f, -34.0f}, 0.0f);
         SpawnEntity("all_weather_control", Faction::Allies, {-54.5f, -51.5f}, 0.0f);
         // Coastal headland defenses flanking North (z=-24) & South (z=+24) causeway bridges + bay!
@@ -1710,7 +1715,15 @@ void Simulation::UpdatePowerAndQueues(float dt) {
                         }
                     }
                     uint32_t uid = SpawnEntity(q.defId, econ.faction, spawnPos, spawnHeading, 1.0f);
-                    OrderMove({uid}, destRally);
+                    if (q.defId == "all_harrier") {
+                        if (Entity* h = FindEntity(uid); h && AssignHarrierToPad(*h)) {
+                            // Spawned docked & armed directly on an open Air Force Command HQ deck pad!
+                        } else {
+                            OrderMove({uid}, destRally);
+                        }
+                    } else {
+                        OrderMove({uid}, destRally);
+                    }
                     if (econ.faction == playerFaction_) {
                         PushAlert("UNIT READY", {0.42f, 0.88f, 1.0f}, SfxType::EvaReady, true, spawnPos, false);
                     }
@@ -1992,6 +2005,66 @@ void Simulation::UpdateEntities(float dt) {
                     } else {
                         e.path = map_.FindPath(myXZ, dockPos);
                     }
+                }
+            }
+        }
+
+        // 2b. Authentic RA2 Air Force Command HQ 4-Pad Harrier VTOL Sortie & Rearm State Machine!
+        if (e.defId == "all_harrier" && e.homeAirfieldId != 0 && !showcaseMode_) {
+            Entity* af = FindEntity(e.homeAirfieldId);
+            if (!af || af->isHulk) {
+                e.homeAirfieldId = 0;
+                e.homePadIndex = -1;
+                e.airState = AirSortieState::Strike;
+            } else {
+                glm::vec3 padP = AirPadWorldPos(*af, e.homePadIndex);
+                if (e.airState == AirSortieState::Docked) {
+                    e.pos = padP;
+                    if (e.ammo < e.maxAmmo) {
+                        e.rearmTimer -= dt;
+                        if (e.rearmTimer <= 0.0f) {
+                            e.ammo = e.maxAmmo;
+                            e.rearmTimer = 0.0f;
+                            if (e.faction == playerFaction_) {
+                                popups_.push_back({padP + glm::vec3(0, 2.2f, 0), "REARMED", {0.42f, 0.90f, 1.0f}, 0.0f, 1.4f});
+                            }
+                        }
+                    }
+                    if (e.ammo > 0 && (e.targetEntityId != 0 || !e.path.empty())) {
+                        e.airState = AirSortieState::Takeoff;
+                        if (audio_) audio_->PlaySfx(SfxType::CruiseMissileLaunch, padP, 0.45f);
+                    }
+                    continue;
+                } else if (e.airState == AirSortieState::Takeoff) {
+                    float cruiseY = BattlefieldMap::HeightAt(e.pos.x, e.pos.z) + def->flyAltitude;
+                    e.pos.y = std::min(cruiseY, e.pos.y + 9.5f * dt);
+                    e.weaponGlow = 0.5f;
+                    if (e.pos.y >= cruiseY - 0.05f) {
+                        e.pos.y = cruiseY;
+                        e.airState = AirSortieState::Strike;
+                    }
+                    continue;
+                } else if (e.airState == AirSortieState::Returning) {
+                    e.targetEntityId = 0;
+                    if (e.path.empty()) e.path = {{padP.x, padP.z}};
+                    if (glm::length(glm::vec2(e.pos.x - padP.x, e.pos.z - padP.z)) < 2.2f) {
+                        e.pos.x = padP.x;
+                        e.pos.z = padP.z;
+                        e.path.clear();
+                        e.airState = AirSortieState::Landing;
+                        continue;
+                    }
+                } else if (e.airState == AirSortieState::Landing) {
+                    e.pos.x = glm::mix(e.pos.x, padP.x, std::clamp(dt * 6.0f, 0.0f, 1.0f));
+                    e.pos.z = glm::mix(e.pos.z, padP.z, std::clamp(dt * 6.0f, 0.0f, 1.0f));
+                    e.headingRad = MoveTowardAngle(e.headingRad, kPi * 0.5f, dt * 4.5f);
+                    e.pos.y = std::max(padP.y, e.pos.y - 8.5f * dt);
+                    if (e.pos.y <= padP.y + 0.05f) {
+                        e.pos = padP;
+                        e.airState = AirSortieState::Docked;
+                        e.rearmTimer = 1.6f;
+                    }
+                    continue;
                 }
             }
         }
@@ -2347,19 +2420,27 @@ void Simulation::UpdateEntities(float dt) {
                     LogEvent("bullet", muzzle, 0.9f);
                 }
             } else {
-                // Physical Cannon / DualCannon / Rocket / Kirov Bomb projectile
-                float projSpeed = (def->weapon == WeaponKind::Bomb) ? 14.0f : ((def->weapon == WeaponKind::Rocket) ? 24.0f : 38.0f);
+                // Physical Cannon / DualCannon / Rocket / Kirov Heavy Gravity Bomb projectile
+                float projSpeed = (def->weapon == WeaponKind::Bomb) ? 2.5f : ((def->weapon == WeaponKind::Rocket) ? 24.0f : 38.0f);
                 auto emitProj = [&](const glm::vec3& startP, const glm::vec3& aimP, float dmg) {
                     ActiveProjectile p{};
                     p.pos = startP;
                     p.targetPos = aimP;
-                    p.vel = glm::normalize(aimP - startP) * projSpeed;
-                    if (def->weapon == WeaponKind::Rocket) p.vel.y += 12.0f; // arcing Patriot/V3 launch!
+                    if (def->weapon == WeaponKind::Bomb) {
+                        // Authentic RA2 Kirov Heavy Gravity Bomb release straight from belly MUZZLE_0!
+                        p.pos = e.pos + glm::vec3(0.0f, 0.48f, 0.0f);
+                        p.vel = {std::sin(e.headingRad) * 2.2f, -1.8f, std::cos(e.headingRad) * 2.2f};
+                        p.splashRadius = 6.0f;
+                        p.life = 4.5f;
+                    } else {
+                        p.vel = glm::normalize(aimP - startP) * projSpeed;
+                        if (def->weapon == WeaponKind::Rocket) p.vel.y += 12.0f; // arcing Patriot/V3 launch!
+                        p.splashRadius = (def->weapon == WeaponKind::Rocket) ? 4.5f : 2.4f;
+                        p.life = 4.2f;
+                    }
                     p.faction = e.faction;
                     p.kind = def->weapon;
                     p.damage = dmg * vetDmgMult;
-                    p.splashRadius = (def->weapon == WeaponKind::Bomb || def->weapon == WeaponKind::Rocket) ? 4.5f : 2.4f;
-                    p.life = 4.2f;
                     p.attackerId = e.id;
                     projectiles_.push_back(p);
                 };
@@ -2372,11 +2453,23 @@ void Simulation::UpdateEntities(float dt) {
                 } else {
                     emitProj(muzzle, hitPos, def->damage);
                     if (def->weapon == WeaponKind::Rocket) {
+                        if (e.defId == "all_harrier" && e.homeAirfieldId != 0) {
+                            // Harrier expends Maverick salvo and banks back to its Air Force Command HQ pad to rearm!
+                            e.ammo = std::max(0, e.ammo - 1);
+                            if (e.ammo <= 0) {
+                                e.targetEntityId = 0;
+                                e.airState = AirSortieState::Returning;
+                                if (Entity* af = FindEntity(e.homeAirfieldId)) {
+                                    glm::vec3 padP = AirPadWorldPos(*af, e.homePadIndex);
+                                    e.path = {{padP.x, padP.z}};
+                                }
+                            }
+                        }
                         if (audio_) audio_->PlaySfx(SfxType::Cannon, muzzle, 0.52f);
                         LogEvent("patriot_rocket", muzzle, 1.1f);
                     } else if (def->weapon == WeaponKind::Bomb) {
-                        if (audio_) audio_->PlaySfx(SfxType::KirovBomb, muzzle, 0.62f);
-                        LogEvent("kirov_bomb", muzzle, 1.15f);
+                        if (audio_) audio_->PlaySfx(SfxType::KirovBombDrop, e.pos, 0.72f);
+                        LogEvent("kirov_bomb", e.pos, 1.35f);
                     } else {
                         if (audio_) audio_->PlaySfx(SfxType::Cannon, muzzle, 0.52f);
                         LogEvent("cannon", muzzle, 1.0f);
@@ -2441,6 +2534,9 @@ void Simulation::UpdateProjectiles(float dt) {
         if (p.isCruiseMissile) {
             // High ballistic arc gravity for Dreadnought P-700 heavy cruise missiles!
             p.vel.y -= 14.0f * dt;
+        } else if (p.kind == WeaponKind::Bomb) {
+            // Authentic RA2 Kirov heavy bomb gravity acceleration straight down onto targets!
+            p.vel.y -= 18.0f * dt;
         } else if (p.kind == WeaponKind::Rocket && !p.isNuke && !p.isInterceptor) {
             // Graceful arcing guidance for Patriot SAM & V3 rockets!
             glm::vec3 toTgt = p.targetPos - p.pos;
@@ -2467,11 +2563,16 @@ void Simulation::UpdateProjectiles(float dt) {
                 map_.PaintScorchCrater(hitP.x, hitP.z, 10.0f, 1.0f);
                 if (audio_) audio_->PlaySfx(SfxType::NukeBlast, hitP, 1.0f);
                 LogEvent("explosion", hitP, 1.8f);
+            } else if (p.kind == WeaponKind::Bomb) {
+                explosions_.push_back({hitP, {1.0f, 0.54f, 0.14f}, p.splashRadius, 0.0f, 1.45f, false, false});
+                map_.PaintScorchCrater(hitP.x, hitP.z, 5.2f, 0.95f);
+                if (audio_) audio_->PlaySfx(SfxType::Explosion, hitP, 0.72f);
+                LogEvent("explosion", hitP, 1.55f);
             } else {
                 explosions_.push_back({hitP, {1.0f, 0.50f, 0.14f}, p.splashRadius, 0.0f, 1.10f, false});
                 map_.PaintScorchCrater(hitP.x, hitP.z, p.splashRadius * 0.72f, 0.78f);
                 if (audio_) audio_->PlaySfx(SfxType::Explosion, hitP, 0.48f);
-                LogEvent("explosion", hitP, (p.kind == WeaponKind::Bomb) ? 1.40f : 1.0f);
+                LogEvent("explosion", hitP, 1.0f);
             }
             if (BattlefieldMap::IsOnBridge(hitP.x, hitP.z)) {
                 DamageBridge(p.damage, hitP);
@@ -2482,7 +2583,9 @@ void Simulation::UpdateProjectiles(float dt) {
                 float d = glm::length(glm::vec2(e.pos.x - hitP.x, e.pos.z - hitP.z));
                 if (d < p.splashRadius + 2.2f) {
                     float falloff = std::clamp(1.0f - d / (p.splashRadius + 3.0f), 0.25f, 1.0f);
-                    ApplyDamage(e, p.damage * falloff, hitP, p.attackerId);
+                    float structBonus = (p.kind == WeaponKind::Bomb &&
+                        (e.category == UnitCategory::Building || e.category == UnitCategory::Defense)) ? 1.40f : 1.0f;
+                    ApplyDamage(e, p.damage * falloff * structBonus, hitP, p.attackerId);
                 }
             }
             projectiles_.erase(projectiles_.begin() + i);
@@ -3040,6 +3143,147 @@ void Simulation::InitDemoTruckShowcase() {
     for (auto& e : entities_) e.fireTimer = 10.0f;
     UpdateFogOfWar();
     RA2R_INFO("Simulation: Gold #36 sov_demo_truck Showcase initialized (6x6 Charge + Iron Curtain + Live Tactical-Nuke Detonation)");
+}
+
+glm::vec3 Simulation::AirPadWorldPos(const Entity& airfield, int padIdx) const {
+    // Exact DOCK_0..3 deck pad coordinates from Gold #33 all_air_command_lod0.glb (9.37/10!)
+    static constexpr glm::vec3 kPadOffsets[4] = {
+        {0.0f, 0.38f,  2.5f},
+        {0.0f, 0.38f, -2.5f},
+        {5.0f, 0.38f,  2.5f},
+        {5.0f, 0.38f, -2.5f}
+    };
+    int idx = std::clamp(padIdx, 0, 3);
+    glm::vec3 o = kPadOffsets[idx];
+    float c = std::cos(airfield.headingRad), s = std::sin(airfield.headingRad);
+    glm::vec3 rot(o.x * c + o.z * s, o.y, -o.x * s + o.z * c);
+    return airfield.pos + rot;
+}
+
+bool Simulation::AssignHarrierToPad(Entity& harrier) {
+    for (const auto& af : entities_) {
+        if (af.isHulk || af.selling || af.faction != harrier.faction || af.defId != "all_air_command") continue;
+        bool used[4]{false, false, false, false};
+        for (const auto& other : entities_) {
+            if (!other.isHulk && other.id != harrier.id && other.homeAirfieldId == af.id &&
+                other.homePadIndex >= 0 && other.homePadIndex < 4) {
+                used[other.homePadIndex] = true;
+            }
+        }
+        for (int p = 0; p < 4; ++p) {
+            if (!used[p]) {
+                harrier.homeAirfieldId = af.id;
+                harrier.homePadIndex = p;
+                harrier.airState = AirSortieState::Docked;
+                harrier.ammo = harrier.maxAmmo = 1;
+                harrier.pos = AirPadWorldPos(af, p);
+                harrier.headingRad = kPi * 0.5f;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void Simulation::InitAirWarProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::CoastalHarbor);
+    showcaseMode_ = true;
+
+    // Locate Gold #33 all_air_command & remove default docked Harriers so we stage all 4 pads cinematically!
+    uint32_t afId = 0;
+    entities_.erase(std::remove_if(entities_.begin(), entities_.end(),
+                                   [](const Entity& e) { return e.defId == "all_harrier"; }),
+                    entities_.end());
+    for (auto& e : entities_) {
+        if (e.defId == "all_air_command") {
+            afId = e.id;
+            e.pos = {-34.5f, BattlefieldMap::HeightAt(-34.5f, -35.0f), -35.0f};
+            e.headingRad = 0.0f;
+        }
+        e.fireTimer = 10.0f;
+        e.selected = false;
+    }
+    if (afId == 0) afId = SpawnEntity("all_air_command", Faction::Allies, {-34.5f, -35.0f}, 0.0f);
+    Entity* af = FindEntity(afId);
+
+    // 1. All 4 Pads of Gold #33 Air Force Command HQ in live VTOL Sortie States!
+    if (af) {
+        // Pad 0: Harrier Docked & Rearming on DOCK_0 (ammo 0/1 -> glowing cyan pad ring!)
+        uint32_t h0 = SpawnEntity("all_harrier", Faction::Allies, {-34.5f, -32.5f}, kPi * 0.5f);
+        if (Entity* e = FindEntity(h0)) {
+            e->homeAirfieldId = afId; e->homePadIndex = 0;
+            e->airState = AirSortieState::Docked; e->ammo = 0; e->maxAmmo = 1; e->rearmTimer = 0.9f;
+            e->pos = AirPadWorldPos(*af, 0);
+        }
+        // Pad 1: Selected Veteran Harrier in dramatic VTOL Vertical Lift-off (4 Pegasus nozzles blazing!) -> drives Live Tactical Unit Card!
+        uint32_t h1 = SpawnEntity("all_harrier", Faction::Allies, {-34.5f, -37.5f}, kPi * 0.45f);
+        if (Entity* e = FindEntity(h1)) {
+            e->homeAirfieldId = afId; e->homePadIndex = 1;
+            e->airState = AirSortieState::Takeoff; e->ammo = 1; e->maxAmmo = 1;
+            e->hp = e->maxHp * 0.88f; e->kills = 3; e->veterancy = 1; e->selected = true;
+            e->pos = AirPadWorldPos(*af, 1) + glm::vec3(0.0f, 5.4f, 0.0f);
+        }
+        // Pad 2: Harrier Armed & Ready on DOCK_2
+        uint32_t h2 = SpawnEntity("all_harrier", Faction::Allies, {-29.5f, -32.5f}, kPi * 0.5f);
+        if (Entity* e = FindEntity(h2)) {
+            e->homeAirfieldId = afId; e->homePadIndex = 2;
+            e->airState = AirSortieState::Docked; e->ammo = 1; e->maxAmmo = 1;
+            e->pos = AirPadWorldPos(*af, 2);
+        }
+        // Pad 3: Harrier Banking Back to Pad 3 from a strike run over the Harbor Bay!
+        uint32_t h3 = SpawnEntity("all_harrier", Faction::Allies, {-11.0f, -26.5f}, -kPi * 0.42f);
+        if (Entity* e = FindEntity(h3)) {
+            e->homeAirfieldId = afId; e->homePadIndex = 3;
+            e->airState = AirSortieState::Returning; e->ammo = 0; e->maxAmmo = 1;
+            e->pos.y = 13.8f;
+        }
+    }
+
+    // 2. Giant 22.0m Soviet Kirov Airship conducting a heavy gravity bombing run over the Allied West Coast (clear of Air Command pads!)
+    uint32_t kirovId = 0;
+    for (auto& e : entities_) {
+        if (e.defId == "sov_kirov") { kirovId = e.id; break; }
+    }
+    if (kirovId == 0) kirovId = SpawnEntity("sov_kirov", Faction::Soviet, {-19.5f, -9.5f}, -kPi * 0.45f);
+    if (Entity* k = FindEntity(kirovId)) {
+        k->pos = {-19.5f, 15.8f, -9.5f};
+        k->headingRad = -kPi * 0.45f;
+        k->fireTimer = 10.0f;
+    }
+    // Two gleaming 3D heavy bombs mid-drop from the Kirov's belly MUZZLE_0 straight toward Allied base!
+    for (int bi = 0; bi < 2; ++bi) {
+        ActiveProjectile bm{};
+        bm.id = nextProjId_++;
+        bm.pos = {-19.5f - float(bi) * 1.4f, 12.2f - float(bi) * 4.2f, -9.5f + float(bi) * 0.5f};
+        bm.vel = {-2.2f, -8.5f - float(bi) * 4.5f, 0.2f};
+        bm.targetPos = {-21.5f, 1.5f, -9.5f};
+        bm.faction = Faction::Soviet;
+        bm.kind = WeaponKind::Bomb;
+        bm.damage = 160.0f;
+        bm.splashRadius = 6.0f;
+        bm.life = 3.0f;
+        projectiles_.push_back(bm);
+    }
+    // Fresh Kirov bomb blast + deep crater scorching the Allied coastline below!
+    glm::vec3 craterP(-23.8f, BattlefieldMap::HeightAt(-23.8f, -10.5f) + 0.5f, -10.5f);
+    map_.PaintScorchCrater(-23.8f, -10.5f, 5.2f, 0.95f);
+    explosions_.push_back({craterP, {1.0f, 0.54f, 0.14f}, 5.6f, 0.28f, 3.0f, false, false});
+    // Damage Allied Barracks slightly into _D for dramatic battle storytelling
+    for (auto& e : entities_) {
+        if (e.defId == "all_barracks") e.hp = e.maxHp * 0.44f;
+    }
+
+    // 3. Allied Patriot SAM firing at the Kirov + Soviet Flak airbursts lighting up the eastern sky!
+    beams_.push_back({{-26.5f, 5.8f, -29.5f}, {-19.0f, 14.8f, -11.5f}, {0.82f, 0.94f, 1.0f}, 0.12f, 8.2f, 0.0f, 3.0f, false});
+    explosions_.push_back({{-7.5f, 14.5f, -24.0f}, {1.0f, 0.58f, 0.16f}, 3.8f, 0.85f, 3.0f, false, true});
+    explosions_.push_back({{-15.0f, 13.0f, -29.5f}, {1.0f, 0.62f, 0.18f}, 3.6f, 0.22f, 3.0f, false, true});
+
+    for (auto& e : entities_) {
+        if (e.defId != "all_harrier") e.selected = false;
+        e.fireTimer = 10.0f;
+    }
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Authentic RA2 Air War Proof Showcase initialized (4-Pad Harrier VTOL + Kirov Bombing + Live Unit Card)");
 }
 
 glm::vec2 Simulation::FindNavalSpawnPos(Faction faction) const {
@@ -3844,7 +4088,7 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (27/27 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (28/28 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
@@ -4237,6 +4481,74 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && flakBuildOk;
     log += flakBuildOk ? "[PASS] Soviet Flak Cannon Build/Deploy + _D/_HULK Transition\n"
                        : "[FAIL] Soviet Flak Cannon Build/Deploy + _D/_HULK\n";
+
+    // 49. Test Allied Air Command 4-Pad Harrier VTOL Take-off -> Strike -> Return & Rearm Loop!
+    InitSkirmish(Faction::Allies, MapId::CoastalHarbor);
+    // Remove pre-docked Harriers & enemy AA so we isolate a single Harrier's complete 4-phase VTOL sortie!
+    entities_.erase(std::remove_if(entities_.begin(), entities_.end(),
+                                   [](const Entity& e) { return e.defId == "all_harrier" || e.defId == "sov_flak_cannon"; }),
+                    entities_.end());
+    uint32_t testHar = SpawnEntity("all_harrier", Faction::Allies, {-34.5f, -35.0f}, kPi * 0.5f);
+    bool padAssigned = false;
+    if (Entity* h = FindEntity(testHar)) padAssigned = AssignHarrierToPad(*h);
+    uint32_t strikeTgt = SpawnEntity("sov_tesla_reactor", Faction::Soviet, {0.0f, -35.0f}, kPi);
+    // Place strike target on East Coast at (28, -35) so Harrier flies across harbor bay!
+    if (Entity* st = FindEntity(strikeTgt)) st->pos = {28.0f, BattlefieldMap::HeightAt(28.0f, -35.0f), -35.0f};
+    float tgtHp0 = FindEntity(strikeTgt) ? FindEntity(strikeTgt)->hp : 800.0f;
+    OrderAttack({testHar}, strikeTgt);
+    bool sawTakeoff = false, sawStrike = false, sawFiredEmpty = false, sawReturning = false, sawLanding = false, sawRearmed = false;
+    for (int step = 0; step < 340; ++step) {
+        Tick(0.05f);
+        Entity* h = FindEntity(testHar);
+        if (!h) break;
+        if (h->airState == AirSortieState::Takeoff) sawTakeoff = true;
+        if (h->airState == AirSortieState::Strike)  sawStrike  = true;
+        if (h->ammo == 0) sawFiredEmpty = true;
+        if (h->airState == AirSortieState::Returning) sawReturning = true;
+        if (h->airState == AirSortieState::Landing)   sawLanding   = true;
+        if (sawLanding && h->airState == AirSortieState::Docked && h->ammo == h->maxAmmo) {
+            sawRearmed = true;
+            break;
+        }
+    }
+    bool tgtHitByHarrier = (!FindEntity(strikeTgt) || FindEntity(strikeTgt)->hp < tgtHp0 - 30.0f);
+    bool airSortieOk = padAssigned && sawTakeoff && sawStrike && sawFiredEmpty && sawReturning && sawLanding && sawRearmed && tgtHitByHarrier;
+    allOk = allOk && airSortieOk;
+    if (airSortieOk) {
+        log += "[PASS] Allied Air Command 4-Pad Harrier VTOL Take-off -> Strike -> Return & Rearm Loop\n";
+    } else {
+        char abuf[160];
+        snprintf(abuf, sizeof(abuf), "[FAIL] Harrier 4-Pad Sortie (pad=%d to=%d st=%d emp=%d ret=%d lnd=%d rrm=%d hit=%d)\n",
+                 padAssigned, sawTakeoff, sawStrike, sawFiredEmpty, sawReturning, sawLanding, sawRearmed, tgtHitByHarrier);
+        log += abuf;
+    }
+
+    // 50. Test Soviet Kirov Heavy Gravity Bomb Drop + Deep Crater + AoE Building Devastation!
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    entities_.erase(std::remove_if(entities_.begin(), entities_.end(),
+                                   [](const Entity& e) { return e.defId == "all_patriot"; }),
+                    entities_.end());
+    uint32_t bombTgt = SpawnEntity("all_power_plant", Faction::Allies, {-46.0f, 48.0f}, 0.0f);
+    uint32_t kirovB  = SpawnEntity("sov_kirov",       Faction::Soviet, {-46.0f, 48.0f}, -kPi * 0.5f);
+    if (Entity* kb = FindEntity(kirovB)) kb->pos.y = BattlefieldMap::HeightAt(-46.0f, 48.0f) + 15.0f;
+    float ppHp0 = FindEntity(bombTgt) ? FindEntity(bombTgt)->hp : 750.0f;
+    OrderAttack({kirovB}, bombTgt);
+    bool bombDropped = false, gravityAccelerated = false;
+    for (int step = 0; step < 160; ++step) {
+        Tick(0.05f);
+        for (const auto& pr : projectiles_) {
+            if (pr.kind == WeaponKind::Bomb) {
+                bombDropped = true;
+                if (pr.vel.y < -6.0f) gravityAccelerated = true;
+            }
+        }
+        if (!FindEntity(bombTgt) || FindEntity(bombTgt)->hp < ppHp0 * 0.45f) break;
+    }
+    bool ppDevastated = (!FindEntity(bombTgt) || FindEntity(bombTgt)->hp < ppHp0 * 0.45f);
+    bool kirovBombOk = bombDropped && gravityAccelerated && ppDevastated;
+    allOk = allOk && kirovBombOk;
+    log += kirovBombOk ? "[PASS] Soviet Kirov Heavy Gravity Bomb Drop + Crater + AoE Devastation\n"
+                       : "[FAIL] Soviet Kirov Heavy Gravity Bombing\n";
 
     outReport = log;
     return allOk;

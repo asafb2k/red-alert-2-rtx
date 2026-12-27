@@ -21,6 +21,7 @@ enum class SfxType {
     CruiseMissileLaunch,
     NavalSplash,
     KirovBomb,
+    KirovBombDrop,
     ChronoWarp,
     TerrorDrone,
     BridgeCollapse,

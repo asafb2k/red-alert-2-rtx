@@ -92,6 +92,7 @@ private:
     void DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& state, Simulation& sim, Scene& scene);
     void DrawTopRtxBar(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio,
                        const PassTimingsMs& timings, uint64_t tlasTriangles);
+    void DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputState& state, const Simulation& sim);
     void DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& state, const Simulation& sim, const Scene& scene);
 
     VulkanContext* ctx_ = nullptr;
