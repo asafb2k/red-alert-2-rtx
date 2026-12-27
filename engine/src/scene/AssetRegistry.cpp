@@ -619,6 +619,32 @@ int AssetRegistry::BuildProceduralFallback(const UnitDef& def,
     return idx;
 }
 
+float AssetRegistry::CanonicalTargetMeters(const UnitDef& def) {
+    return RulesLoader::CanonicalTargetMeters(def);
+}
+
+bool AssetRegistry::AuditCanonicalScales(const RulesLoader& rules, std::string& outSummary) const {
+    int checked = 0, passed = 0;
+    for (const auto& def : rules.AllDefs()) {
+        const AssetEntry* ae = Find(def.id);
+        if (!ae) return false;
+        checked++;
+        float target = CanonicalTargetMeters(def);
+        float actual = (def.category == UnitCategory::Infantry) ? ae->scaledHeightY : ae->scaledMaxXZ;
+        // Allow +/-10% tolerance around canonical cell/unit dimension (handles exact 1.0x GLB bounds like 20.3m ConYard / 24.6m WarFactory)
+        if (ae->isRealGlb && (actual < target * 0.88f || actual > target * 1.12f)) {
+            outSummary = "Scale out of canonical bounds for " + def.id;
+            return false;
+        }
+        passed++;
+    }
+    char buf[128];
+    snprintf(buf, sizeof(buf), "%d/%d canonical 5.0m/cell elements within bounds (Ore=[%.2f,%.2f], Gem=[%.2f,%.2f])",
+             passed, checked, bf_.minOreScale, bf_.maxOreScale, bf_.minGemScale, bf_.maxGemScale);
+    outSummary = buf;
+    return (passed == checked) && (checked == 39);
+}
+
 bool AssetRegistry::Init(AccelStructManager& accelMgr,
                          TextureManager& texMgr,
                          std::vector<GpuMaterial>& materials,
@@ -727,28 +753,26 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
             if (AssetLoader::LoadGLTF(glbIntact, accelMgr, texMgr, materials, lm)) {
                 glm::vec3 sz = glm::max(lm.boundsMax - lm.boundsMin, glm::vec3(0.05f));
                 float maxXZ = std::max(sz.x, sz.z);
-                float targetDiam = def.radius * 2.0f;
-                // Keep native 1:1 scale when close to tactical footprint; auto-fit oversized Wave 1-2 buildings cleanly!
-                float maxRatio = (def.category == UnitCategory::Building) ? 1.15f : 1.75f;
+                float target = CanonicalTargetMeters(def);
                 float scale = 1.0f;
                 if (def.category == UnitCategory::Infantry) {
-                    // Readable 1.25x chunky RTS hero silhouette per STYLE_BIBLE (still grounded cleanly!)
-                    scale = 1.25f;
-                } else if (def.category == UnitCategory::Vehicle && maxXZ > 0.1f) {
-                    // Consistent real-world RTS proportions (Dreadnought 17.5m battlecruiser, Apocalypse 6.8m king tank, Terror Drone 2.85m!)
-                    float desiredLen = (def.id == "sov_dreadnought")  ? 17.5f
-                                     : (def.id == "sov_apocalypse")   ? 6.8f
-                                     : (def.id == "sov_terror_drone") ? 2.85f
-                                     : (def.isHarvester || def.id == "sov_demo_truck" ? 6.2f
-                                     : ((def.id == "sov_v3") ? 6.0f : 5.3f));
-                    scale = std::clamp(desiredLen / maxXZ, 0.25f, 3.0f);
-                } else if (maxXZ > 0.1f && (maxXZ < targetDiam * 0.55f || maxXZ > targetDiam * maxRatio)) {
-                    scale = std::clamp(targetDiam / maxXZ, 0.25f, 3.0f);
+                    // Canonical ~2.25m RTS-readable soldier height!
+                    scale = std::clamp(target / std::max(sz.y, 0.5f), 0.5f, 2.5f);
+                } else if (def.category == UnitCategory::Building || def.category == UnitCategory::Defense) {
+                    // Keep exact 1.00x native 5.0m/cell GLB dimensions when within +/-6% of canonical cell footprint!
+                    if (maxXZ > 0.1f && (maxXZ < target * 0.94f || maxXZ > target * 1.06f)) {
+                        scale = std::clamp(target / maxXZ, 0.40f, 2.0f);
+                    }
+                } else if (maxXZ > 0.1f) {
+                    // Vehicles, Naval warships (18.5m Dreadnought) & Aircraft (22.0m Kirov, 10.2m Harrier)
+                    scale = std::clamp(target / maxXZ, 0.35f, 2.5f);
                 }
                 entry.autoScale = scale;
+                entry.scaledMaxXZ = maxXZ * scale;
+                entry.scaledHeightY = sz.y * scale;
                 entry.groundOffsetY = (def.category == UnitCategory::Aircraft) ? 0.0f : -lm.boundsMin.y;
-                RA2R_INFO("AssetRegistry: auto-bound '%s' (boundsY=[%.2f,%.2f], xz=%.1fx%.1fm, scale=%.2f, groundOffY=%.2f)",
-                          def.id.c_str(), lm.boundsMin.y, lm.boundsMax.y, sz.x, sz.z, entry.autoScale, entry.groundOffsetY);
+                RA2R_INFO("AssetRegistry: auto-bound '%s' (boundsY=[%.2f,%.2f], xz=%.1fx%.1fm -> %.1fm, scale=%.2f, groundOffY=%.2f)",
+                          def.id.c_str(), lm.boundsMin.y, lm.boundsMax.y, sz.x, sz.z, entry.scaledMaxXZ, entry.autoScale, entry.groundOffsetY);
                 entry.intactModelIdx = static_cast<int>(models_.size());
                 models_.push_back(std::move(lm));
                 entry.isRealGlb = true;
@@ -888,8 +912,12 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
     int oakModel  = loadRealProp("prop_oak_tree");
     int oreModel  = loadRealProp("prop_ore_crystal_cluster");
     int gemModel  = loadRealProp("prop_gem_crystal_cluster");
+    bf_.oreModelIdx = oreModel;
+    bf_.gemModelIdx = gemModel;
+    bf_.minOreScale = 99.0f; bf_.maxOreScale = 0.0f;
+    bf_.minGemScale = 99.0f; bf_.maxGemScale = 0.0f;
 
-    // Scatter 68 instanced real Pine & Oak trees on BOTH maps (strictly respecting each map's water/roads!)
+    // Scatter 68 instanced real Pine & Oak trees on BOTH maps (canonical ~7-11m height, respecting water/roads/harbor!)
     const MapId mapIds[2] = {MapId::RiverCrossing, MapId::CoastalHarbor};
     for (int mi = 0; mi < 2; ++mi) {
         MapId mid = mapIds[mi];
@@ -908,13 +936,14 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
                     BattlefieldMap::IsOnBridgeFor(mid, x, z) ||
                     BattlefieldMap::IsRoadOrPadFor(mid, x, z)) continue;
                 if (mid == MapId::RiverCrossing && std::fabs(z) < 11.5f && std::fabs(x) < 28.0f) continue;
-                if (mid == MapId::CoastalHarbor && std::fabs(x) < 15.0f && std::fabs(z) < 22.0f) continue; // keep Gem Island & causeway spits 100% clear!
+                if (mid == MapId::CoastalHarbor && std::fabs(x) < 24.0f && std::fabs(z) < 24.0f) continue; // keep Gem Island, beaches & harbor approaches 100% clear!
                 float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
                 if (y < BattlefieldMap::WATER_LEVEL + 0.55f) continue;
 
                 bool isPine = (y > 2.2f) || (nextR() < 0.58f);
                 int mdlIdx = (isPine && pineModel >= 0) ? pineModel : (oakModel >= 0 ? oakModel : pineModel);
-                float sc = 0.78f + nextR() * 0.58f;
+                // Canonical 7-11m tree heights (Pine 12.0m native -> 0.62..0.92; Oak 10.3m native -> 0.68..1.02)
+                float sc = isPine ? (0.62f + nextR() * 0.30f) : (0.68f + nextR() * 0.34f);
                 float yaw = nextR() * 2.0f * kPi;
                 float minY = models_[mdlIdx].boundsMin.y;
                 glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.12f, z});
@@ -925,7 +954,7 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
             }
         }
 
-        // Place 3D Golden Ore crystal clusters on the 4 ore fields
+        // Place realistic waist/hull-height 3D Golden Ore crystal clusters (0.36..0.56 scale -> ~0.6-0.9m tall!)
         if (oreModel >= 0) {
             float minY = models_[oreModel].boundsMin.y;
             const glm::vec2 riverOre[4]  = {{-34.0f, -39.0f}, {-32.0f, 39.0f}, {34.0f, -39.0f}, {32.0f, 39.0f}};
@@ -933,15 +962,17 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
             const glm::vec2* orePtr = (mid == MapId::CoastalHarbor) ? harborOre : riverOre;
             for (int oi = 0; oi < 4; ++oi) {
                 const auto& oc = orePtr[oi];
-                for (int k = 0; k < 7; ++k) {
+                for (int k = 0; k < 10; ++k) {
                     float a = nextR() * 2.0f * kPi;
-                    float r = 1.2f + nextR() * 6.5f;
+                    float r = 1.0f + nextR() * 6.5f;
                     float x = oc.x + std::cos(a) * r;
                     float z = oc.y + std::sin(a) * r;
                     float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
                     if (y < BattlefieldMap::WATER_LEVEL + 0.25f) continue;
-                    float sc = 0.75f + nextR() * 0.65f;
-                    glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.06f, z});
+                    float sc = kOreMinScale + nextR() * (kOreMaxScale - kOreMinScale);
+                    bf_.minOreScale = std::min(bf_.minOreScale, sc);
+                    bf_.maxOreScale = std::max(bf_.maxOreScale, sc);
+                    glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.04f, z});
                     m = glm::rotate(m, nextR() * 2.0f * kPi, {0, 1, 0});
                     m = glm::scale(m, {sc, sc, sc});
                     bf_.envProps[mi].push_back({oreModel, m, glm::vec4(0.0f), 0u});
@@ -949,19 +980,21 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
             }
         }
 
-        // Place 3D Violet Gem crystal clusters (RiverCrossing: 2 riverbank pockets | CoastalHarbor: lush Central Rich Gem Island!)
+        // Place realistic waist/hull-height 3D Violet Gem crystal clusters (0.36..0.56 scale -> rich sparkling bed without dwarfing ships!)
         if (gemModel >= 0) {
             float minY = models_[gemModel].boundsMin.y;
             if (mid == MapId::CoastalHarbor) {
-                for (int k = 0; k < 16; ++k) {
-                    float a = (float(k) / 16.0f) * 2.0f * kPi + nextR() * 0.35f;
-                    float r = (k == 0) ? 0.0f : (1.6f + nextR() * 4.8f);
+                for (int k = 0; k < 24; ++k) {
+                    float a = (float(k) / 24.0f) * 2.0f * kPi + nextR() * 0.30f;
+                    float r = (k == 0) ? 0.0f : (1.2f + nextR() * 5.2f);
                     float x = std::cos(a) * r;
                     float z = std::sin(a) * r;
                     float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
                     if (y < BattlefieldMap::WATER_LEVEL + 0.35f) continue;
-                    float sc = 0.95f + nextR() * 0.95f;
-                    glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.06f, z});
+                    float sc = kGemMinScale + nextR() * (kGemMaxScale - kGemMinScale);
+                    bf_.minGemScale = std::min(bf_.minGemScale, sc);
+                    bf_.maxGemScale = std::max(bf_.maxGemScale, sc);
+                    glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.04f, z});
                     m = glm::rotate(m, nextR() * 2.0f * kPi, {0, 1, 0});
                     m = glm::scale(m, {sc, sc, sc});
                     bf_.envProps[mi].push_back({gemModel, m, glm::vec4(0.0f), INST_FLAG_GLASS});
@@ -969,15 +1002,17 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
             } else {
                 const glm::vec2 gemCenters[2] = {{-16.0f, -26.0f}, {16.0f, 26.0f}};
                 for (const auto& gc : gemCenters) {
-                    for (int k = 0; k < 9; ++k) {
+                    for (int k = 0; k < 12; ++k) {
                         float a = nextR() * 2.0f * kPi;
-                        float r = (k == 0) ? 0.0f : (1.1f + nextR() * 4.2f);
+                        float r = (k == 0) ? 0.0f : (0.9f + nextR() * 4.2f);
                         float x = gc.x + std::cos(a) * r;
                         float z = gc.y + std::sin(a) * r;
                         float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
                         if (y < BattlefieldMap::WATER_LEVEL + 0.25f) continue;
-                        float sc = 0.90f + nextR() * 0.85f;
-                        glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.06f, z});
+                        float sc = kGemMinScale + nextR() * (kGemMaxScale - kGemMinScale);
+                        bf_.minGemScale = std::min(bf_.minGemScale, sc);
+                        bf_.maxGemScale = std::max(bf_.maxGemScale, sc);
+                        glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.04f, z});
                         m = glm::rotate(m, nextR() * 2.0f * kPi, {0, 1, 0});
                         m = glm::scale(m, {sc, sc, sc});
                         bf_.envProps[mi].push_back({gemModel, m, glm::vec4(0.0f), INST_FLAG_GLASS});

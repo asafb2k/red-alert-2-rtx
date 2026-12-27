@@ -105,7 +105,7 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
          800, 5.0f, 240.0f, 5.4f, 2.8f, 6.5f, 0, WeaponKind::Rocket, 115.0f, 36.0f, 3.4f, false, true, false, false, false, false, 0.0f, "sov_war_factory"},
         {"sov_kirov", "ZEP", "Kirov Airship", Faction::Soviet, UnitCategory::Aircraft,
          2000, 8.5f, 1800.0f, 4.4f, 4.2f, 5.5f, 0, WeaponKind::Bomb, 160.0f, 12.0f, 2.4f, false, true, false, false, false, false, 15.0f, "sov_war_factory"},
-        {"sov_dreadnought", "DRED", "Dreadnought", Faction::Soviet, UnitCategory::Vehicle,
+        {"sov_dreadnought", "DRED", "Dreadnought", Faction::Soviet, UnitCategory::Naval,
          2000, 9.0f, 800.0f, 3.4f, 4.6f, 6.8f, 0, WeaponKind::DreadMissile, 195.0f, 60.0f, 4.8f, false, true, false, false, false, false, 0.0f, "sov_war_factory", MoveDomain::Naval},
     };
 
@@ -156,6 +156,46 @@ std::vector<const UnitDef*> RulesLoader::DefsFor(Faction faction, UnitCategory c
         }
     }
     return out;
+}
+
+float RulesLoader::CanonicalTargetMeters(const UnitDef& def) {
+    const std::string& id = def.id;
+    // Canonical 5.0m/cell RA2 scale table (faithful to 2000 RA2 proportions & bible/ASSET_CONTRACT.md)
+    if (def.category == UnitCategory::Infantry) return 2.25f; // ~2.1-2.4m RTS-readable heroic soldier height
+    if (def.category == UnitCategory::Defense) {
+        if (id == "all_grand_cannon") return 10.0f; // 2x2 fortified artillery casemate
+        return 5.0f; // 1x1 defense cell (Pillbox, Patriot, Prism Tower, Sentry Gun, Flak Cannon, Tesla Coil)
+    }
+    if (def.category == UnitCategory::Building) {
+        if (id == "all_war_factory" || id == "sov_war_factory") return 25.0f; // 5x3
+        if (id == "all_conyard" || id == "sov_conyard") return 20.0f;         // 4x4
+        if (id == "all_refinery" || id == "sov_refinery" || id == "all_chronosphere") return 20.0f; // 4x3
+        if (id == "all_power_plant" || id == "sov_barracks") return 10.0f;    // 2x2
+        return 15.0f; // 3x2 / 3x3 (Tesla Reactor, Allied Barracks, Air Command, Weather Control, Iron Curtain, Nuke Silo)
+    }
+    if (def.category == UnitCategory::Naval) {
+        if (id == "sov_dreadnought") return 18.5f; // Capital missile cruiser
+        return 16.0f;
+    }
+    if (def.category == UnitCategory::Aircraft) {
+        if (id == "sov_kirov") return 22.0f;       // Towering rigid Zeppelin dreadnought of the skies!
+        if (id == "all_harrier") return 10.2f;     // Supersonic VTOL strike jet
+        return 10.0f;
+    }
+    // Ground Vehicles: Light (~5.4-6.2m, Terror Drone 3.2m), MBTs (~6.8-7.2m), Heavy/Miners/MCV (~8.5-10.5m)
+    if (id == "sov_terror_drone") return 3.2f;
+    if (id == "sov_demo_truck")   return 6.0f;
+    if (id == "all_mirage")       return 6.2f;
+    if (id == "all_prism_tank")   return 6.8f;
+    if (id == "sov_tesla_tank")   return 6.9f;
+    if (id == "all_grizzly")      return 7.0f;
+    if (id == "sov_rhino")        return 7.2f;
+    if (id == "sov_v3")           return 8.4f;
+    if (id == "all_chrono_miner") return 8.8f;
+    if (id == "sov_war_miner")    return 9.0f;
+    if (id == "sov_apocalypse")   return 9.4f;
+    if (id == "all_mcv")          return 10.4f;
+    return 6.8f;
 }
 
 } // namespace ra2r

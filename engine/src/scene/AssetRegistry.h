@@ -22,7 +22,9 @@ struct AssetEntry {
     uint32_t cameoTexIdx = TextureManager::TEX_WHITE;
     bool isRealGlb = false;
     float groundOffsetY = 0.0f; // auto-computed -boundsMin.y so minY sits cleanly on ground
-    float autoScale = 1.0f;     // auto-fit sanity scale matching tactical footprint
+    float autoScale = 1.0f;     // canonical 5.0m/cell RA2 proportion scale
+    float scaledMaxXZ = 0.0f;   // resulting world footprint length (meters)
+    float scaledHeightY = 0.0f; // resulting world height (meters)
 };
 
 struct EnvPropInstance {
@@ -46,6 +48,10 @@ struct BattlefieldRenderAssets {
     uint32_t bridgeMat = 0;
     uint32_t bridgeRailMat = 0;
     int pineTreeModelIdx = -1; // Gold prop_pine_tree_lod0.glb used for Mirage Tank optical disguise!
+    int oreModelIdx = -1;
+    int gemModelIdx = -1;
+    float minOreScale = 0.0f, maxOreScale = 0.0f;
+    float minGemScale = 0.0f, maxGemScale = 0.0f;
 
     uint32_t splatDecalTex = TextureManager::TEX_BLACK;
     // 7 4K PBR Terrain Layers: 0=grass, 1=dirt, 2=pebbles, 3=cliff, 4=asphalt, 5=concrete, 6=ore_gold
@@ -58,11 +64,21 @@ struct BattlefieldRenderAssets {
 
 class AssetRegistry {
 public:
+    static constexpr float kOreMinScale = 0.36f;
+    static constexpr float kOreMaxScale = 0.56f;
+    static constexpr float kGemMinScale = 0.36f;
+    static constexpr float kGemMaxScale = 0.56f;
+
+    // Canonical 5.0m/cell RA2 target metric length (or height for Infantry) for every registered element!
+    static float CanonicalTargetMeters(const UnitDef& def);
+
     bool Init(AccelStructManager& accelMgr,
               TextureManager& texMgr,
               std::vector<GpuMaterial>& materials,
               const RulesLoader& rules,
               const std::string& assetsRoot = "D:/RA2-Graphics/assets_src");
+
+    bool AuditCanonicalScales(const RulesLoader& rules, std::string& outSummary) const;
 
     const AssetEntry* Find(const std::string& id) const;
     const LoadedModel* GetModel(int modelIdx) const {

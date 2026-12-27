@@ -98,6 +98,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--sentry-harbor-proof") { cfg.sentryHarborProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--demotruck-proof") { cfg.demoTruckProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--dreadnought-proof") { cfg.dreadnoughtProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--lineup-proof") { cfg.lineupProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -369,7 +370,20 @@ int main(int argc, char** argv) {
                 RA2R_ERROR("Gameplay self-test FAILED!");
                 return 3;
             }
-            if (cfg.dreadnoughtProof) {
+            std::string scaleAuditMsg;
+            if (!scene.Registry().AuditCanonicalScales(sim.Rules(), scaleAuditMsg)) {
+                RA2R_ERROR("Canonical 5.0m/cell GPU Scale Audit FAILED: %s", scaleAuditMsg.c_str());
+                return 4;
+            }
+            RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
+            if (cfg.lineupProof) {
+                sim.InitScaleLineupShowcase();
+                // Sweeping 4K textbook scale-lineup view from West Harbor across Violet Gem Island & Dreadnought onto terraced East Coast rows!
+                scene.Camera().target   = {28.0f, 3.2f, 2.0f};
+                scene.Camera().distance = 76.0f;
+                scene.Camera().pitchDeg = 34.5f;
+                scene.Camera().yawDeg   = -64.0f;
+            } else if (cfg.dreadnoughtProof) {
                 sim.InitDreadnoughtProofShowcase();
                 // Sweeping 4K naval showcase framing Gold #37 sov_dreadnought v3.6 (100% uncropped!) cruising in Coastal Harbor Basin's RT sea lane,
                 // battle-scarred _D sister ship in open sunlit North Basin, twin crisp P-700 cruise missiles arcing toward Allied West Coast, and Patriot SAM intercept!
@@ -959,9 +973,10 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof);
         if (cfg.sentryHarborProof) hudState.preferredBuildTab = 1; // DEF tab showing Soviet Sentry Gun cameo!
-        if (cfg.demoTruckProof || cfg.dreadnoughtProof) hudState.preferredBuildTab = 3; // VEH tab showing Demo Truck / Dreadnought cameos!
+        if (cfg.demoTruckProof)    hudState.preferredBuildTab = 3; // VEH tab showing Demo Truck cameo!
+        if (cfg.dreadnoughtProof || cfg.lineupProof) hudState.preferredBuildTab = 4; // NAV tab showing Dreadnought $2000 cameo!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
                 // Showcase live 3D snapped 5.0m building placement grid on Arctic Snow proof capture!
@@ -1051,7 +1066,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.dreadnoughtProof) {
+                if (cfg.lineupProof) {
+                    proofName = "/proof_scale_lineup_4k.png";
+                } else if (cfg.dreadnoughtProof) {
                     proofName = "/proof_dreadnought_naval_4k.png";
                 } else if (cfg.demoTruckProof) {
                     proofName = "/proof_demotruck_4k.png";
@@ -1439,6 +1456,22 @@ int main(int argc, char** argv) {
             scene.Camera().target = {hb.x, 1.5f, hb.y};
             scene.Camera().distance = 42.0f;
             scene.Camera().pitchDeg = 46.0f;
+        }
+        if (hudState.requestSwitchMap) {
+            hudState.requestSwitchMap = false;
+            hudState.lobbySettings.mapId = hudState.requestSwitchMapId;
+            hudState.lobbySettings.playerFaction = hudState.playerFaction;
+            hudState.lobbySettings.biome = hudState.biome;
+            hudState.mode = ra2r::GameMode::Skirmish;
+            scene.SetBiome(hudState.biome);
+            sim.InitSkirmish(hudState.lobbySettings);
+            ai.Reset(hudState.playerFaction == ra2r::Faction::Allies ? ra2r::Faction::Soviet : ra2r::Faction::Allies,
+                     hudState.lobbySettings.difficulty);
+            glm::vec2 hb = sim.HomeBasePos(hudState.playerFaction);
+            scene.Camera().target = {hb.x, 1.5f, hb.y};
+            scene.Camera().distance = 46.0f;
+            scene.Camera().pitchDeg = 44.0f;
+            scene.ResetTemporalHistory();
         }
         // Keep live 4K biome synced when toggled inside Lobby or Pause Menu!
         if (scene.Biome() != hudState.biome) {

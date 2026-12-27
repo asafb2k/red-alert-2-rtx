@@ -48,6 +48,8 @@ struct HudInputState {
     // Actions triggered by HUD buttons
     bool requestStartShowcase = false;
     bool requestStartSkirmish = false;
+    bool requestSwitchMap = false;
+    MapId requestSwitchMapId = MapId::RiverCrossing;
     Faction requestSkirmishFaction = Faction::Allies;
     bool requestDemoStorm = false;
     bool requestDemoNuke = false;

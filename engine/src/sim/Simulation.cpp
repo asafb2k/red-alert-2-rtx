@@ -35,6 +35,7 @@ int TabForCategory(UnitCategory c) {
         case UnitCategory::Infantry: return 2;
         case UnitCategory::Vehicle:
         case UnitCategory::Aircraft: return 3;
+        case UnitCategory::Naval:    return 4;
     }
     return 0;
 }
@@ -536,51 +537,51 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     }
 
     if (isHarbor) {
-        // ---- COASTAL HARBOR BASIN: Allied West Peninsula (x <= -26m, clear of 48m broad sea channel!) ----
-        SpawnEntity("all_conyard",         Faction::Allies, {-48.5f, -12.0f}, 0.0f);
-        SpawnEntity("all_war_factory",     Faction::Allies, {-34.5f, -11.0f}, 0.0f);
-        SpawnEntity("all_weather_control", Faction::Allies, {-54.0f, -29.0f}, 0.0f);
-        SpawnEntity("all_chronosphere",    Faction::Allies, {-41.5f, -31.5f}, 0.0f);
-        SpawnEntity("all_air_command",     Faction::Allies, {-31.5f, -34.5f}, 0.0f);
-        SpawnEntity("all_power_plant",     Faction::Allies, {-56.5f,  10.5f}, 0.0f);
-        SpawnEntity("all_power_plant",     Faction::Allies, {-56.5f,  23.5f}, 0.0f);
-        SpawnEntity("all_barracks",        Faction::Allies, {-40.0f,  24.0f}, 0.0f);
-        SpawnEntity("all_refinery",        Faction::Allies, {-37.5f,  11.0f}, 0.0f);
+        // ---- COASTAL HARBOR BASIN: Allied West Peninsula (canonical 1:1 5.0m/cell spacing, x <= -26m, ZERO overlaps!) ----
+        SpawnEntity("all_conyard",         Faction::Allies, {-54.0f, -10.0f}, 0.0f);
+        SpawnEntity("all_war_factory",     Faction::Allies, {-40.5f,  11.0f}, 0.0f);
+        SpawnEntity("all_refinery",        Faction::Allies, {-40.5f,  31.0f}, 0.0f);
+        SpawnEntity("all_power_plant",     Faction::Allies, {-59.0f,  11.0f}, 0.0f);
+        SpawnEntity("all_power_plant",     Faction::Allies, {-59.0f,  25.0f}, 0.0f);
+        SpawnEntity("all_barracks",        Faction::Allies, {-34.5f, -13.0f}, 0.0f);
+        SpawnEntity("all_air_command",     Faction::Allies, {-34.5f, -35.0f}, 0.0f);
+        SpawnEntity("all_chronosphere",    Faction::Allies, {-53.5f, -34.0f}, 0.0f);
+        SpawnEntity("all_weather_control", Faction::Allies, {-54.5f, -51.5f}, 0.0f);
         // Coastal headland defenses flanking North (z=-24) & South (z=+24) causeway bridges + bay!
-        SpawnEntity("all_prism_tower",     Faction::Allies, {-26.5f, -17.5f}, 0.0f);
-        SpawnEntity("all_prism_tower",     Faction::Allies, {-26.5f,  17.5f}, 0.0f);
-        SpawnEntity("all_grand_cannon",    Faction::Allies, {-27.5f,  -8.0f}, kPi * 0.5f);
-        SpawnEntity("all_patriot",         Faction::Allies, {-27.0f,   8.0f}, 0.0f);
-        SpawnEntity("all_pillbox",         Faction::Allies, {-26.0f, -29.5f}, kPi * 0.5f);
-        SpawnEntity("all_mcv",             Faction::Allies, {-46.5f,   0.0f}, kPi * 0.5f);
-        SpawnEntity("all_chrono_miner",    Faction::Allies, {-40.5f,  35.5f}, 0.4f);
+        SpawnEntity("all_prism_tower",     Faction::Allies, {-26.5f, -18.5f}, 0.0f);
+        SpawnEntity("all_prism_tower",     Faction::Allies, {-26.5f,  18.5f}, 0.0f);
+        SpawnEntity("all_grand_cannon",    Faction::Allies, {-28.5f,  -2.0f}, kPi * 0.5f);
+        SpawnEntity("all_patriot",         Faction::Allies, {-26.5f, -29.5f}, 0.0f);
+        SpawnEntity("all_pillbox",         Faction::Allies, {-26.0f,  29.5f}, kPi * 0.5f);
+        SpawnEntity("all_mcv",             Faction::Allies, {-44.0f,  -1.0f}, kPi * 0.5f);
+        SpawnEntity("all_chrono_miner",    Faction::Allies, {-40.5f,  42.0f}, 0.4f);
         SpawnEntity("all_grizzly",         Faction::Allies, {-28.5f, -24.0f}, kPi * 0.5f);
         SpawnEntity("all_prism_tank",      Faction::Allies, {-28.5f,  24.0f}, kPi * 0.5f);
-        SpawnEntity("all_mirage",          Faction::Allies, {-31.0f,   0.0f}, kPi * 0.5f);
-        uint32_t skGiId = SpawnEntity("all_gi", Faction::Allies, {-26.5f, 29.0f}, kPi * 0.5f);
+        SpawnEntity("all_mirage",          Faction::Allies, {-32.5f,   0.0f}, kPi * 0.5f);
+        uint32_t skGiId = SpawnEntity("all_gi", Faction::Allies, {-26.5f, 35.0f}, kPi * 0.5f);
         if (Entity* gi = FindEntity(skGiId)) gi->deployed = true;
-        SpawnEntity("all_gi",              Faction::Allies, {-28.0f,  29.8f}, kPi * 0.5f);
+        SpawnEntity("all_gi",              Faction::Allies, {-28.0f,  36.2f}, kPi * 0.5f);
 
-        // ---- COASTAL HARBOR BASIN: Soviet East Peninsula (x >= +26m) ----
-        SpawnEntity("sov_conyard",         Faction::Soviet, { 48.5f,  12.0f}, kPi);
-        SpawnEntity("sov_war_factory",     Faction::Soviet, { 34.5f,  11.0f}, kPi);
-        SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 54.0f,  29.0f}, kPi);
-        SpawnEntity("sov_iron_curtain",    Faction::Soviet, { 41.5f,  31.5f}, kPi);
-        SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 56.5f, -10.5f}, kPi);
-        SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 56.5f, -23.5f}, kPi);
-        SpawnEntity("sov_barracks",        Faction::Soviet, { 40.0f, -24.0f}, kPi);
-        SpawnEntity("sov_refinery",        Faction::Soviet, { 37.5f, -11.0f}, kPi);
-        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f,  14.5f}, kPi);
-        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f, -14.5f}, kPi);
+        // ---- COASTAL HARBOR BASIN: Soviet East Peninsula (canonical 1:1 5.0m/cell spacing, x >= +26m, ZERO overlaps!) ----
+        SpawnEntity("sov_conyard",         Faction::Soviet, { 54.0f,  10.0f}, kPi);
+        SpawnEntity("sov_war_factory",     Faction::Soviet, { 40.5f, -11.0f}, kPi);
+        SpawnEntity("sov_refinery",        Faction::Soviet, { 38.5f, -31.0f}, kPi);
+        SpawnEntity("sov_barracks",        Faction::Soviet, { 34.5f,  11.0f}, kPi);
+        SpawnEntity("sov_iron_curtain",    Faction::Soviet, { 36.0f,  35.0f}, kPi);
+        SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 54.5f,  35.0f}, kPi);
+        SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 56.5f,  51.0f}, kPi);
+        SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 56.5f, -31.0f}, kPi);
+        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f,  13.5f}, kPi);
+        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f, -13.5f}, kPi);
         SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 26.0f,  19.2f}, -kPi * 0.5f);
         SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 26.0f, -19.2f}, -kPi * 0.5f);
-        SpawnEntity("sov_war_miner",       Faction::Soviet, { 40.5f, -35.5f}, -0.8f);
+        SpawnEntity("sov_war_miner",       Faction::Soviet, { 40.5f, -42.0f}, -0.8f);
         SpawnEntity("sov_terror_drone",    Faction::Soviet, { 28.5f, -29.0f}, -kPi * 0.5f);
         SpawnEntity("sov_terror_drone",    Faction::Soviet, { 28.5f,  29.0f}, -kPi * 0.5f);
         SpawnEntity("sov_demo_truck",      Faction::Soviet, { 34.5f, -24.0f}, -kPi * 0.5f);
         SpawnEntity("sov_rhino",           Faction::Soviet, { 28.5f, -24.0f}, -kPi * 0.5f);
         SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 28.5f,  24.0f}, -kPi * 0.5f);
-        SpawnEntity("sov_apocalypse",      Faction::Soviet, { 34.0f,   0.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_apocalypse",      Faction::Soviet, { 32.0f,   0.0f}, -kPi * 0.5f);
         SpawnEntity("sov_kirov",           Faction::Soviet, { 28.0f,  -8.5f}, -kPi * 0.5f);
         SpawnEntity("sov_dreadnought",     Faction::Soviet, { 13.5f, -42.0f},  0.0f);
         SpawnEntity("sov_conscript",       Faction::Soviet, { 27.5f, -20.5f}, -kPi * 0.5f);
@@ -591,23 +592,23 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         return;
     }
 
-    // Allied West Base (33/33 Gold Wave 0-2 + Air Force Command HQ v2.7 #33 — GREEN POWER!)
-    SpawnEntity("all_conyard",         Faction::Allies, {-46.5f, -13.0f}, 0.0f);
-    SpawnEntity("all_war_factory",     Faction::Allies, {-28.5f, -12.5f}, 0.0f);
-    SpawnEntity("all_weather_control", Faction::Allies, {-50.5f, -26.5f}, 0.0f);
-    SpawnEntity("all_chronosphere",    Faction::Allies, {-36.5f, -25.5f}, 0.0f);
-    SpawnEntity("all_air_command",     Faction::Allies, {-21.5f, -25.0f}, 0.0f);
-    SpawnEntity("all_power_plant",     Faction::Allies, {-55.5f,  10.5f}, 0.0f);
-    SpawnEntity("all_power_plant",     Faction::Allies, {-55.5f,  23.5f}, 0.0f);
-    SpawnEntity("all_barracks",        Faction::Allies, {-34.5f,  25.5f}, 0.0f);
-    SpawnEntity("all_refinery",        Faction::Allies, {-34.5f,  13.5f}, 0.0f);
+    // Allied West Base (Canonical 1:1 5.0m/cell spacing, ZERO overlaps, GREEN POWER, preserves (-25, 20) build cell!)
+    SpawnEntity("all_conyard",         Faction::Allies, {-53.5f, -14.0f}, 0.0f);
+    SpawnEntity("all_war_factory",     Faction::Allies, {-30.5f, -12.5f}, 0.0f);
+    SpawnEntity("all_weather_control", Faction::Allies, {-54.5f, -36.0f}, 0.0f);
+    SpawnEntity("all_chronosphere",    Faction::Allies, {-36.0f, -35.5f}, 0.0f);
+    SpawnEntity("all_air_command",     Faction::Allies, {-19.5f, -28.0f}, 0.0f);
+    SpawnEntity("all_power_plant",     Faction::Allies, {-57.5f,  10.5f}, 0.0f);
+    SpawnEntity("all_power_plant",     Faction::Allies, {-57.5f,  24.5f}, 0.0f);
+    SpawnEntity("all_barracks",        Faction::Allies, {-40.5f,  29.5f}, 0.0f);
+    SpawnEntity("all_refinery",        Faction::Allies, {-38.5f,  13.5f}, 0.0f);
     SpawnEntity("all_prism_tower",     Faction::Allies, {-16.0f,  -8.8f}, 0.0f);
     SpawnEntity("all_prism_tower",     Faction::Allies, {-16.0f,   8.8f}, 0.0f);
     SpawnEntity("all_grand_cannon",    Faction::Allies, {-17.0f, -17.5f}, kPi * 0.5f);
     SpawnEntity("all_patriot",         Faction::Allies, {-16.5f,  15.8f}, 0.0f);
     SpawnEntity("all_pillbox",         Faction::Allies, {-16.0f,  -4.4f}, kPi * 0.5f);
-    SpawnEntity("all_mcv",             Faction::Allies, {-41.5f,   0.0f}, kPi * 0.5f);
-    SpawnEntity("all_chrono_miner",    Faction::Allies, {-31.5f,  34.5f}, 0.4f);
+    SpawnEntity("all_mcv",             Faction::Allies, {-42.5f,   0.0f}, kPi * 0.5f);
+    SpawnEntity("all_chrono_miner",    Faction::Allies, {-31.5f,  37.5f}, 0.4f);
     SpawnEntity("all_grizzly",         Faction::Allies, {-23.0f,  -2.2f}, kPi * 0.5f);
     SpawnEntity("all_prism_tank",      Faction::Allies, {-23.0f,   2.2f}, kPi * 0.5f);
     SpawnEntity("all_mirage",          Faction::Allies, {-31.5f,   0.0f}, kPi * 0.5f);
@@ -615,15 +616,15 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     if (Entity* gi = FindEntity(skGiId)) gi->deployed = true; // Gold v10 deployed sandbag bunker
     SpawnEntity("all_gi",              Faction::Allies, {-17.0f,  6.4f}, kPi * 0.5f);
 
-    // Soviet East Base (100% 32/32 Gold Wave 0-2 base + Spun-Metal Tesla Reactor v6.3 + Gold Conscripts — GREEN POWER!)
-    SpawnEntity("sov_conyard",         Faction::Soviet, { 46.5f,  13.0f}, kPi);
-    SpawnEntity("sov_war_factory",     Faction::Soviet, { 28.5f,  12.5f}, kPi);
-    SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 46.5f,  26.5f}, kPi);
-    SpawnEntity("sov_iron_curtain",    Faction::Soviet, { 29.5f,  25.5f}, kPi);
-    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 52.5f, -10.5f}, kPi);
-    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 52.5f, -22.0f}, kPi);
-    SpawnEntity("sov_barracks",        Faction::Soviet, { 34.5f, -26.0f}, kPi);
-    SpawnEntity("sov_refinery",        Faction::Soviet, { 34.5f, -13.5f}, kPi);
+    // Soviet East Base (Canonical 1:1 5.0m/cell spacing, ZERO overlaps, GREEN POWER!)
+    SpawnEntity("sov_conyard",         Faction::Soviet, { 53.5f,  14.0f}, kPi);
+    SpawnEntity("sov_war_factory",     Faction::Soviet, { 30.5f,  12.5f}, kPi);
+    SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 54.5f,  35.0f}, kPi);
+    SpawnEntity("sov_iron_curtain",    Faction::Soviet, { 36.0f,  35.0f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.5f, -11.5f}, kPi);
+    SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.5f, -25.0f}, kPi);
+    SpawnEntity("sov_barracks",        Faction::Soviet, { 38.5f, -29.5f}, kPi);
+    SpawnEntity("sov_refinery",        Faction::Soviet, { 36.5f, -13.5f}, kPi);
     SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 16.0f,   8.8f}, kPi);
     SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 16.0f,  -8.8f}, kPi);
     SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f,  15.8f}, kPi);
@@ -1663,8 +1664,8 @@ void Simulation::UpdatePowerAndQueues(float dt) {
             econ.superweaponCharge = std::min(1.0f, econ.superweaponCharge + dt / econ.superweaponCooldown);
         }
 
-        // Advance 4 production tabs
-        for (int t = 0; t < 4; ++t) {
+        // Advance 5 production tabs (0=BLDG, 1=DEF, 2=INF, 3=VEH/AIR, 4=NAV)
+        for (int t = 0; t < 5; ++t) {
             if (!econ.queueActive[t] || econ.queues[t].readyToPlace) continue;
             auto& q = econ.queues[t];
             q.progress += (dt * buildRate) / std::max(q.totalTime, 0.5f);
@@ -1677,18 +1678,34 @@ void Simulation::UpdatePowerAndQueues(float dt) {
                         PushAlert("CONSTRUCTION COMPLETE", {0.35f, 0.95f, 0.55f}, SfxType::EvaReady);
                     }
                 } else {
-                    // Infantry / Vehicle / Air spawns immediately from factory & marches to its Rally Point!
+                    // Infantry / Vehicle / Air / Naval spawns cleanly & moves/sails to its Rally Point!
                     const UnitDef* d = rules_.Find(q.defId);
                     glm::vec2 spawnPos = HomeBasePos(econ.faction);
                     glm::vec2 destRally = econ.rallyPoint;
-                    for (const auto& b : entities_) {
-                        if (!b.isHulk && !b.selling && b.faction == econ.faction && b.defId == d->prerequisite) {
-                            spawnPos = glm::vec2(b.pos.x, b.pos.z) + glm::vec2(econ.faction == Faction::Allies ? 5.5f : -5.5f, 1.5f);
-                            if (b.hasRallyPoint) destRally = b.rallyPoint;
-                            break;
+                    float spawnHeading = (econ.faction == Faction::Allies) ? 0.0f : kPi;
+                    if (d && d->moveDomain == MoveDomain::Naval) {
+                        // Authentic Harbor Water Spawning: launch directly into friendly deep-water sea channel!
+                        spawnPos = FindNavalSpawnPos(econ.faction);
+                        spawnHeading = (econ.faction == Faction::Allies) ? 0.0f : kPi;
+                        if (!map_.IsDeepWater(destRally.x, destRally.y)) {
+                            destRally = (map_.ActiveMap() == MapId::CoastalHarbor)
+                                ? ((econ.faction == Faction::Allies) ? glm::vec2(-13.5f, 0.0f) : glm::vec2(13.5f, 0.0f))
+                                : glm::vec2(0.0f, spawnPos.y + (spawnPos.y < 0.0f ? 10.0f : -10.0f));
+                        }
+                        // Dramatic harbor launch water-entry foam splash VFX + NavalSplash SFX!
+                        explosions_.push_back({{spawnPos.x, BattlefieldMap::WATER_LEVEL + 0.4f, spawnPos.y},
+                                               {0.72f, 0.92f, 1.0f}, 3.6f, 0.0f, 1.15f, false});
+                        if (audio_) audio_->PlaySfx(SfxType::NavalSplash, {spawnPos.x, BattlefieldMap::WATER_LEVEL, spawnPos.y}, 0.85f);
+                    } else {
+                        for (const auto& b : entities_) {
+                            if (!b.isHulk && !b.selling && b.faction == econ.faction && b.defId == d->prerequisite) {
+                                spawnPos = glm::vec2(b.pos.x, b.pos.z) + glm::vec2(econ.faction == Faction::Allies ? 5.5f : -5.5f, 1.5f);
+                                if (b.hasRallyPoint) destRally = b.rallyPoint;
+                                break;
+                            }
                         }
                     }
-                    uint32_t uid = SpawnEntity(q.defId, econ.faction, spawnPos, econ.faction == Faction::Allies ? 0.0f : kPi, 1.0f);
+                    uint32_t uid = SpawnEntity(q.defId, econ.faction, spawnPos, spawnHeading, 1.0f);
                     OrderMove({uid}, destRally);
                     if (econ.faction == playerFaction_) {
                         PushAlert("UNIT READY", {0.42f, 0.88f, 1.0f}, SfxType::EvaReady, true, spawnPos, false);
@@ -2995,6 +3012,85 @@ void Simulation::InitDemoTruckShowcase() {
     RA2R_INFO("Simulation: Gold #36 sov_demo_truck Showcase initialized (6x6 Charge + Iron Curtain + Live Tactical-Nuke Detonation)");
 }
 
+glm::vec2 Simulation::FindNavalSpawnPos(Faction faction) const {
+    const bool isAllies = (faction == Faction::Allies);
+    const std::vector<glm::vec2> harborCandidates = isAllies
+        ? std::vector<glm::vec2>{{-14.5f, -12.0f}, {-14.5f, 12.0f}, {-13.5f, -36.0f}, {-13.5f, 36.0f}, {-14.5f, 0.0f}}
+        : std::vector<glm::vec2>{{ 14.5f, -12.0f}, { 14.5f, 12.0f}, { 13.5f, -36.0f}, { 13.5f, 36.0f}, { 14.5f, 0.0f}};
+    const std::vector<glm::vec2> riverCandidates = isAllies
+        ? std::vector<glm::vec2>{{-2.0f, -18.0f}, {-2.0f, 18.0f}, {0.0f, -32.0f}, {0.0f, 32.0f}}
+        : std::vector<glm::vec2>{{ 2.0f,  18.0f}, { 2.0f,-18.0f}, {0.0f,  32.0f}, {0.0f,-32.0f}};
+    const auto& candidates = (map_.ActiveMap() == MapId::CoastalHarbor) ? harborCandidates : riverCandidates;
+
+    for (const auto& c : candidates) {
+        if (!map_.IsDeepWater(c.x, c.y)) continue;
+        bool crowded = false;
+        for (const auto& e : entities_) {
+            if (!e.isHulk && e.category == UnitCategory::Naval &&
+                glm::length(glm::vec2(e.pos.x, e.pos.z) - c) < 10.5f) {
+                crowded = true;
+                break;
+            }
+        }
+        if (!crowded) return c;
+    }
+    for (const auto& c : candidates) {
+        if (map_.IsDeepWater(c.x, c.y)) return c;
+    }
+    return isAllies ? glm::vec2(-14.0f, -12.0f) : glm::vec2(14.0f, -12.0f);
+}
+
+void Simulation::InitScaleLineupShowcase() {
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    entities_.clear();
+    projectiles_.clear();
+    beams_.clear();
+    explosions_.clear();
+    popups_.clear();
+    showcaseMode_ = true;
+
+    // Canonical 5.0m/cell RA2 Scale & Proportion Parade Lineup along Coastal Harbor East Shoreline!
+    // Waterfront (x=12.5): Hero Gold #37 Dreadnought (18.5m) beside waist-high Violet Gem Island (0,0)
+    SpawnEntity("sov_dreadnought",   Faction::Soviet, {12.5f,  -1.5f},  0.0f);
+
+    // Row 1 (x=27.5, facing West): Infantry (2.25m) -> Terror Drone (3.2m) -> Light (6.0m) -> MBTs (7.0-7.2m) -> Heavy/MCV (9.4-10.4m)
+    SpawnEntity("all_gi",            Faction::Allies, {26.2f, -16.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_conscript",     Faction::Soviet, {26.2f, -14.0f}, -kPi * 0.5f);
+    SpawnEntity("sov_terror_drone",  Faction::Soviet, {26.8f, -11.0f}, -kPi * 0.5f);
+    SpawnEntity("sov_demo_truck",    Faction::Soviet, {27.5f,  -7.2f}, -kPi * 0.5f);
+    SpawnEntity("all_grizzly",       Faction::Allies, {27.5f,  -2.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_rhino",         Faction::Soviet, {27.5f,   2.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_apocalypse",    Faction::Soviet, {28.0f,   8.2f}, -kPi * 0.5f);
+    SpawnEntity("all_mcv",           Faction::Allies, {28.5f,  15.0f}, -kPi * 0.5f);
+
+    // Row 2 (x=38.0): 1x1 (5m) & 2x2 (10m) Defenses
+    SpawnEntity("all_pillbox",       Faction::Allies, {37.5f, -14.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_sentry_gun",    Faction::Soviet, {37.5f,  -8.0f}, -kPi * 0.5f);
+    SpawnEntity("all_prism_tower",   Faction::Allies, {37.5f,  -1.5f},  0.0f);
+    SpawnEntity("sov_tesla_coil",    Faction::Soviet, {37.5f,   5.0f},  0.0f);
+    SpawnEntity("all_grand_cannon",  Faction::Allies, {38.5f,  13.5f}, -kPi * 0.5f);
+
+    // Row 3 (x=53.5): Core 5.0m/cell Buildings (2x2 Power 10m, 3x2 Reactor 15m, 4x4 ConYard 20m, 5x3 War Factory 25m)
+    SpawnEntity("all_power_plant",   Faction::Allies, {51.5f, -21.0f},  0.0f);
+    SpawnEntity("sov_tesla_reactor", Faction::Soviet, {53.5f,  -9.0f},  kPi);
+    SpawnEntity("all_conyard",       Faction::Allies, {54.5f,   8.5f},  0.0f);
+    SpawnEntity("sov_war_factory",   Faction::Soviet, {52.5f,  28.5f},  kPi);
+
+    // Overhead Air Reference: Harrier (10.2m) & Towering Kirov Airship (22.0m)!
+    uint32_t harId = SpawnEntity("all_harrier", Faction::Allies, {19.5f,  14.5f}, -kPi * 0.5f);
+    uint32_t kirId = SpawnEntity("sov_kirov",   Faction::Soviet, {20.5f, -14.5f}, -kPi * 0.5f);
+    if (Entity* h = FindEntity(harId)) h->pos.y = 10.5f;
+    if (Entity* k = FindEntity(kirId)) k->pos.y = 12.5f;
+
+    // Hold fire on every lineup actor for crisp museum-grade scale verification!
+    for (auto& e : entities_) {
+        e.fireTimer = 999.0f;
+        e.selected = false;
+    }
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Canonical 5.0m/cell RA2 Scale Lineup Showcase initialized (%zu actors)", entities_.size());
+}
+
 void Simulation::InitDreadnoughtProofShowcase() {
     InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
     showcaseMode_ = true;
@@ -3639,7 +3735,7 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (25/25 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (26/26 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
@@ -3876,6 +3972,94 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && interceptOk;
     log += interceptOk ? "[PASS] Allied Patriot Mid-Air Intercept vs Dreadnought Missile\n"
                        : "[FAIL] Allied Patriot Mid-Air Intercept\n";
+
+    // 43. Test Dedicated Naval Tab (NAV, Tab 4) Production + Harbor Deep-Water Spawn + Rally Sail!
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    size_t dredBefore = 0;
+    for (const auto& e : entities_) if (!e.isHulk && e.defId == "sov_dreadnought") dredBefore++;
+    bool navQueued = StartBuild(Faction::Soviet, "sov_dreadnought", 1);
+    bool navTabActive = players_[1].queueActive[4] && (players_[1].queues[4].defId == "sov_dreadnought");
+    for (int step = 0; step < 220; ++step) {
+        Tick(0.05f);
+        if (!players_[1].queueActive[4]) break;
+    }
+    size_t dredAfter = 0;
+    bool spawnedInDeepWater = false, sailedDeep = false;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_dreadnought") {
+            dredAfter++;
+            if (dredAfter > dredBefore && e.category == UnitCategory::Naval) {
+                spawnedInDeepWater = map_.IsDeepWater(e.pos.x, e.pos.z);
+                sailedDeep = !e.path.empty() || glm::length(glm::vec2(e.pos.x - 13.5f, e.pos.z)) < 18.0f;
+            }
+        }
+    }
+    bool navProdOk = navQueued && navTabActive && (dredAfter == dredBefore + 1) && spawnedInDeepWater && sailedDeep;
+    allOk = allOk && navProdOk;
+    log += navProdOk ? "[PASS] Naval Tab (NAV) Production & Harbor Water Spawn + Rally Sail\n"
+                     : "[FAIL] Naval Tab (NAV) Production / Harbor Spawn\n";
+
+    // 44. Test Live Map Switch (RiverCrossing <-> CoastalHarbor) & Instant Terrain/DeepWater Sync!
+    SkirmishSettings swCfg{};
+    swCfg.playerFaction = Faction::Soviet;
+    swCfg.mapId = MapId::RiverCrossing;
+    InitSkirmish(swCfg);
+    bool riverStateOk = (map_.ActiveMap() == MapId::RiverCrossing) &&
+                        (BattlefieldMap::TerrainHeightAt(0.0f, 0.0f) < BattlefieldMap::WATER_LEVEL) &&
+                        !map_.IsDeepWater(13.5f, -12.0f);
+    swCfg.mapId = MapId::CoastalHarbor;
+    InitSkirmish(swCfg);
+    bool harborStateOk = (map_.ActiveMap() == MapId::CoastalHarbor) &&
+                         (BattlefieldMap::TerrainHeightAt(0.0f, 0.0f) > BattlefieldMap::WATER_LEVEL + 1.0f) &&
+                         map_.IsDeepWater(13.5f, -12.0f);
+    swCfg.mapId = MapId::RiverCrossing;
+    InitSkirmish(swCfg);
+    bool backToRiverOk = (map_.ActiveMap() == MapId::RiverCrossing);
+    bool liveSwitchOk = riverStateOk && harborStateOk && backToRiverOk;
+    allOk = allOk && liveSwitchOk;
+    log += liveSwitchOk ? "[PASS] Live Map Switch (RiverCrossing <-> CoastalHarbor) & Terrain Sync\n"
+                        : "[FAIL] Live Map Switch / Terrain Sync\n";
+
+    // 45. Test Canonical 5.0m/cell Scale Bounds Sanity Audit across all 39 RA2 Elements!
+    bool all39Positive = (rules_.AllDefs().size() == 39);
+    for (const auto& def : rules_.AllDefs()) {
+        float t = RulesLoader::CanonicalTargetMeters(def);
+        if (!std::isfinite(t) || t < 1.5f || t > 30.0f) all39Positive = false;
+    }
+    auto targetOf = [&](const char* id) -> float {
+        const UnitDef* d = rules_.Find(id);
+        return d ? RulesLoader::CanonicalTargetMeters(*d) : 0.0f;
+    };
+    bool hierarchyOk =
+        (targetOf("all_gi") >= 2.1f && targetOf("all_gi") <= 2.4f) &&
+        (targetOf("all_gi") < targetOf("sov_terror_drone")) &&
+        (targetOf("sov_terror_drone") < targetOf("sov_demo_truck")) &&
+        (targetOf("sov_demo_truck") < targetOf("all_grizzly")) &&
+        (targetOf("all_grizzly") <= targetOf("sov_rhino")) &&
+        (targetOf("sov_rhino") < targetOf("sov_apocalypse")) &&
+        (targetOf("sov_apocalypse") < targetOf("all_mcv")) &&
+        (targetOf("all_mcv") < targetOf("sov_dreadnought")) &&
+        (targetOf("sov_dreadnought") < targetOf("sov_kirov")) &&
+        (std::fabs(targetOf("all_pillbox") - 5.0f) < 0.01f) &&
+        (std::fabs(targetOf("sov_tesla_reactor") - 15.0f) < 0.01f) &&
+        (std::fabs(targetOf("all_conyard") - 20.0f) < 0.01f) &&
+        (std::fabs(targetOf("sov_war_factory") - 25.0f) < 0.01f);
+    bool scaleAuditOk = all39Positive && hierarchyOk;
+    allOk = allOk && scaleAuditOk;
+    log += scaleAuditOk ? "[PASS] Canonical Scale Bounds Sanity Audit across 39 Elements\n"
+                        : "[FAIL] Canonical Scale Bounds Audit\n";
+
+    // 46. Test Ore/Gem Realistic Waist-Height Scale Bounds & Harbor Channel Clearing!
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    bool oreGemScaleOk = (RulesLoader::kOreMinScale >= 0.35f && RulesLoader::kOreMaxScale <= 0.58f) &&
+                         (RulesLoader::kGemMinScale >= 0.35f && RulesLoader::kGemMaxScale <= 0.58f);
+    bool harborClearOk = !map_.IsDeepWater(0.0f, 0.0f) &&
+                         map_.IsDeepWater(-14.0f, 0.0f) && map_.IsDeepWater(14.0f, 0.0f) &&
+                         map_.IsDeepWater(-14.0f, -38.0f) && map_.IsDeepWater(14.0f, 38.0f);
+    bool oreHarborOk = oreGemScaleOk && harborClearOk;
+    allOk = allOk && oreHarborOk;
+    log += oreHarborOk ? "[PASS] Ore/Gem Realistic Scale & Harbor Clearing\n"
+                       : "[FAIL] Ore/Gem Scale / Harbor Clearing\n";
 
     outReport = log;
     return allOk;

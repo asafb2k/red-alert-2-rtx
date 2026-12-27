@@ -150,10 +150,10 @@ struct PlayerEconomy {
     bool lowPower = false;
     glm::vec2 rallyPoint = glm::vec2(0.0f);
 
-    // 4 build tabs: 0=Building, 1=Defense, 2=Infantry, 3=Vehicle/Air
-    BuildQueueItem queues[4]{};
-    bool queueActive[4]{false, false, false, false};
-    std::vector<std::string> pendingQueues[4]{}; // Classic RA2 multi-unit queue (+1 / Shift+Click +5)!
+    // 5 build tabs: 0=Building, 1=Defense, 2=Infantry, 3=Vehicle/Air, 4=Naval
+    BuildQueueItem queues[5]{};
+    bool queueActive[5]{false, false, false, false, false};
+    std::vector<std::string> pendingQueues[5]{}; // Classic RA2 multi-unit queue (+1 / Shift+Click +5)!
 
     // Superweapon readiness (0..1)
     bool  hasSuperweapon = false;
@@ -196,6 +196,8 @@ public:
     void InitSentryHarborShowcase();
     void InitDemoTruckShowcase();
     void InitDreadnoughtProofShowcase();
+    void InitScaleLineupShowcase();
+    glm::vec2 FindNavalSpawnPos(Faction faction) const;
     bool DetonateDemoTruck(uint32_t entityId);
     int  InterceptedMissiles() const { return interceptedMissiles_; }
     bool RunGameplaySelfTest(std::string& outReport);

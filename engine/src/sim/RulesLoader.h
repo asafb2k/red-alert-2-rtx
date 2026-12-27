@@ -12,7 +12,8 @@ enum class UnitCategory {
     Defense,
     Infantry,
     Vehicle,
-    Aircraft
+    Aircraft,
+    Naval
 };
 
 enum class WeaponKind {
@@ -63,6 +64,14 @@ struct UnitDef {
 
 class RulesLoader {
 public:
+    static constexpr float kOreMinScale = 0.36f;
+    static constexpr float kOreMaxScale = 0.56f;
+    static constexpr float kGemMinScale = 0.36f;
+    static constexpr float kGemMaxScale = 0.56f;
+
+    // Canonical 5.0m/cell RA2 target metric length (or height for Infantry) for every registered element!
+    static float CanonicalTargetMeters(const UnitDef& def);
+
     bool Load(const std::string& catalogJsonPath = "D:/RA2-Graphics/ra2_extracted/ra2_catalog.json");
 
     const UnitDef* Find(const std::string& id) const;

@@ -284,7 +284,7 @@ void HudOverlay::DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state) {
 
 void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio) {
     float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
-    ImVec2 panelSize(500.0f * scale, 470.0f * scale);
+    ImVec2 panelSize(500.0f * scale, 535.0f * scale);
     ImGui::SetNextWindowPos(ImVec2(float(w) * 0.5f - panelSize.x * 0.5f, float(h) * 0.5f - panelSize.y * 0.5f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(panelSize, ImGuiCond_Always);
 
@@ -333,6 +333,28 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
             }
             if (active) ImGui::PopStyleColor();
         }
+
+        ImGui::Spacing();
+        ImGui::Text("Battlefield Map (Live Switch):");
+        float halfMapW = (panelSize.x - 32.0f * scale) * 0.5f;
+        bool isRiverMap = (state.lobbySettings.mapId == MapId::RiverCrossing);
+        if (isRiverMap) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.56f, 0.34f, 1.0f));
+        if (ImGui::Button("RIVER CROSSING", ImVec2(halfMapW, 28.0f * scale))) {
+            state.lobbySettings.mapId = MapId::RiverCrossing;
+            state.requestSwitchMapId = MapId::RiverCrossing;
+            state.requestSwitchMap = true;
+            state.paused = false;
+        }
+        if (isRiverMap) ImGui::PopStyleColor();
+        ImGui::SameLine();
+        if (!isRiverMap) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.48f, 0.78f, 1.0f));
+        if (ImGui::Button("COASTAL HARBOR BASIN", ImVec2(halfMapW, 28.0f * scale))) {
+            state.lobbySettings.mapId = MapId::CoastalHarbor;
+            state.requestSwitchMapId = MapId::CoastalHarbor;
+            state.requestSwitchMap = true;
+            state.paused = false;
+        }
+        if (!isRiverMap) ImGui::PopStyleColor();
 
         ImGui::Spacing();
         float vol = audio.MasterVolume();
@@ -744,10 +766,10 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
 
         ImGui::Separator();
 
-        // ---- 4. SEGMENTED VERTICAL POWER BAR + 4 BUILD TABS + CRISP 96x72 CAMEOS ----
-        const char* tabNames[4] = {"BLDG", "DEF", "INF", "VEH"};
+        // ---- 4. SEGMENTED VERTICAL POWER BAR + 5 BUILD TABS (BLDG|DEF|INF|VEH|NAV) + CRISP 96x72 CAMEOS ----
+        const char* tabNames[5] = {"BLDG", "DEF", "INF", "VEH", "NAV"};
         if (ImGui::BeginTabBar("##BuildTabs")) {
-            for (int t = 0; t < 4; ++t) {
+            for (int t = 0; t < 5; ++t) {
                 ImGuiTabItemFlags tFlags = (state.preferredBuildTab == t) ? ImGuiTabItemFlags_SetSelected : 0;
                 if (ImGui::BeginTabItem(tabNames[t], nullptr, tFlags)) {
                     activeBuildTab_ = t;
@@ -800,10 +822,12 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
         if (activeBuildTab_ == 0) list = sim.Rules().DefsFor(state.playerFaction, UnitCategory::Building);
         else if (activeBuildTab_ == 1) list = sim.Rules().DefsFor(state.playerFaction, UnitCategory::Defense);
         else if (activeBuildTab_ == 2) list = sim.Rules().DefsFor(state.playerFaction, UnitCategory::Infantry);
-        else {
+        else if (activeBuildTab_ == 3) {
             list = sim.Rules().DefsFor(state.playerFaction, UnitCategory::Vehicle);
             auto air = sim.Rules().DefsFor(state.playerFaction, UnitCategory::Aircraft);
             list.insert(list.end(), air.begin(), air.end());
+        } else {
+            list = sim.Rules().DefsFor(state.playerFaction, UnitCategory::Naval);
         }
 
         // Crisp 4K cameo cards (96x72 cameo art at 4K, cleanly scaled at 1080p!)

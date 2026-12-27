@@ -127,7 +127,8 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
         for (const auto& e : sim.Entities()) {
             if (e.isHulk || e.faction != faction_) continue;
             const UnitDef* d = sim.Rules().Find(e.defId);
-            if (d && (d->category == UnitCategory::Vehicle || d->category == UnitCategory::Aircraft || d->category == UnitCategory::Infantry) && !d->isHarvester) {
+            if (d && (d->category == UnitCategory::Vehicle || d->category == UnitCategory::Aircraft ||
+                      d->category == UnitCategory::Infantry || d->category == UnitCategory::Naval) && !d->isHarvester) {
                 strikeTeam.push_back(e.id);
             }
         }

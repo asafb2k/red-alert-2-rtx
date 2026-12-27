@@ -726,9 +726,10 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             worldPos.y += e.isHulk ? -0.55f : (std::sin(timeSec * 1.15f + float(e.id)) * 0.08f);
         }
         glm::mat4 rootW = glm::translate(glm::mat4(1.0f), worldPos);
-        // Blender GLB vehicles/aircraft & +X-forward turrets (sov_sentry_gun) use +X forward (per bible/ASSET_CONTRACT.md)
+        // Blender GLB vehicles/aircraft/naval & +X-forward turrets (sov_sentry_gun) use +X forward (per bible/ASSET_CONTRACT.md)
         float modelYawOffset = (!isMirageTree && ae->isRealGlb &&
-            (def->category == UnitCategory::Vehicle || def->category == UnitCategory::Aircraft || e.defId == "sov_sentry_gun"))
+            (def->category == UnitCategory::Vehicle || def->category == UnitCategory::Aircraft ||
+             def->category == UnitCategory::Naval || e.defId == "sov_sentry_gun"))
             ? -1.5707963f : 0.0f;
         rootW = glm::rotate(rootW, e.headingRad + modelYawOffset, {0, 1, 0});
         if (def->moveDomain == MoveDomain::Naval) {

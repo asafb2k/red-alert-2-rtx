@@ -106,6 +106,7 @@ void SpatialAudioEngine::PlaySfx(SfxType type, const glm::vec3& worldPos, float 
         case SfxType::NukeBlast:       v.duration = 2.20f; v.gainL = volume * 0.9f; v.gainR = volume * 0.9f; break;
         case SfxType::DemoDetonate:    v.duration = 1.85f; v.gainL = volume * 0.85f; v.gainR = volume * 0.85f; break;
         case SfxType::CruiseMissileLaunch: v.duration = 1.15f; break;
+        case SfxType::NavalSplash:     v.duration = 0.85f; break;
         case SfxType::KirovBomb:       v.duration = 1.15f; break;
         case SfxType::ChronoWarp:      v.duration = 0.65f; break;
         case SfxType::TerrorDrone:     v.duration = 0.44f; break;
@@ -203,6 +204,13 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                     float whoosh2 = (t > 0.18f) ? (FastNoise(v.seed) * std::exp(-t2 * 2.4f) * 0.85f) : 0.0f;
                     float thrust = std::sin(t * kTwoPi * (78.0f + 65.0f * normT) * v.pitch) * 0.55f;
                     s = (thrust + (whoosh1 + whoosh2) * 0.72f) * env;
+                    break;
+                }
+                case SfxType::NavalSplash: {
+                    // Heavy warship drydock water-entry plunge + rolling ocean spray wake hiss!
+                    float plunge = std::sin(t * kTwoPi * (68.0f * std::exp(-t * 4.5f) + 28.0f) * v.pitch) * std::exp(-t * 3.8f);
+                    float spray = FastNoise(v.seed) * std::sin(std::clamp(normT * 1.1f, 0.0f, 1.0f) * 3.14159f) * 0.72f;
+                    s = (plunge * 0.65f + spray) * env;
                     break;
                 }
                 case SfxType::KirovBomb: {
@@ -356,7 +364,7 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
 bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
     const SfxType allTypes[] = {
         SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::TeslaArc, SfxType::PrismBeam,
-        SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::KirovBomb, SfxType::ChronoWarp,
+        SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::ChronoWarp,
         SfxType::TerrorDrone, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,
         SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::SelectAck, SfxType::MoveAck,
