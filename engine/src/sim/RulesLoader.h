@@ -24,7 +24,8 @@ enum class WeaponKind {
     TeslaArc,
     Rocket,
     FlakAA,
-    Bomb
+    Bomb,
+    Parasite
 };
 
 struct UnitDef {

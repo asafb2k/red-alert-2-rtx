@@ -73,7 +73,7 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
          2000, 6.5f, 1150.0f, 0.0f, 8.4f, 12.2f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "sov_refinery"},
         {"sov_iron_curtain", "NAIRON", "Iron Curtain", Faction::Soviet, UnitCategory::Building,
          2500, 10.0f, 1100.0f, 0.0f, 5.6f, 10.8f, -100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, true, false, 0.0f, "sov_war_factory"},
-        {"sov_nuke_silo", "NAMISL", "Nuclear Missile Silo", Faction::Soviet, UnitCategory::Building,
+        {"sov_nuke_silo", "NAMISL", "Nuclear Silo", Faction::Soviet, UnitCategory::Building,
          5000, 12.0f, 1300.0f, 0.0f, 5.4f, 17.4f, -120, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, true, false, 0.0f, "sov_war_factory"},
 
         // ---- SOVIET DEFENSES ----
@@ -91,6 +91,8 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
         // ---- SOVIET VEHICLES & AIR ----
         {"sov_war_miner", "HARV", "War Miner", Faction::Soviet, UnitCategory::Vehicle,
          1400, 5.5f, 1150.0f, 5.2f, 2.8f, 4.1f, 0, WeaponKind::Bullet, 18.0f, 14.0f, 0.7f, false, true, true, true, false, false, 0.0f, "sov_war_factory"},
+        {"sov_terror_drone", "DRON", "Terror Drone", Faction::Soviet, UnitCategory::Vehicle,
+         500, 3.2f, 120.0f, 11.5f, 1.45f, 2.15f, 0, WeaponKind::Parasite, 110.0f, 7.5f, 0.65f, false, true, false, false, false, false, 0.0f, "sov_war_factory"},
         {"sov_rhino", "HTNK", "Rhino Heavy Tank", Faction::Soviet, UnitCategory::Vehicle,
          900, 4.5f, 480.0f, 6.6f, 2.6f, 4.4f, 0, WeaponKind::Cannon, 74.0f, 23.0f, 1.60f, false, true, true, false, false, false, 0.0f, "sov_war_factory"},
         {"sov_tesla_tank", "TTNK", "Tesla Tank", Faction::Soviet, UnitCategory::Vehicle,

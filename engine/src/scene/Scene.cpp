@@ -705,6 +705,23 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * 2.2f + float(e.id)) * 0.12f, {0, 0, 1});
             } else if (u.find("CRYSTAL") != std::string::npos && !e.isHulk && !e.lowPower && e.category == UnitCategory::Vehicle) {
                 loc = loc * glm::rotate(glm::mat4(1), timeSec * 1.1f, {0, 1, 0});
+            } else if (e.defId == "sov_terror_drone" && !e.isHulk) {
+                // Authentic 4-leg articulated spider gait + snapping mandibles!
+                float gait = e.wheelRollRad * 2.4f + timeSec * 4.5f;
+                if (u == "LEG_FL" || u == "LEG_RR") {
+                    loc = loc * glm::rotate(glm::mat4(1), std::sin(gait) * 0.28f, {0, 0, 1})
+                              * glm::rotate(glm::mat4(1), std::cos(gait) * 0.18f, {0, 1, 0});
+                } else if (u == "LEG_FR" || u == "LEG_RL") {
+                    loc = loc * glm::rotate(glm::mat4(1), -std::sin(gait) * 0.28f, {0, 0, 1})
+                              * glm::rotate(glm::mat4(1), -std::cos(gait) * 0.18f, {0, 1, 0});
+                } else if (u.find("_LOWER") != std::string::npos) {
+                    float sgn = (u.find("FL") != std::string::npos || u.find("RR") != std::string::npos) ? 1.0f : -1.0f;
+                    loc = loc * glm::rotate(glm::mat4(1), sgn * std::sin(gait) * 0.22f, {0, 0, 1});
+                } else if (u == "MANDIBLE_L") {
+                    loc = loc * glm::rotate(glm::mat4(1), 0.14f + 0.18f * std::sin(timeSec * 14.0f + float(e.id)), {0, 1, 0});
+                } else if (u == "MANDIBLE_R") {
+                    loc = loc * glm::rotate(glm::mat4(1), -0.14f - 0.18f * std::sin(timeSec * 14.0f + float(e.id)), {0, 1, 0});
+                }
             } else if (e.defId == "sov_nuke_silo" && e.siloLaunchTimer > 0.0f) {
                 // Animate Nuclear Missile Silo blast doors opening & MISSILE_0 launching vertically!
                 float elapsed = 2.8f - e.siloLaunchTimer;
@@ -804,6 +821,19 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 gpuLights_.push_back({{e.pos.x, e.pos.y + 7.0f, e.pos.z, 26.0f},
                                       {0.95f, 0.12f, 0.14f, 20.0f * p},
                                       {1.0f, 1.0f, 0.0f, 0.0f}});
+            } else if (e.defId == "sov_terror_drone") {
+                // Menacing crimson cyclops laser eye glint + RT glow from LIGHT_EYE_0!
+                glm::vec3 eyeP = e.pos + glm::vec3(0.0f, 1.15f, 0.0f);
+                for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                    if (model->nodes[ni].name == "LIGHT_EYE_0") { eyeP = glm::vec3(nodeW[ni][3]); break; }
+                }
+                float pulse = 0.75f + 0.25f * std::sin(timeSec * 14.0f + float(e.id));
+                AppendRadialPuff(vfxVertices_, eyeP, 0.36f * pulse, glm::vec3(3.2f, 0.18f, 0.14f), 0.80f, camPos);
+                if (gpuLights_.size() < 28) {
+                    gpuLights_.push_back({{eyeP.x, eyeP.y, eyeP.z, 9.0f},
+                                          {1.0f, 0.14f, 0.10f, 8.5f * pulse},
+                                          {0.25f, 1.0f, 0.0f, 0.0f}});
+                }
             } else if (e.ironCurtainTimer > 0.0f) {
                 float p = 0.75f + 0.25f * std::sin(timeSec * 12.0f);
                 gpuLights_.push_back({{e.pos.x, e.pos.y + 2.4f, e.pos.z, 16.0f},
@@ -847,6 +877,18 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                                       {1.0f, 0.58f, 0.16f, 65.0f},
                                       {1.2f, 1.0f, 0.0f, 0.0f}});
             }
+        }
+
+        // Internal cutting sparks & sparks bursts on vehicles infected by a Soviet Terror Drone!
+        if (!e.isHulk && e.infectedByDrone) {
+            uint32_t spSeed = static_cast<uint32_t>(timeSec * 20.0f) + e.id * 71u;
+            glm::vec3 spOrigin = e.pos + glm::vec3(0.0f, 1.45f, 0.0f);
+            for (int k = 0; k < 3; ++k) {
+                float ang = float((spSeed + k * 97u) % 360u) * 0.017453f;
+                glm::vec3 tip = spOrigin + glm::vec3(std::cos(ang) * 1.9f, 0.7f + float(k) * 0.45f, std::sin(ang) * 1.9f);
+                AppendLightningArc(vfxVertices_, spOrigin, tip, glm::vec3(1.0f, 0.38f, 0.12f), 8.0f, 0.055f, camPos, spSeed + k * 31u);
+            }
+            AppendRadialPuff(vfxVertices_, spOrigin, 0.85f, glm::vec3(2.4f, 0.45f, 0.12f), 0.70f, camPos);
         }
 
         // Socket-Driven Damaged (<50% HP) & Wreck (_HULK) towering dark smoke + flickering flame plumes!

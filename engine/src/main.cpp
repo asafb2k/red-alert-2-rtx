@@ -354,6 +354,12 @@ int main(int argc, char** argv) {
                 scene.Camera().distance = 44.0f;
                 scene.Camera().pitchDeg = 35.0f;
                 scene.Camera().yawDeg   = -16.0f;
+            } else if (startFaction == ra2r::Faction::Soviet) {
+                // Hero framing showcasing Gold #34 sov_terror_drone v1.3 (9.25/10) + Soviet East Base & Bridge!
+                scene.Camera().target   = {12.5f, 1.5f, -1.5f};
+                scene.Camera().distance = 46.0f;
+                scene.Camera().pitchDeg = 36.0f;
+                scene.Camera().yawDeg   = 12.0f;
             } else {
                 scene.Camera().target   = (startBiome == ra2r::BiomePreset::ArcticSnow)
                                         ? glm::vec3{-4.0f, 1.5f, 1.5f} : glm::vec3{1.5f, 1.5f, -3.5f};
@@ -973,7 +979,8 @@ int main(int argc, char** argv) {
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
                 if (cfg.forceHud) {
-                    if (startBiome == ra2r::BiomePreset::ArcticSnow)         proofName = "/proof_snow_skirmish_4k.png";
+                    if (startFaction == ra2r::Faction::Soviet)               proofName = "/proof_soviet_terrordrone_4k.png";
+                    else if (startBiome == ra2r::BiomePreset::ArcticSnow)    proofName = "/proof_snow_skirmish_4k.png";
                     else if (startBiome == ra2r::BiomePreset::DesertBasin)   proofName = "/proof_desert_tactical_4k.png";
                     else if (startBiome == ra2r::BiomePreset::UrbanTwilight) proofName = "/proof_urban_aircommand_4k.png";
                     else                                                     proofName = "/proof_economy_skirmish_4k.png";
@@ -1142,7 +1149,7 @@ int main(int argc, char** argv) {
         else if (key == GLFW_KEY_F8)  { c->hudState->requestDemoNuke   = true; }
         else if (key == GLFW_KEY_F9)  { c->hudState->requestDemoChrono = true; }
         else if (key == GLFW_KEY_F10) { c->hudState->requestDemoIron   = true; }
-        else if (key == GLFW_KEY_H) {
+        else if (key == GLFW_KEY_H || key == GLFW_KEY_HOME) {
             glm::vec2 hb = c->sim->HomeBasePos(c->hudState->playerFaction);
             c->scene->Camera().target.x = hb.x;
             c->scene->Camera().target.z = hb.y;
@@ -1268,13 +1275,19 @@ int main(int argc, char** argv) {
     glfwSetScrollCallback(window, [](GLFWwindow* w, double /*x*/, double yoff) {
         auto* c = static_cast<InteractiveContext*>(glfwGetWindowUserPointer(w));
         if (c->hud && c->hud->WantCaptureMouse()) return;
-        c->scene->Camera().distance = std::clamp(c->scene->Camera().distance - float(yoff) * 3.0f, 12.0f, 105.0f);
+        float newDist = std::clamp(c->scene->Camera().distance - float(yoff) * 3.2f, 12.0f, 105.0f);
+        c->scene->Camera().distance = newDist;
+        // Smooth AAA RTS zoom-to-pitch curve: close zoom lowers toward 26 deg dramatic view, far rises to 54 deg tactical!
+        float zFrac = (newDist - 12.0f) / (105.0f - 12.0f);
+        float targetPitch = 26.0f + zFrac * 28.0f;
+        c->scene->Camera().pitchDeg = c->scene->Camera().pitchDeg * 0.70f + targetPitch * 0.30f;
     });
 
     auto prevTime = std::chrono::steady_clock::now();
     float simTime = 0.0f;
     uint32_t frameIdx = 0;
     ra2r::PassTimingsMs lastTimings{};
+    glm::vec2 camVelXZ(0.0f);
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -1326,22 +1339,41 @@ int main(int argc, char** argv) {
         if (hudState.requestDemoChrono) { hudState.requestDemoChrono = false; sim.TriggerSuperweapon(ra2r::SuperweaponKind::Chronosphere,   resolveSuperTarget()); }
         if (hudState.requestDemoIron)   { hudState.requestDemoIron   = false; sim.TriggerSuperweapon(ra2r::SuperweaponKind::IronCurtain,    resolveSuperTarget()); }
 
-        // RTS Camera WASD + Arrow keys + Q/E + split slider (D deploys G.I.s when selected!)
+        // Smooth Inertial RTS Camera (WASD + Arrow Keys + Screen Edge-Scroll + Q/E Orbit + Split Slider!)
         if (!hud.WantCaptureKeyboard()) {
             float yawRad = scene.Camera().yawDeg * 0.0174532925f;
-            glm::vec3 fwd(-std::sin(yawRad), 0.0f, -std::cos(yawRad));
-            glm::vec3 right(std::cos(yawRad), 0.0f, -std::sin(yawRad));
-            float panSpd = scene.Camera().distance * 0.85f * dt;
-            if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS)    scene.Camera().target += fwd * panSpd;
-            if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS)  scene.Camera().target -= fwd * panSpd;
-            if ((glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS && !sim.HasSelectedDeployable()) || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) scene.Camera().target += right * panSpd;
-            if ((glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS && !hudState.attackMoveMode) || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS)       scene.Camera().target -= right * panSpd;
-            if (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS) scene.Camera().yawDeg -= 52.0f * dt;
-            if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS) scene.Camera().yawDeg += 52.0f * dt;
+            glm::vec2 fwd(-std::sin(yawRad), -std::cos(yawRad));
+            glm::vec2 right(std::cos(yawRad), -std::sin(yawRad));
+            glm::vec2 moveDir(0.0f);
+            if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS)    moveDir += fwd;
+            if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS)  moveDir -= fwd;
+            if ((glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS && !sim.HasSelectedDeployable()) || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) moveDir += right;
+            if ((glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS && !hudState.attackMoveMode) || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS)       moveDir -= right;
+
+            // Gentle RTS Screen Edge-Scroll when focused & not hovering HUD
+            if (!hud.WantCaptureMouse() && !hudState.paused && hudState.mode != ra2r::GameMode::Menu) {
+                double mx = 0, my = 0; int winW = 1, winH = 1;
+                glfwGetCursorPos(window, &mx, &my);
+                glfwGetWindowSize(window, &winW, &winH);
+                const double edge = 12.0;
+                if (mx >= 0 && mx <= winW && my >= 0 && my <= winH) {
+                    if (mx < edge)        moveDir -= right * 0.75f;
+                    if (mx > winW - edge) moveDir += right * 0.75f;
+                    if (my < edge)        moveDir += fwd * 0.75f;
+                    if (my > winH - edge) moveDir -= fwd * 0.75f;
+                }
+            }
+            if (glm::length(moveDir) > 1.0f) moveDir = glm::normalize(moveDir);
+            float maxPanSpd = scene.Camera().distance * 0.92f;
+            glm::vec2 desiredVel = moveDir * maxPanSpd;
+            camVelXZ = glm::mix(camVelXZ, desiredVel, std::clamp(dt * 12.0f, 0.0f, 1.0f));
+            scene.Camera().target.x = std::clamp(scene.Camera().target.x + camVelXZ.x * dt, -68.0f, 68.0f);
+            scene.Camera().target.z = std::clamp(scene.Camera().target.z + camVelXZ.y * dt, -68.0f, 68.0f);
+
+            if (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS) scene.Camera().yawDeg -= 56.0f * dt;
+            if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS) scene.Camera().yawDeg += 56.0f * dt;
             if (glfwGetKey(window, GLFW_KEY_LEFT_BRACKET) == GLFW_PRESS)  hudState.splitX = std::clamp(hudState.splitX - 0.5f * dt, 0.05f, 0.95f);
             if (glfwGetKey(window, GLFW_KEY_RIGHT_BRACKET) == GLFW_PRESS) hudState.splitX = std::clamp(hudState.splitX + 0.5f * dt, 0.05f, 0.95f);
-            scene.Camera().target.x = std::clamp(scene.Camera().target.x, -68.0f, 68.0f);
-            scene.Camera().target.z = std::clamp(scene.Camera().target.z, -68.0f, 68.0f);
         }
 
         // Update Spatial Audio Listener

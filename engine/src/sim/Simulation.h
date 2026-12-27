@@ -37,6 +37,9 @@ struct Entity {
     bool  repairing = false;
     float repairCostRemainder = 0.0f;
     bool  selling = false;         // true = reverse construction clip-plane unfold -> 50% refund + infantry spawn!
+    bool  infectedByDrone = false; // true = Soviet Terror Drone burrowed inside vehicle dealing internal cutting DoT!
+    float parasiteTickTimer = 0.0f;
+    Faction parasiteFaction = Faction::Soviet;
     float ironCurtainTimer = 0.0f; // > 0 = Soviet Iron Curtain invulnerability shield active!
     float siloLaunchTimer = 0.0f;  // > 0 = sov_nuke_silo doors open + MISSILE_0 vertical launch!
 

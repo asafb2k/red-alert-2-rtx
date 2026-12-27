@@ -89,8 +89,8 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
     } else if (!econ.queueActive[3] && econ.credits >= 1000) {
         const char* unitPick = nullptr;
         if (faction_ == Faction::Soviet) {
-            const char* roster[5] = {"sov_rhino", "sov_tesla_tank", "sov_apocalypse", "sov_v3", "sov_kirov"};
-            unitPick = roster[buildStep_ % 5];
+            const char* roster[6] = {"sov_terror_drone", "sov_rhino", "sov_tesla_tank", "sov_apocalypse", "sov_v3", "sov_kirov"};
+            unitPick = roster[buildStep_ % 6];
         } else {
             const char* roster[4] = {"all_grizzly", "all_prism_tank", "all_mirage", "all_harrier"};
             unitPick = roster[buildStep_ % 4];

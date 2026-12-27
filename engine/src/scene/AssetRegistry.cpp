@@ -720,8 +720,9 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
                     // Readable 1.25x chunky RTS hero silhouette per STYLE_BIBLE (still grounded cleanly!)
                     scale = 1.25f;
                 } else if (def.category == UnitCategory::Vehicle && maxXZ > 0.1f) {
-                    // Consistent real-world RTS tank proportions (Apocalypse largest king tank, tanks fit 2-abreast on bridge!)
-                    float desiredLen = (def.id == "sov_apocalypse") ? 6.8f
+                    // Consistent real-world RTS tank proportions (Apocalypse largest king tank, Terror Drone sleek 2.85m!)
+                    float desiredLen = (def.id == "sov_apocalypse")   ? 6.8f
+                                     : (def.id == "sov_terror_drone") ? 2.85f
                                      : (def.isHarvester ? 6.2f
                                      : ((def.id == "sov_v3") ? 6.0f : 5.3f));
                     scale = std::clamp(desiredLen / maxXZ, 0.25f, 3.0f);

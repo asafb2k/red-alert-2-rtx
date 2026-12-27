@@ -555,6 +555,8 @@ void Simulation::InitSkirmish(Faction playerFaction) {
     SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f,  15.8f}, kPi);
     SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f, -16.2f}, kPi);
     SpawnEntity("sov_war_miner",       Faction::Soviet, { 31.5f, -34.5f}, -0.8f);
+    SpawnEntity("sov_terror_drone",    Faction::Soviet, { 20.5f,  -5.2f}, -kPi * 0.5f);
+    SpawnEntity("sov_terror_drone",    Faction::Soviet, { 20.5f,   5.2f}, -kPi * 0.5f);
     SpawnEntity("sov_rhino",           Faction::Soviet, { 23.0f,  -2.2f}, -kPi * 0.5f);
     SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 23.0f,   2.2f}, -kPi * 0.5f);
     SpawnEntity("sov_apocalypse",      Faction::Soviet, { 33.0f,   0.0f}, -kPi * 0.5f);
@@ -1323,6 +1325,8 @@ void Simulation::UpdateEntities(float dt) {
 
     struct SoldSpawn { Faction faction; glm::vec2 xz; int count; };
     std::vector<SoldSpawn> soldSpawns;
+    struct DroneBurstSpawn { Faction faction; glm::vec2 xz; };
+    std::vector<DroneBurstSpawn> droneBursts;
 
     for (auto& e : entities_) {
         if (e.isHulk) {
@@ -1355,6 +1359,10 @@ void Simulation::UpdateEntities(float dt) {
 
         // Repairing damaged structures (exact fractional accumulator so credit drain is framerate-independent!)
         if (e.repairing && e.hp < e.maxHp && econ.credits > 0) {
+            if (e.infectedByDrone) {
+                e.infectedByDrone = false; // authentic RA2: repairing cures Terror Drone parasite!
+                popups_.push_back({e.pos + glm::vec3(0.0f, 3.0f, 0.0f), "DRONE REMOVED", {0.45f, 1.0f, 0.65f}, 0.0f, 1.8f});
+            }
             float heal = std::min(e.maxHp - e.hp, 65.0f * dt);
             e.hp += heal;
             e.repairCostRemainder += heal * 0.55f;
@@ -1368,6 +1376,22 @@ void Simulation::UpdateEntities(float dt) {
                 e.hp = e.maxHp;
                 e.repairing = false;
                 e.repairCostRemainder = 0.0f;
+            }
+        }
+
+        // Authentic RA2 Soviet Terror Drone internal parasite DoT cutting!
+        if (e.infectedByDrone) {
+            e.parasiteTickTimer -= dt;
+            if (e.parasiteTickTimer <= 0.0f) {
+                e.parasiteTickTimer = 0.45f;
+                ApplyDamage(e, 55.0f, e.pos + glm::vec3(0.0f, 1.4f, 0.0f));
+                explosions_.push_back({e.pos + glm::vec3(0.0f, 1.3f, 0.0f), {1.0f, 0.42f, 0.14f}, 1.35f, 0.0f, 0.35f, false});
+                if (e.isHulk) {
+                    // Infected vehicle destroyed -> Terror Drone bursts back out of the wreck!
+                    e.infectedByDrone = false;
+                    droneBursts.push_back({e.parasiteFaction, {e.pos.x + 1.8f, e.pos.z}});
+                    continue;
+                }
             }
         }
 
@@ -1516,7 +1540,8 @@ void Simulation::UpdateEntities(float dt) {
                 float desiredYaw = std::atan2(dir.x, dir.y);
                 e.headingRad = MoveTowardAngle(e.headingRad, desiredYaw, dt * 4.2f);
                 float vetSpdMult = (e.veterancy >= 1) ? 1.15f : 1.0f;
-                float step = def->speed * vetSpdMult * dt;
+                float infSpdMult = e.infectedByDrone ? 0.65f : 1.0f;
+                float step = def->speed * vetSpdMult * infSpdMult * dt;
                 glm::vec2 nextXZ = cur + glm::vec2(std::sin(e.headingRad), std::cos(e.headingRad)) * step;
 
                 if (def->flyAltitude > 0.1f || !BattlefieldMap::IsInRiver(nextXZ.x, nextXZ.y)) {
@@ -1599,7 +1624,28 @@ void Simulation::UpdateEntities(float dt) {
             }
             glm::vec3 hitPos = tgt->pos + glm::vec3(0.0f, 1.4f, 0.0f);
 
-            if (def->weapon == WeaponKind::TeslaArc) {
+            if (def->weapon == WeaponKind::Parasite) {
+                // Authentic RA2 Soviet Terror Drone Leap/Burrow-Parasite & Anti-Infantry Melee!
+                beams_.push_back({muzzle, hitPos, {1.0f, 0.18f, 0.14f}, 0.10f, 7.5f, 0.0f, 0.24f, true});
+                if (tgt->category == UnitCategory::Vehicle && !tgt->infectedByDrone && tgt->ironCurtainTimer <= 0.0f) {
+                    tgt->infectedByDrone = true;
+                    tgt->parasiteTickTimer = 0.25f;
+                    tgt->parasiteFaction = e.faction;
+                    e.isHulk = true;
+                    e.hulkTimer = -1.0f; // Terror Drone burrowed inside target vehicle!
+                    explosions_.push_back({hitPos, {1.0f, 0.35f, 0.12f}, 2.0f, 0.0f, 0.55f, false});
+                    popups_.push_back({hitPos + glm::vec3(0.0f, 1.8f, 0.0f), "INFECTED!", {1.0f, 0.24f, 0.18f}, 0.0f, 2.0f});
+                    if (tgt->faction == playerFaction_) {
+                        PushAlert("WARNING: VEHICLE INFECTED BY TERROR DRONE", {1.0f, 0.25f, 0.20f},
+                                  SfxType::EvaUnderAttack, true, {tgt->pos.x, tgt->pos.z}, true);
+                    }
+                    if (audio_) audio_->PlaySfx(SfxType::TeslaArc, hitPos, 0.62f);
+                } else {
+                    ApplyDamage(*tgt, def->damage * 2.0f * vetDmgMult, hitPos, e.id);
+                    explosions_.push_back({hitPos, {1.0f, 0.30f, 0.12f}, 1.4f, 0.0f, 0.40f, false});
+                    if (audio_) audio_->PlaySfx(SfxType::Explosion, hitPos, 0.48f);
+                }
+            } else if (def->weapon == WeaponKind::TeslaArc) {
                 beams_.push_back({muzzle, hitPos, {0.22f, 0.78f, 1.0f}, 0.28f, 8.8f, 0.0f, 0.48f, true});
                 ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
                 if (audio_) audio_->PlaySfx(SfxType::TeslaArc, muzzle, 0.60f);
@@ -1672,6 +1718,9 @@ void Simulation::UpdateEntities(float dt) {
             glm::vec2 off((k == 0 ? 1.5f : -1.5f), (k == 0 ? 1.0f : -1.0f));
             SpawnEntity(infId, sp.faction, sp.xz + off, hdg, 1.0f);
         }
+    }
+    for (const auto& db : droneBursts) {
+        SpawnEntity("sov_terror_drone", db.faction, db.xz, db.faction == Faction::Soviet ? -kPi * 0.5f : kPi * 0.5f, 1.0f);
     }
 }
 
@@ -1990,6 +2039,13 @@ void Simulation::InitProofDemoShowcase() {
         if (e.defId == "sov_nuke_silo") e.siloLaunchTimer = 2.65f;
         e.fireTimer = 10.0f; // keep proof frame crystal-clear without random overlapping bridge blast spheres
     }
+
+    // Stage Gold #34 Soviet Terror Drones lunging across the east bridgehead + infected Allied Grizzly sparks!
+    uint32_t td1 = SpawnEntity("sov_terror_drone", Faction::Soviet, { 8.8f, -3.2f}, -kPi * 0.55f);
+    uint32_t td2 = SpawnEntity("sov_terror_drone", Faction::Soviet, { 5.8f,  3.2f}, -kPi * 0.45f);
+    if (Entity* e = FindEntity(td1)) { e->selected = true; e->kills = 1; e->veterancy = 1; }
+    if (Entity* e = FindEntity(td2)) { e->selected = true; }
+    if (Entity* e = FindEntity(gDmg)) { e->infectedByDrone = true; e->parasiteTickTimer = 10.0f; }
 
     map_.PaintScorchCrater(3.0f, -2.2f, 3.0f, 0.90f);
     map_.PaintScorchCrater(2.0f,  2.2f, 3.0f, 0.88f);
@@ -2341,6 +2397,53 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && lowPwrOk;
     log += lowPwrOk ? "[PASS] True RA2 Low-Power (0.5x Slowdown + Radar/Defense Dim) & Power Recovery\n"
                     : "[FAIL] Low-Power Slowdown / Recovery\n";
+
+    // 21. Test Gold #34 sov_terror_drone (DRON) High-Speed Sprint (11.5 m/s) + Anti-Infantry Shred!
+    // (Staged in northern clearing z=-48m clear of bridgehead Prism Towers / Grand Cannon!)
+    InitSkirmish(Faction::Soviet);
+    uint32_t droneId = SpawnEntity("sov_terror_drone", Faction::Soviet, {24.0f, -48.0f}, -kPi * 0.5f);
+    const UnitDef* droneDef = rules_.Find("sov_terror_drone");
+    bool speedOk = (droneDef && droneDef->speed >= 11.0f);
+    OrderMove({droneId}, {12.0f, -48.0f});
+    for (int step = 0; step < 12; ++step) Tick(0.05f);
+    Entity* dMoved = FindEntity(droneId);
+    bool movedFast = (dMoved && dMoved->pos.x < 20.0f);
+    uint32_t giVictim = SpawnEntity("all_gi", Faction::Allies, {(dMoved ? dMoved->pos.x : 18.0f) - 3.5f, -48.0f}, kPi * 0.5f);
+    OrderAttack({droneId}, giVictim);
+    for (int step = 0; step < 25; ++step) Tick(0.05f);
+    bool giShredded = (FindEntity(giVictim) == nullptr);
+    bool droneSprintOk = speedOk && movedFast && giShredded;
+    allOk = allOk && droneSprintOk;
+    log += droneSprintOk ? "[PASS] Gold #34 sov_terror_drone (11.5 m/s Sprint + Anti-Infantry Shred)\n"
+                         : "[FAIL] sov_terror_drone Sprint / Anti-Infantry\n";
+
+    // 22. Test Authentic RA2 Terror Drone Vehicle-Parasite Infection -> Internal DoT -> _HULK -> Burst Out!
+    InitSkirmish(Faction::Soviet);
+    uint32_t dPara = SpawnEntity("sov_terror_drone", Faction::Soviet, {22.0f, -48.0f}, -kPi * 0.5f);
+    uint32_t vVictim = SpawnEntity("all_grizzly", Faction::Allies, {18.0f, -48.0f}, kPi * 0.5f);
+    if (Entity* vv = FindEntity(vVictim)) { vv->hp = 150.0f; vv->fireTimer = 10.0f; } // 3 parasite ticks destroy it into _HULK
+    OrderAttack({dPara}, vVictim);
+    bool infectedSeen = false;
+    bool burrowedIn = false;
+    bool burstOut = false;
+    size_t dronesBefore = 0;
+    for (const auto& e : entities_) if (!e.isHulk && e.defId == "sov_terror_drone") dronesBefore++;
+    for (int step = 0; step < 90; ++step) {
+        Tick(0.05f);
+        if (Entity* vv = FindEntity(vVictim)) {
+            if (vv->infectedByDrone) infectedSeen = true;
+        }
+        if (FindEntity(dPara) == nullptr && infectedSeen) burrowedIn = true;
+        if (burrowedIn && FindEntity(vVictim) == nullptr) {
+            size_t dronesNow = 0;
+            for (const auto& e : entities_) if (!e.isHulk && e.defId == "sov_terror_drone") dronesNow++;
+            if (dronesNow >= dronesBefore) { burstOut = true; break; }
+        }
+    }
+    bool paraOk = infectedSeen && burrowedIn && burstOut;
+    allOk = allOk && paraOk;
+    log += paraOk ? "[PASS] Terror Drone Vehicle-Parasite (Burrow -> Internal DoT -> _HULK -> Burst Out)\n"
+                  : "[FAIL] Terror Drone Vehicle-Parasite\n";
 
     outReport = log;
     return allOk;
