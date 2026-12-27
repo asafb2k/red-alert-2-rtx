@@ -133,6 +133,7 @@ struct ActiveExplosion {
     float age = 0.0f;
     float duration = 1.2f;
     bool  isNuke = false;
+    bool  isFlakAirburst = false;
 };
 
 struct BuildQueueItem {
@@ -197,6 +198,7 @@ public:
     void InitDemoTruckShowcase();
     void InitDreadnoughtProofShowcase();
     void InitScaleLineupShowcase();
+    void InitFlakProofShowcase();
     glm::vec2 FindNavalSpawnPos(Faction faction) const;
     bool DetonateDemoTruck(uint32_t entityId);
     int  InterceptedMissiles() const { return interceptedMissiles_; }

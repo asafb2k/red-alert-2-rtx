@@ -100,6 +100,7 @@ void SpatialAudioEngine::PlaySfx(SfxType type, const glm::vec3& worldPos, float 
         case SfxType::Cannon:          v.duration = 0.38f; break;
         case SfxType::DualCannon:      v.duration = 0.48f; break;
         case SfxType::VulcanBurst:     v.duration = 0.28f; break;
+        case SfxType::FlakCannon:      v.duration = 0.42f; break;
         case SfxType::TeslaArc:        v.duration = 0.42f; break;
         case SfxType::PrismBeam:       v.duration = 0.45f; break;
         case SfxType::Explosion:       v.duration = 0.75f; break;
@@ -195,6 +196,15 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                                + std::sin(t * kTwoPi * (540.0f * v.pitch)) * 0.25f;
                     float crack = FastNoise(v.seed) * 0.72f;
                     s = (bark + crack) * gate * env * 0.75f;
+                    break;
+                }
+                case SfxType::FlakCannon: {
+                    // Punchy 57mm Soviet AA flak cannon breech thump + crisp delayed mid-air flak airburst pop!
+                    float thump = std::sin(t * kTwoPi * (160.0f * std::exp(-t * 16.0f) + 48.0f) * v.pitch) * std::exp(-t * 11.0f);
+                    float tPop = t - 0.14f;
+                    float pop = (tPop > 0.0f) ? (FastNoise(v.seed) * std::exp(-tPop * 18.0f) * 0.95f
+                                + std::sin(tPop * kTwoPi * 95.0f) * std::exp(-tPop * 14.0f) * 0.55f) : 0.0f;
+                    s = (thump * 0.78f + FastNoise(v.seed) * 0.35f * std::exp(-t * 18.0f) + pop * 0.85f) * env;
                     break;
                 }
                 case SfxType::CruiseMissileLaunch: {
@@ -363,7 +373,7 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
 
 bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
     const SfxType allTypes[] = {
-        SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::TeslaArc, SfxType::PrismBeam,
+        SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::FlakCannon, SfxType::TeslaArc, SfxType::PrismBeam,
         SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::ChronoWarp,
         SfxType::TerrorDrone, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,

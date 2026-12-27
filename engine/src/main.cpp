@@ -99,6 +99,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--demotruck-proof") { cfg.demoTruckProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--dreadnought-proof") { cfg.dreadnoughtProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--lineup-proof") { cfg.lineupProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--flak-proof") { cfg.flakProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -376,7 +377,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.lineupProof) {
+            if (cfg.flakProof) {
+                sim.InitFlakProofShowcase();
+                // Dramatic low-angle 4K AA showcase framing Gold #38 sov_flak_cannon v1.5 batteries elevated skyward
+                // blasting incoming Allied Harriers with glowing 57mm tracers & charcoal-black/orange-core flak clouds!
+                scene.Camera().target   = {17.0f, 6.8f, 0.5f};
+                scene.Camera().distance = 47.0f;
+                scene.Camera().pitchDeg = 24.0f;
+                scene.Camera().yawDeg   = -26.0f;
+            } else if (cfg.lineupProof) {
                 sim.InitScaleLineupShowcase();
                 // Sweeping 4K textbook scale-lineup view from West Harbor across Violet Gem Island & Dreadnought onto terraced East Coast rows!
                 scene.Camera().target   = {28.0f, 3.2f, 2.0f};
@@ -973,8 +982,8 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof);
-        if (cfg.sentryHarborProof) hudState.preferredBuildTab = 1; // DEF tab showing Soviet Sentry Gun cameo!
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof);
+        if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
         if (cfg.demoTruckProof)    hudState.preferredBuildTab = 3; // VEH tab showing Demo Truck cameo!
         if (cfg.dreadnoughtProof || cfg.lineupProof) hudState.preferredBuildTab = 4; // NAV tab showing Dreadnought $2000 cameo!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
@@ -1066,7 +1075,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.lineupProof) {
+                if (cfg.flakProof) {
+                    proofName = "/proof_flak_aa_4k.png";
+                } else if (cfg.lineupProof) {
                     proofName = "/proof_scale_lineup_4k.png";
                 } else if (cfg.dreadnoughtProof) {
                     proofName = "/proof_dreadnought_naval_4k.png";

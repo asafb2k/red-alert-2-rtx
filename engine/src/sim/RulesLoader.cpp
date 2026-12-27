@@ -80,7 +80,7 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
         {"sov_sentry_gun", "NALASR", "Sentry Gun", Faction::Soviet, UnitCategory::Defense,
          500, 3.5f, 450.0f, 0.0f, 2.5f, 3.1f, 0, WeaponKind::Bullet, 32.0f, 22.0f, 0.36f, false, true, true, false, false, false, 0.0f, "sov_barracks"},
         {"sov_flak_cannon", "NAFLAK", "Flak Cannon", Faction::Soviet, UnitCategory::Defense,
-         1000, 4.5f, 550.0f, 0.0f, 2.4f, 4.2f, -35, WeaponKind::FlakAA, 48.0f, 32.0f, 0.75f, true, true, true, false, false, false, 0.0f, "sov_barracks"},
+         1000, 4.5f, 450.0f, 0.0f, 2.5f, 4.8f, -35, WeaponKind::FlakAA, 48.0f, 34.0f, 0.58f, true, false, true, false, false, false, 0.0f, "sov_barracks"},
         {"sov_tesla_coil", "TESLA", "Tesla Coil", Faction::Soviet, UnitCategory::Defense,
          1500, 5.5f, 700.0f, 0.0f, 2.5f, 9.9f, -75, WeaponKind::TeslaArc, 135.0f, 28.0f, 2.0f, false, true, false, false, false, false, 0.0f, "sov_war_factory"},
 

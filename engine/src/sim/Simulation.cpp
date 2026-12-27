@@ -573,6 +573,8 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 56.5f, -31.0f}, kPi);
         SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f,  13.5f}, kPi);
         SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f, -13.5f}, kPi);
+        SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 26.5f,  -6.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 26.5f,   6.0f}, -kPi * 0.5f);
         SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 26.0f,  19.2f}, -kPi * 0.5f);
         SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 26.0f, -19.2f}, -kPi * 0.5f);
         SpawnEntity("sov_war_miner",       Faction::Soviet, { 40.5f, -42.0f}, -0.8f);
@@ -627,6 +629,8 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     SpawnEntity("sov_refinery",        Faction::Soviet, { 36.5f, -13.5f}, kPi);
     SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 16.0f,   8.8f}, kPi);
     SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 16.0f,  -8.8f}, kPi);
+    SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 22.0f, -18.5f}, -kPi * 0.5f);
+    SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 22.0f,  18.5f}, -kPi * 0.5f);
     SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f,  15.8f}, kPi);
     SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 16.5f, -16.2f}, kPi);
     SpawnEntity("sov_war_miner",       Faction::Soviet, { 31.5f, -34.5f}, -0.8f);
@@ -2156,7 +2160,8 @@ void Simulation::UpdateEntities(float dt) {
         float horizDist = glm::length(glm::vec2(toTgt.x, toTgt.z));
         float aimYaw = std::atan2(toTgt.x, toTgt.z);
         e.turretYawRad = MoveTowardAngle(e.turretYawRad, aimYaw, dt * 5.2f);
-        e.barrelPitchRad = std::clamp(std::atan2(toTgt.y, std::max(horizDist, 1.0f)), -0.25f, 0.55f);
+        float maxPitch = def->antiAir ? 1.22f : 0.55f; // high-angle skyward AA elevation for Flak Cannon / Patriot!
+        e.barrelPitchRad = std::clamp(std::atan2(toTgt.y, std::max(horizDist, 1.0f)), -0.25f, maxPitch);
 
         // Move closer if ordered to attack and out of range
         if (e.targetEntityId != 0 && horizDist > effRange * 0.9f && def->speed > 0.1f && e.path.empty()) {
@@ -2310,9 +2315,34 @@ void Simulation::UpdateEntities(float dt) {
                     ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
                     if (audio_) audio_->PlaySfx(SfxType::VulcanBurst, podBase, 0.58f);
                     LogEvent("bullet", podBase, 1.15f);
+                } else if (def->weapon == WeaponKind::FlakAA) {
+                    // Gold #38 Soviet Flak Cannon (NAFLAK): rapid 57mm amber-white tracer + signature RA2 dark-smoke/orange-core mid-air flak airburst + AA AoE splash!
+                    float cp = std::cos(e.barrelPitchRad), sp = std::sin(e.barrelPitchRad);
+                    glm::vec3 aimDir(std::sin(e.turretYawRad) * cp, sp, std::cos(e.turretYawRad) * cp);
+                    glm::vec3 flakMuz = e.pos + glm::vec3(0.0f, 2.16f, 0.0f) + aimDir * 3.22f;
+                    glm::vec3 burstP  = hitPos + glm::vec3(std::sin(simTime_ * 17.0f + float(e.id)) * 0.9f,
+                                                           std::cos(simTime_ * 13.0f + float(e.id)) * 0.7f,
+                                                           std::sin(simTime_ * 11.0f + float(e.id)) * 0.9f);
+                    beams_.push_back({flakMuz, burstP, {1.0f, 0.88f, 0.48f}, 0.11f, 8.2f, 0.0f, 0.18f, false});
+                    explosions_.push_back({burstP, {1.0f, 0.62f, 0.18f}, 3.5f, 0.0f, 1.35f, false, true});
+                    // Direct hit + authentic RA2 AA flak shrapnel AoE splash damaging nearby aircraft wings!
+                    constexpr float kFlakSplashR = 6.5f;
+                    for (auto* aTgt : active) {
+                        if (aTgt->isHulk || aTgt->faction == e.faction) continue;
+                        if (aTgt->id == tgt->id) {
+                            ApplyDamage(*aTgt, def->damage * vetDmgMult, burstP, e.id);
+                        } else {
+                            float d3 = glm::length(aTgt->pos - tgt->pos);
+                            if (d3 < kFlakSplashR) {
+                                float f = std::clamp(1.0f - d3 / (kFlakSplashR + 1.0f), 0.30f, 0.75f);
+                                ApplyDamage(*aTgt, def->damage * f * vetDmgMult, burstP, e.id);
+                            }
+                        }
+                    }
+                    if (audio_) audio_->PlaySfx(SfxType::FlakCannon, flakMuz, 0.66f);
+                    LogEvent("cannon", flakMuz, 1.2f);
                 } else {
-                    glm::vec3 col = (def->weapon == WeaponKind::FlakAA) ? glm::vec3(1.0f, 0.65f, 0.25f) : glm::vec3(1.0f, 0.85f, 0.45f);
-                    beams_.push_back({muzzle, hitPos, col, 0.08f, 4.5f, 0.0f, 0.14f, false});
+                    beams_.push_back({muzzle, hitPos, {1.0f, 0.85f, 0.45f}, 0.08f, 4.5f, 0.0f, 0.14f, false});
                     ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
                     LogEvent("bullet", muzzle, 0.9f);
                 }
@@ -3076,10 +3106,10 @@ void Simulation::InitScaleLineupShowcase() {
     SpawnEntity("all_conyard",       Faction::Allies, {54.5f,   8.5f},  0.0f);
     SpawnEntity("sov_war_factory",   Faction::Soviet, {52.5f,  28.5f},  kPi);
 
-    // Overhead Air Reference: Harrier (10.2m) & Towering Kirov Airship (22.0m)!
-    uint32_t harId = SpawnEntity("all_harrier", Faction::Allies, {19.5f,  14.5f}, -kPi * 0.5f);
+    // Overhead Air Reference: Harrier (10.2m, clear over harbor bay!) & Towering Kirov Airship (22.0m)!
+    uint32_t harId = SpawnEntity("all_harrier", Faction::Allies, {14.0f,  16.5f}, -kPi * 0.5f);
     uint32_t kirId = SpawnEntity("sov_kirov",   Faction::Soviet, {20.5f, -14.5f}, -kPi * 0.5f);
-    if (Entity* h = FindEntity(harId)) h->pos.y = 10.5f;
+    if (Entity* h = FindEntity(harId)) h->pos.y = 14.5f;
     if (Entity* k = FindEntity(kirId)) k->pos.y = 12.5f;
 
     // Hold fire on every lineup actor for crisp museum-grade scale verification!
@@ -3089,6 +3119,85 @@ void Simulation::InitScaleLineupShowcase() {
     }
     UpdateFogOfWar();
     RA2R_INFO("Simulation: Canonical 5.0m/cell RA2 Scale Lineup Showcase initialized (%zu actors)", entities_.size());
+}
+
+void Simulation::InitFlakProofShowcase() {
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    showcaseMode_ = true;
+
+    // 1. Reposition any nearby Soviet armor clear of the coastal AA battery terrace so all 3 states read spotless!
+    uint32_t flak1 = 0, flak2 = 0;
+    for (auto& e : entities_) {
+        if (e.defId == "sov_apocalypse") {
+            e.pos = {34.5f, BattlefieldMap::HeightAt(34.5f, -20.0f), -20.0f};
+        }
+        if (e.defId == "sov_flak_cannon") {
+            if (flak1 == 0) {
+                flak1 = e.id;
+                e.pos = {26.0f, BattlefieldMap::HeightAt(26.0f, -5.2f), -5.2f};
+                e.headingRad = -kPi * 0.5f;
+            } else if (flak2 == 0) {
+                flak2 = e.id;
+                e.pos = {26.0f, BattlefieldMap::HeightAt(26.0f,  4.8f),  4.8f};
+                e.headingRad = -kPi * 0.5f;
+            }
+        }
+        e.fireTimer = 10.0f;
+        e.selected = false;
+    }
+    if (flak1 == 0) flak1 = SpawnEntity("sov_flak_cannon", Faction::Soviet, {26.0f, -5.2f}, -kPi * 0.5f);
+    if (flak2 == 0) flak2 = SpawnEntity("sov_flak_cannon", Faction::Soviet, {26.0f,  4.8f}, -kPi * 0.5f);
+
+    // Battle-scarred _D Flak Cannon (176,920 tris) & wrecked _HULK (43,548 tris w/ 12 brass shells!) on coastal terrace
+    uint32_t flakD    = SpawnEntity("sov_flak_cannon", Faction::Soviet, {32.0f, -0.5f}, -kPi * 0.5f);
+    uint32_t flakHulk = SpawnEntity("sov_flak_cannon", Faction::Soviet, {31.8f,  9.2f}, -kPi * 0.4f);
+    if (Entity* d = FindEntity(flakD))    { d->hp = d->maxHp * 0.36f; d->fireTimer = 10.0f; }
+    if (Entity* h = FindEntity(flakHulk)) { h->hp = 0.0f; h->isHulk = true; h->hulkTimer = 60.0f; }
+
+    // 2. Incoming Allied Harrier Strike Wing swooping East across Coastal Harbor Basin!
+    uint32_t har1 = SpawnEntity("all_harrier", Faction::Allies, { 6.5f, -4.5f}, kPi * 0.46f);
+    uint32_t har2 = SpawnEntity("all_harrier", Faction::Allies, {12.0f,  3.6f}, kPi * 0.52f);
+    uint32_t har3 = SpawnEntity("all_harrier", Faction::Allies, { 0.5f,  0.8f}, kPi * 0.48f);
+    if (Entity* h1 = FindEntity(har1)) { h1->pos.y = 12.6f; h1->fireTimer = 10.0f; }
+    if (Entity* h2 = FindEntity(har2)) { h2->pos.y = 11.4f; h2->fireTimer = 10.0f; }
+    if (Entity* h3 = FindEntity(har3)) { h3->pos.y = 14.2f; h3->fireTimer = 10.0f; }
+
+    // 3. Elevate all 3 live Gold #38 Flak Cannons skyward onto the Harriers + fire bright 57mm tracers into RA2 black-smoke/orange-core airbursts!
+    auto stageFlakShot = [&](uint32_t flakId, uint32_t tgtId, glm::vec3 burstOffset) {
+        Entity* fl = FindEntity(flakId);
+        Entity* tg = FindEntity(tgtId);
+        if (!fl || !tg) return;
+        glm::vec3 d = (tg->pos + burstOffset) - (fl->pos + glm::vec3(0.0f, 2.16f, 0.0f));
+        float hDist = std::max(glm::length(glm::vec2(d.x, d.z)), 1.0f);
+        fl->turretYawRad   = std::atan2(d.x, d.z);
+        fl->barrelPitchRad = std::clamp(std::atan2(d.y, hDist), 0.25f, 1.15f);
+        fl->weaponGlow     = 0.95f;
+        fl->recoilOffset   = 0.32f;
+        fl->selected       = false;
+        float cp = std::cos(fl->barrelPitchRad), sp = std::sin(fl->barrelPitchRad);
+        glm::vec3 dir(std::sin(fl->turretYawRad) * cp, sp, std::cos(fl->turretYawRad) * cp);
+        glm::vec3 muz = fl->pos + glm::vec3(0.0f, 2.16f, 0.0f) + dir * 3.10f;
+        glm::vec3 burstP = tg->pos + burstOffset;
+        beams_.push_back({muz, burstP, {1.0f, 0.88f, 0.48f}, 0.09f, 7.6f, 0.0f, 3.0f, false});
+        explosions_.push_back({burstP, {1.0f, 0.62f, 0.18f}, 3.6f, 0.26f, 3.0f, false, true});
+    };
+    stageFlakShot(flak1, har1, { 1.4f, -0.4f,  0.8f});
+    stageFlakShot(flak2, har2, {-1.2f,  0.4f, -0.8f});
+    stageFlakShot(flakD, har1, {-2.2f,  1.0f,  1.4f});
+    // Three signature lingering charcoal-black RA2 flak smoke clouds bracketing the Harrier wing!
+    explosions_.push_back({{ 3.5f, 13.4f, -2.0f}, {1.0f, 0.58f, 0.16f}, 4.2f, 1.25f, 3.0f, false, true});
+    explosions_.push_back({{ 9.2f, 11.8f,  6.0f}, {1.0f, 0.58f, 0.16f}, 4.0f, 1.15f, 3.0f, false, true});
+    explosions_.push_back({{14.2f, 13.2f, -1.5f}, {1.0f, 0.58f, 0.16f}, 3.8f, 1.05f, 3.0f, false, true});
+
+    // Keep Dreadnought gliding proudly in the open North Basin backdrop!
+    for (auto& e : entities_) {
+        if (e.defId == "sov_dreadnought") {
+            e.pos = {13.0f, BattlefieldMap::WATER_LEVEL, -32.0f};
+            e.headingRad = -2.2f;
+        }
+    }
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #38 sov_flak_cannon AA Airburst Proof Showcase initialized (Coastal Harbor Basin + Harrier Wing)");
 }
 
 void Simulation::InitDreadnoughtProofShowcase() {
@@ -3735,7 +3844,7 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (26/26 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (27/27 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
@@ -4060,6 +4169,74 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && oreHarborOk;
     log += oreHarborOk ? "[PASS] Ore/Gem Realistic Scale & Harbor Clearing\n"
                        : "[FAIL] Ore/Gem Scale / Harbor Clearing\n";
+
+    // 47. Test Gold #38 sov_flak_cannon (NAFLAK) AA Tracking + High-Angle Elevation + Flak Airburst AoE vs Aircraft!
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    uint32_t flkId = SpawnEntity("sov_flak_cannon", Faction::Soviet, {54.0f, 52.0f}, -kPi * 0.5f);
+    uint32_t h1Id  = SpawnEntity("all_harrier",     Faction::Allies, {36.0f, 52.0f},  kPi * 0.5f);
+    uint32_t h2Id  = SpawnEntity("all_harrier",     Faction::Allies, {38.0f, 55.0f},  kPi * 0.5f);
+    if (Entity* h1 = FindEntity(h1Id)) { h1->pos.y = 13.5f; h1->fireTimer = 10.0f; }
+    if (Entity* h2 = FindEntity(h2Id)) { h2->pos.y = 13.5f; h2->fireTimer = 10.0f; }
+    float h1Hp0 = FindEntity(h1Id) ? FindEntity(h1Id)->hp : 260.0f;
+    float h2Hp0 = FindEntity(h2Id) ? FindEntity(h2Id)->hp : 260.0f;
+    OrderAttack({flkId}, h1Id);
+    bool elevatedSkyward = false, airburstSeen = false;
+    for (int step = 0; step < 30; ++step) {
+        Tick(0.05f);
+        if (Entity* fl = FindEntity(flkId)) {
+            if (fl->barrelPitchRad > 0.35f) elevatedSkyward = true;
+        }
+        for (const auto& ex : explosions_) {
+            if (ex.isFlakAirburst && ex.pos.y > 8.0f) airburstSeen = true;
+        }
+    }
+    bool h1Damaged = (!FindEntity(h1Id) || FindEntity(h1Id)->hp < h1Hp0 - 30.0f);
+    bool h2Splashed = (!FindEntity(h2Id) || FindEntity(h2Id)->hp < h2Hp0 - 10.0f);
+    bool flakAaOk = elevatedSkyward && airburstSeen && h1Damaged && h2Splashed;
+    allOk = allOk && flakAaOk;
+    log += flakAaOk ? "[PASS] Gold #38 sov_flak_cannon AA Tracking + Elevation + Flak Airburst AoE vs Aircraft\n"
+                    : "[FAIL] Gold #38 sov_flak_cannon AA Airburst\n";
+
+    // 48. Test Soviet Flak Cannon DEF-Tab Build/Place + _D/_HULK Transition!
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    bool flkQueued = StartBuild(Faction::Soviet, "sov_flak_cannon");
+    for (int step = 0; step < 120; ++step) {
+        Tick(0.05f);
+        if (players_[1].queueActive[1] && players_[1].queues[1].readyToPlace) break;
+    }
+    bool flkReady = players_[1].queueActive[1] && players_[1].queues[1].readyToPlace;
+    // Find valid 5.0m build cell near Soviet base
+    glm::vec2 placedXZ{0.0f};
+    bool flkPlaced = false;
+    const glm::vec2 tryCells[] = {{25.0f, 5.0f}, {25.0f, -5.0f}, {45.0f, -5.0f}, {45.0f, 0.0f}, {30.0f, 0.0f}};
+    for (const auto& c : tryCells) {
+        if (PlaceBuilding(Faction::Soviet, "sov_flak_cannon", c)) {
+            placedXZ = SnapToBuildGrid(c);
+            flkPlaced = true;
+            break;
+        }
+    }
+    for (int step = 0; step < 60; ++step) Tick(0.05f);
+    uint32_t builtFlkId = 0;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_flak_cannon" &&
+            glm::length(glm::vec2(e.pos.x, e.pos.z) - placedXZ) < 1.5f) {
+            builtFlkId = e.id;
+            break;
+        }
+    }
+    bool flkBuilt = false, flkDmgOk = false, flkHulkOk = false;
+    if (Entity* bf = FindEntity(builtFlkId)) {
+        flkBuilt = (bf->buildProgress >= 0.99f);
+        ApplyDamage(*bf, bf->maxHp * 0.60f, bf->pos);
+        flkDmgOk = (!bf->isHulk && bf->hp < bf->maxHp * 0.5f);
+        ApplyDamage(*bf, bf->maxHp * 0.60f, bf->pos);
+        for (const auto& e : entities_) if (e.id == builtFlkId && e.isHulk && e.hp <= 0.0f) flkHulkOk = true;
+    }
+    bool flakBuildOk = flkQueued && flkReady && flkPlaced && flkBuilt && flkDmgOk && flkHulkOk;
+    allOk = allOk && flakBuildOk;
+    log += flakBuildOk ? "[PASS] Soviet Flak Cannon Build/Deploy + _D/_HULK Transition\n"
+                       : "[FAIL] Soviet Flak Cannon Build/Deploy + _D/_HULK\n";
 
     outReport = log;
     return allOk;

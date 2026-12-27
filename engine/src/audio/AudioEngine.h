@@ -12,6 +12,7 @@ enum class SfxType {
     Cannon,
     DualCannon,
     VulcanBurst,
+    FlakCannon,
     TeslaArc,
     PrismBeam,
     Explosion,

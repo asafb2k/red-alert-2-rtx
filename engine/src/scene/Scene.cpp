@@ -726,10 +726,10 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             worldPos.y += e.isHulk ? -0.55f : (std::sin(timeSec * 1.15f + float(e.id)) * 0.08f);
         }
         glm::mat4 rootW = glm::translate(glm::mat4(1.0f), worldPos);
-        // Blender GLB vehicles/aircraft/naval & +X-forward turrets (sov_sentry_gun) use +X forward (per bible/ASSET_CONTRACT.md)
+        // Blender GLB vehicles/aircraft/naval & +X-forward turrets (sov_sentry_gun, sov_flak_cannon) use +X forward (per bible/ASSET_CONTRACT.md)
         float modelYawOffset = (!isMirageTree && ae->isRealGlb &&
             (def->category == UnitCategory::Vehicle || def->category == UnitCategory::Aircraft ||
-             def->category == UnitCategory::Naval || e.defId == "sov_sentry_gun"))
+             def->category == UnitCategory::Naval || e.defId == "sov_sentry_gun" || e.defId == "sov_flak_cannon"))
             ? -1.5707963f : 0.0f;
         rootW = glm::rotate(rootW, e.headingRad + modelYawOffset, {0, 1, 0});
         if (def->moveDomain == MoveDomain::Naval) {
@@ -763,7 +763,14 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             std::string u = n.name;
             std::transform(u.begin(), u.end(), u.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
             if (u.find("TURRET") != std::string::npos) {
-                loc = loc * glm::rotate(glm::mat4(1), relTurretYaw, {0, 1, 0});
+                if (e.defId == "sov_flak_cannon") {
+                    // sov_flak_cannon GLB bakes a +38deg hero rest yaw on TURRET_0; replace with exact live tracking yaw!
+                    loc = glm::translate(glm::mat4(1), n.translation)
+                        * glm::rotate(glm::mat4(1), relTurretYaw, {0, 1, 0})
+                        * glm::scale(glm::mat4(1), n.scale);
+                } else {
+                    loc = loc * glm::rotate(glm::mat4(1), relTurretYaw, {0, 1, 0});
+                }
             } else if (u.find("MANTLET") != std::string::npos) {
                 loc = loc * glm::rotate(glm::mat4(1), -e.barrelPitchRad, {1, 0, 0});
             } else if (u.find("BARREL") != std::string::npos) {
@@ -772,6 +779,13 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                     float vib = (e.weaponGlow > 0.05f && !e.isHulk) ? (std::sin(timeSec * 85.0f + float(e.id)) * 0.045f * e.weaponGlow) : 0.0f;
                     loc = loc * glm::translate(glm::mat4(1), {-e.recoilOffset * 0.16f + vib, 0.0f, 0.0f});
                     loc = loc * glm::rotate(glm::mat4(1), e.barrelPitchRad, {0, 0, 1});
+                } else if (e.defId == "sov_flak_cannon") {
+                    // Gold #38 57mm AA Flak Cannon (+X forward, baked +46deg rest pitch in GLB -> replace with live AA pitch + -X recoil!)
+                    float livePitch = (e.barrelPitchRad > 0.05f) ? e.barrelPitchRad : 0.65f;
+                    loc = glm::translate(glm::mat4(1), n.translation)
+                        * glm::rotate(glm::mat4(1), livePitch, {0, 0, 1})
+                        * glm::translate(glm::mat4(1), {-e.recoilOffset * 0.44f, 0.0f, 0.0f})
+                        * glm::scale(glm::mat4(1), n.scale);
                 } else {
                     loc = loc * glm::translate(glm::mat4(1), {0.0f, 0.0f, -e.recoilOffset});
                     loc = loc * glm::rotate(glm::mat4(1), -e.barrelPitchRad, {1, 0, 0});
@@ -971,6 +985,19 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                     gpuLights_.push_back({{muzAvg.x, muzAvg.y, muzAvg.z, 15.0f},
                                           {1.0f, 0.76f, 0.28f, 18.0f * e.weaponGlow},
                                           {0.4f, 1.0f, 0.0f, 0.0f}});
+                }
+            } else if (e.defId == "sov_flak_cannon" && e.weaponGlow > 0.12f) {
+                // Gold #38 Soviet Flak Cannon 57mm AA muzzle flash flare + warm orange RT light at elevated MUZZLE_0!
+                glm::vec3 mPos = e.pos + glm::vec3(0.0f, 3.6f, 0.0f);
+                for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                    if (model->nodes[ni].name == "MUZZLE_0") { mPos = glm::vec3(nodeW[ni][3]); break; }
+                }
+                AppendRadialPuff(vfxVertices_, mPos, 0.88f * e.weaponGlow, glm::vec3(3.6f, 2.1f, 0.55f), 0.90f * e.weaponGlow, camPos);
+                AppendRadialPuff(vfxVertices_, mPos, 0.42f * e.weaponGlow, glm::vec3(4.2f, 3.8f, 2.2f),  0.95f * e.weaponGlow, camPos);
+                if (gpuLights_.size() < 28) {
+                    gpuLights_.push_back({{mPos.x, mPos.y, mPos.z, 18.0f},
+                                          {1.0f, 0.64f, 0.18f, 24.0f * e.weaponGlow},
+                                          {0.55f, 1.0f, 0.0f, 0.0f}});
                 }
             } else if (e.defId == "sov_demo_truck") {
                 // Pulsing green Cherenkov sight-glass glow + eerie nuclear emerald RT light from CORE_0!
@@ -1190,11 +1217,54 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         }
     }
 
-    // 5. Active Explosions: Blinding Flash + Fireball Core + Towering Dark Smoke + Tumbling Charred Debris + Sparks!
+    // 5. Active Explosions: Signature RA2 Flak Airbursts + Fireballs + Towering Dark Smoke + Debris!
     for (size_t ei = 0; ei < sim.Explosions().size(); ++ei) {
         const auto& ex = sim.Explosions()[ei];
         float t = std::clamp(ex.age / std::max(ex.duration, 0.1f), 0.0f, 1.0f);
         float invT = 1.0f - t;
+
+        if (ex.isFlakAirburst) {
+            // Signature RA2 Anti-Air Flak Airburst: dense charcoal-black mid-air smoke cloud + tight blazing orange-white shrapnel core + RT sky light!
+            float puffGrow = 0.72f + 0.52f * std::sqrt(t);
+            float smokeAlpha = std::sin(std::clamp(t * 1.05f + 0.22f, 0.0f, 1.0f) * 3.14159f) * 0.96f;
+            for (int k = 0; k < 9; ++k) {
+                float a1 = float(k) * 0.6981f + float(ei) * 1.91f;
+                float a2 = -0.60f + 1.20f * Hash1(uint32_t(ei * 41 + k * 13));
+                float rOff = ex.radius * 0.46f * puffGrow * (0.35f + 0.65f * Hash1(uint32_t(ei * 29 + k)));
+                glm::vec3 off(std::cos(a1) * std::cos(a2) * rOff, std::sin(a2) * rOff * 0.75f, std::sin(a1) * std::cos(a2) * rOff);
+                float pRad = ex.radius * (0.46f + 0.24f * Hash1(uint32_t(ei * 17 + k))) * puffGrow;
+                glm::vec3 darkFlak = glm::vec3(0.022f, 0.022f, 0.025f);
+                AppendRadialPuff(vfxVertices_, ex.pos + off, pRad, darkFlak, smokeAlpha, camPos);
+            }
+            // Tight, razor-punchy orange-white shrapnel flash core nestled INSIDE the dark charcoal flak puff!
+            if (t < 0.28f) {
+                float ft = 1.0f - (t / 0.28f);
+                AppendRadialPuff(vfxVertices_, ex.pos, ex.radius * 0.24f * (0.45f + 0.55f * ft),
+                                 glm::vec3(2.8f, 1.35f, 0.30f), ft * 0.85f, camPos);
+                AppendRadialPuff(vfxVertices_, ex.pos, ex.radius * 0.12f * ft,
+                                 glm::vec3(3.6f, 3.1f, 1.8f), ft * 0.92f, camPos);
+            }
+            // Sparkling orange shrapnel flecks bursting radially around the dark flak cloud
+            if (t < 0.55f) {
+                for (int s = 0; s < 6; ++s) {
+                    float a = float(s) * 1.0472f + float(ei) * 2.13f;
+                    float el = -0.45f + 0.90f * Hash1(uint32_t(ei * 61 + s));
+                    float dist = ex.radius * (0.35f + 1.05f * t);
+                    glm::vec3 sp = ex.pos + glm::vec3(std::cos(a) * std::cos(el) * dist,
+                                                      std::sin(el) * dist,
+                                                      std::sin(a) * std::cos(el) * dist);
+                    AppendRadialPuff(vfxVertices_, sp, 0.16f * (1.0f - t * 0.8f),
+                                     glm::vec3(2.8f, 1.35f, 0.28f), (1.0f - t / 0.55f) * 0.88f, camPos);
+                }
+            }
+            if (gpuLights_.size() < 32 && t < 0.45f) {
+                float fl = 1.0f - (t / 0.45f);
+                gpuLights_.push_back({{ex.pos.x, ex.pos.y, ex.pos.z, 26.0f},
+                                      {1.0f, 0.58f, 0.16f, 28.0f * fl},
+                                      {0.85f, 1.0f, 0.0f, 0.0f}});
+            }
+            continue;
+        }
 
         // Blinding initial flash + fiery core (tightened HDR bloom ceiling so nuclear core reads razor-punchy!)
         float coreRad = ex.radius * (ex.isNuke ? 0.72f : 0.52f) * (0.35f + 0.65f * std::sqrt(t));

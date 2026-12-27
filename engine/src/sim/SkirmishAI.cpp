@@ -70,6 +70,8 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
         sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_war_factory" : "sov_war_factory");
     } else if (countDef(faction_ == Faction::Allies ? "all_prism_tower" : "sov_tesla_coil") < (difficulty_ == AiDifficulty::Brutal ? 3 : 2)) {
         sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_prism_tower" : "sov_tesla_coil");
+    } else if (countDef(faction_ == Faction::Allies ? "all_patriot" : "sov_flak_cannon") < 2) {
+        sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_patriot" : "sov_flak_cannon");
     } else if (sim.SuperweaponsEnabled() && difficulty_ != AiDifficulty::Easy &&
                countDef(faction_ == Faction::Allies ? "all_weather_control" : "sov_nuke_silo") == 0 && econ.credits >= 5200) {
         sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_weather_control" : "sov_nuke_silo");
