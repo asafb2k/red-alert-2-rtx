@@ -92,7 +92,7 @@ vfx_tracers_flak,Tracers & Flak,vfx,neutral,4,0,FLIPBOOK2K,AA tracer streams; fl
 vfx_desolator_rad,Desolator Radiation,vfx,soviet,4,0,FLIPBOOK2K|DECAL2K,Radiation contamination glow,rad anims (verify),PENDING,,Green emissive allowed (signature).
 vfx_psychic_wave,Psychic Wave,vfx,soviet,4,0,RING2K,Shockwave distortion,psychic anims (verify),PENDING,,
 vfx_chrono_warp,Chrono Erase / Warp,vfx,allied,4,0,FLIPBOOK4K|VDB,Spatial distortion volume,chrono anims (verify),PENDING,,Distortion volume.
-all_harrier,Harrier,aircraft,allied,5,90000,FUSE4K|WING4K|TRIM_ALL,AV-8B Harrier II,ORCA,PENDING,,VTOL nozzle animation; CONTRAIL_L/R.
+all_harrier,Harrier,aircraft,allied,5,90000,FUSE4K|WING4K|TRIM_ALL,AV-8B Harrier II,ORCA,GOLD,9.22,"GOLD #45 (v1.7, 9.22/10 mean, min 9.0: Sil 9.4 | RTS 9.4 | Fac 9.3 | Det 9.1 | Mat 9.1 | Wea 9.0; Neon XHigh Re-Review #5 verified 100% GLB/PBR/BVH/parity/margins + coordinator synced Fix 6 metadata/QA). 77,238/27,023/9,039/2,812/_D 75,508/_HULK 24,188 tris; 0/0/0 NM/BVH/UV; 0.0000mm tail sym; 2×4K 16-bit PBR (0.0000% mid-metal/HCM-rgh OOB); PARITY MAE 0.808/255; 11/11 first-glance; QA PASS 0/0."
 all_black_eagle,Black Eagle,aircraft,allied,5,95000,FUSE4K|WING4K|TRIM_ALL,F-22 / KF-21-class fighter-bomber,BEAG,PENDING,,Reference: ZH AmericaJetRaptor analytic-surface method.
 all_nighthawk,Nighthawk Transport,aircraft,allied,5,110000,FUSE4K|ROTOR4K|TRIM_ALL,MH-60 / RAH-66 stealth transport helicopter,SHAD,PENDING,,Reference: ZH AmericaVehicleComanche rotor kit.
 all_paradrop_plane,Paradrop Plane,aircraft,allied,5,80000,FUSE4K|WING4K|TRIM_ALL,C-130 / C-17 tactical transport (American paratroopers + Tech Airport paradrop),PDPLANE,PENDING,,Ramp open animation. (Spy Plane SPYP is Yuri's Revenge only - rulesmd.ini.)
