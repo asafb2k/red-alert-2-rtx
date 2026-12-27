@@ -377,6 +377,7 @@ public:
     void InitSuperweaponClashProofShowcase();
     void InitTeslaTrooperProofShowcase();
     void InitSovDepotProofShowcase();
+    void InitMirageRtSettingsProofShowcase();
     struct BattleReelV3ShotState {
         int shotIndex = 0;
         MapId mapId = MapId::RiverCrossing;

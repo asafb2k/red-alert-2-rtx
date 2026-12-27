@@ -64,6 +64,8 @@ struct HudInputState {
     bool requestQuickLoad = false;
     bool showSkirmishSetup = false; // In-game ESC -> New Skirmish Setup modal!
     bool showScoreboard = false;    // F11 Live Tactical Match Scoreboard overlay!
+    bool showRtSettings = false;    // F5 Live Hardware RT & Graphics Settings panel!
+    RtQualitySettings rtSettings{};
     bool attackMoveMode = false;
     int  preferredBuildTab = -1; // >=0 forces initial build tab (e.g. 1=DEF for defense proof!)
 };
@@ -100,6 +102,7 @@ private:
     void DrawTopRtxBar(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio,
                        const PassTimingsMs& timings, uint64_t tlasTriangles);
     void DrawRtProfilerOverlay(uint32_t w, uint32_t h, const EngineStats& stats, const Simulation& sim);
+    void DrawRtSettingsOverlay(uint32_t w, uint32_t h, HudInputState& state);
     void DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputState& state, Simulation& sim);
     void DrawControlGroupTabs(uint32_t w, uint32_t h, const HudInputState& state, Simulation& sim, Scene& scene);
     void DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& state, const Simulation& sim, const Scene& scene);

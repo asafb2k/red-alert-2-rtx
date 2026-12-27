@@ -213,6 +213,31 @@ struct AppConfig {
     bool battleReelV3 = false;         // --battle-reel-v3: Native 4K60 5-Shot Multi-Map Live Hardware-RT Trailer Choreography!
     bool teslaTrooperProof = false;    // --tesla-trooper-proof: 124/124 4K proof (Gold #43 sov_tesla_trooper + Tesla Coil Supercharge)!
     bool sovDepotProof = false;        // --sov-depot-proof: 128/128 4K proof (Gold #44 sov_service_depot NADEPT + Slewing Crane)!
+    bool mirageRtSettingsProof = false; // --mirage-rtsettings-proof: 132/132 4K proof (Mirage Tree Ambush + [F5] RT Settings Panel)!
+};
+
+struct RtQualitySettings {
+    bool rtxMaster = true;
+    bool softShadows = true;
+    bool specularReflections = true;
+    bool rtgiBounce = true;
+    bool denoiser = true;
+    bool bloom = true;
+    int  preset = 0; // 0 = ULTRA RT (4K), 1 = BALANCED RT, 2 = RASTER ONLY
+
+    void ApplyPreset(int p) {
+        preset = p;
+        if (p == 0) {
+            rtxMaster = true; softShadows = true; specularReflections = true;
+            rtgiBounce = true; denoiser = true; bloom = true;
+        } else if (p == 1) {
+            rtxMaster = true; softShadows = true; specularReflections = true;
+            rtgiBounce = false; denoiser = true; bloom = true;
+        } else {
+            rtxMaster = false; softShadows = false; specularReflections = false;
+            rtgiBounce = false; denoiser = false; bloom = true;
+        }
+    }
 };
 
 struct PassTimingsMs {

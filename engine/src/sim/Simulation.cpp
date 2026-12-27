@@ -3049,7 +3049,7 @@ void Simulation::UpdateEntities(float dt) {
             float bestD = effRange * searchMult;
             for (auto* cand : active) {
                 if (cand->faction == e.faction || cand->faction == Faction::Neutral) continue;
-                if (cand->disguised) continue; // Disguised Mirage Tank is invisible to enemy auto-target!
+                if (cand->disguised && glm::length(glm::vec2(cand->pos.x - e.pos.x, cand->pos.z - e.pos.z)) > 6.0f) continue; // Disguised Mirage Tank is invisible beyond 6m close scout reveal!
                 const UnitDef* cd = rules_.Find(cand->defId);
                 bool candAir = cd && cd->flyAltitude > 0.5f;
                 if (candAir && !def->antiAir) continue;
@@ -3117,16 +3117,18 @@ void Simulation::UpdateEntities(float dt) {
             glm::vec3 hitPos = tgt->pos + glm::vec3(0.0f, 1.4f, 0.0f);
 
             if (e.defId == "all_mirage") {
-                // Mirage Tank Ambush Reveal: breaks pine-tree disguise with blue-gold shimmer + blazing thermal beam!
+                // Mirage Tank Ambush Reveal: breaks pine-tree disguise with blue-gold shimmer + +25% first-shot ambush bonus!
+                float ambushMult = 1.0f;
                 if (e.disguised) {
                     e.disguised = false;
                     e.cloakShimmerTimer = 0.85f;
-                    popups_.push_back({e.pos + glm::vec3(0.0f, 3.2f, 0.0f), "MIRAGE AMBUSH!", {0.38f, 0.88f, 1.0f}, 0.0f, 1.8f});
+                    ambushMult = 1.25f;
+                    popups_.push_back({e.pos + glm::vec3(0.0f, 3.2f, 0.0f), "MIRAGE AMBUSH! +25%", {0.38f, 0.92f, 1.0f}, 0.0f, 2.2f});
                 }
                 e.idleTimer = 0.0f;
                 beams_.push_back({muzzle, hitPos, {1.0f, 0.62f, 0.16f}, 0.18f, 9.5f, 0.0f, 0.36f, false});
                 explosions_.push_back({hitPos, {1.0f, 0.52f, 0.14f}, 2.2f, 0.0f, 0.60f, false});
-                ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
+                ApplyDamage(*tgt, def->damage * ambushMult * vetDmgMult, hitPos, e.id);
                 if (audio_) audio_->PlaySfx(SfxType::PrismBeam, muzzle, 0.60f);
                 LogEvent("prism_beam", muzzle, 1.15f);
             } else if (def->weapon == WeaponKind::DreadMissile) {
@@ -4829,6 +4831,47 @@ Simulation::BattleReelV3ShotState Simulation::EvalBattleReelV3Shot(float tFrac) 
         s.camDist = glm::mix(52.0f, 44.0f, u); s.camPitch = 31.0f; s.camYaw = glm::mix(-10.0f, 12.0f, u);
     }
     return s;
+}
+
+void Simulation::InitMirageRtSettingsProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO Camouflaged Mirage Tank disguised as a 3D Pine Tree (selected -> emerald [CAMOUFLAGED] Unit Card!)
+    uint32_t mCloaked = SpawnEntity("all_mirage", Faction::Allies, {-13.5f, -9.5f}, kPi * 0.45f);
+    if (Entity* m = FindEntity(mCloaked)) {
+        m->disguised = true;
+        m->idleTimer = 3.0f;
+        m->selected = true;
+        popups_.push_back({m->pos + glm::vec3(0.0f, 4.6f, 0.0f), "[CAMOUFLAGED]", {0.28f, 0.96f, 0.56f}, 0.0f, 4.0f});
+    }
+
+    // 2. Wingman Mirage Tank emerging from tree camouflage with optical shimmer & blazing +25% thermal ambush beam!
+    uint32_t mAmbush = SpawnEntity("all_mirage", Faction::Allies, {-9.5f, -4.5f}, kPi * 0.5f);
+    uint32_t sRhino  = SpawnEntity("sov_rhino",  Faction::Soviet, { 3.5f, -3.5f}, -kPi * 0.5f);
+    if (Entity* ma = FindEntity(mAmbush)) {
+        ma->disguised = false;
+        ma->cloakShimmerTimer = 0.80f;
+        ma->weaponGlow = 0.95f;
+        popups_.push_back({ma->pos + glm::vec3(0.0f, 3.6f, 0.0f), "MIRAGE AMBUSH! +25%", {0.38f, 0.92f, 1.0f}, 0.0f, 4.0f});
+    }
+    if (Entity* sr = FindEntity(sRhino)) {
+        sr->hp = sr->maxHp * 0.42f;
+        glm::vec3 muz(-8.0f, BattlefieldMap::HeightAt(-9.5f, -4.5f) + 2.2f, -4.5f);
+        glm::vec3 hit( 3.5f, BattlefieldMap::HeightAt( 3.5f, -3.5f) + 1.5f, -3.5f);
+        beams_.push_back({muz, hit, {1.0f, 0.62f, 0.16f}, 0.22f, 10.5f, 0.0f, 4.0f, false});
+        explosions_.push_back({hit, {1.0f, 0.52f, 0.14f}, 2.8f, 0.0f, 3.5f, false});
+    }
+    PushAlert("MIRAGE TANK AMBUSH - OPTICAL CAMOUFLAGE ACTIVE!", {0.32f, 0.96f, 0.62f}, SfxType::PrismBeam, false, {-11.5f, -7.0f});
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Mirage Tank Tree-Camouflage Ambush + [F5] RT Settings Proof Showcase initialized");
 }
 
 void Simulation::InitSovDepotProofShowcase() {
@@ -7951,6 +7994,75 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && sd128Ok;
     log += sd128Ok ? "[PASS] Dual-Faction Service Depot Symmetric Repair & 128/128 Showcase Parity\n"
                    : "[FAIL] Dual-Faction Service Depot Parity\n";
+
+    // 129. Test Mirage Tank Auto-Cloak (>= 1.5s) & Enemy AI Ignore (> 6m) + Close Scout Reveal (<= 6m)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t mrId = SpawnEntity("all_mirage", Faction::Allies, {-20.0f, 0.0f}, kPi * 0.5f);
+    SetStance({mrId}, UnitStance::HoldFire);
+    for (int step = 0; step < 36; ++step) Tick(0.05f); // 1.8s stationary -> auto-cloaks into tree camouflage!
+    bool mrCloaked = FindEntity(mrId) && FindEntity(mrId)->disguised;
+    // Far enemy tank at 12m ignores camouflaged Mirage Tank
+    uint32_t farEnemy = SpawnEntity("sov_rhino", Faction::Soviet, {-8.0f, 0.0f}, -kPi * 0.5f);
+    float mrHp0 = FindEntity(mrId)->hp;
+    for (int step = 0; step < 20; ++step) Tick(0.05f);
+    bool ignoredFar = FindEntity(mrId) && (std::fabs(FindEntity(mrId)->hp - mrHp0) < 0.1f);
+    // Close enemy scout at 4.5m (< 6.0m) detects and fires on camouflaged Mirage Tank!
+    uint32_t closeScout = SpawnEntity("sov_conscript", Faction::Soviet, {-15.5f, 0.0f}, -kPi * 0.5f);
+    for (int step = 0; step < 24; ++step) Tick(0.05f);
+    bool detectedClose = FindEntity(mrId) && (FindEntity(mrId)->hp < mrHp0 - 5.0f);
+    bool mr129Ok = mrCloaked && ignoredFar && detectedClose;
+    allOk = allOk && mr129Ok;
+    log += mr129Ok ? "[PASS] Mirage Tank Tree-Camouflage Auto-Cloak + Enemy Ignore (>6m) + Scout Reveal (<=6m)\n"
+                   : "[FAIL] Mirage Tank Tree-Camouflage / Scout Reveal\n";
+
+    // 130. Test Mirage Tank +25% First-Shot Ambush Bonus, Immediate Decloak & Idle Re-Cloak!
+    entities_.clear();
+    uint32_t mrAmb = SpawnEntity("all_mirage", Faction::Allies, {-20.0f, 0.0f}, kPi * 0.5f);
+    if (Entity* m = FindEntity(mrAmb)) { m->disguised = true; m->idleTimer = 2.0f; }
+    uint32_t ambTgt = SpawnEntity("sov_apocalypse", Faction::Soviet, {-6.0f, 0.0f}, -kPi * 0.5f);
+    SetStance({ambTgt}, UnitStance::HoldFire);
+    float ambHp0 = FindEntity(ambTgt)->hp;
+    Tick(0.05f); // fires 1st ambush shot -> 1.25x damage & immediately decloaks!
+    float baseMirageDmg = rules_.Find("all_mirage")->damage;
+    Entity* mrAfterShot = FindEntity(mrAmb);
+    Entity* tgtAfterShot = FindEntity(ambTgt);
+    bool ambushBonusOk = mrAfterShot && !mrAfterShot->disguised && tgtAfterShot &&
+                         (std::fabs((ambHp0 - tgtAfterShot->hp) - baseMirageDmg * 1.25f) < 1.0f);
+    // Remove target & wait 2.4s idle (0.48s weaponGlow decay + 1.5s cloak delay) -> re-cloaks into tree camouflage!
+    if (tgtAfterShot) { tgtAfterShot->isHulk = true; tgtAfterShot->hulkTimer = -1.0f; }
+    for (int step = 0; step < 48; ++step) Tick(0.05f);
+    bool reCloakedOk = FindEntity(mrAmb) && FindEntity(mrAmb)->disguised;
+    bool mr130Ok = ambushBonusOk && reCloakedOk;
+    allOk = allOk && mr130Ok;
+    log += mr130Ok ? "[PASS] Mirage Tank +25% First-Shot Ambush Bonus, Immediate Decloak & Idle Re-Cloak\n"
+                   : "[FAIL] Mirage Tank Ambush Bonus / Re-Cloak\n";
+
+    // 131. Test Live [F5] Hardware RT Quality Settings Presets (ULTRA RT / BALANCED RT / RASTER ONLY)!
+    RtQualitySettings rtCfg{};
+    rtCfg.ApplyPreset(0);
+    bool ultraOk = rtCfg.rtxMaster && rtCfg.softShadows && rtCfg.specularReflections && rtCfg.rtgiBounce && rtCfg.denoiser && rtCfg.bloom;
+    rtCfg.ApplyPreset(1);
+    bool balOk   = rtCfg.rtxMaster && rtCfg.softShadows && rtCfg.specularReflections && !rtCfg.rtgiBounce && rtCfg.denoiser;
+    rtCfg.ApplyPreset(2);
+    bool rastOk  = !rtCfg.rtxMaster && !rtCfg.softShadows && !rtCfg.specularReflections && !rtCfg.rtgiBounce && !rtCfg.denoiser;
+    bool rt131Ok = ultraOk && balOk && rastOk;
+    allOk = allOk && rt131Ok;
+    log += rt131Ok ? "[PASS] Live [F5] Hardware RT Quality Settings Presets (ULTRA RT / BALANCED RT / RASTER ONLY)\n"
+                   : "[FAIL] Hardware RT Quality Settings Presets\n";
+
+    // 132. Test Pure Printable ASCII EVA/HUD Alert Strings (0 Garbled UTF-8 Dashes) + Mirage/RT Proof Showcase!
+    InitMirageRtSettingsProofShowcase();
+    bool asciiOk = !alerts_.empty();
+    for (const auto& al : alerts_) {
+        for (unsigned char ch : al.text) {
+            if (ch < 32 || ch > 126) { asciiOk = false; break; }
+        }
+    }
+    bool ascii132Ok = asciiOk && (entities_.size() >= 35);
+    allOk = allOk && ascii132Ok;
+    log += ascii132Ok ? "[PASS] Pure Printable ASCII EVA/HUD Strings (0 Garbled Dashes) & 132/132 Showcase Parity\n"
+                      : "[FAIL] ASCII EVA/HUD String Check\n";
 
     outReport = log;
     return allOk;

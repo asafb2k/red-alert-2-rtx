@@ -342,7 +342,7 @@ void main() {
     float sunVis = 1.0;
     float NdotL = max(dot(N, sunDir), 0.0);
 
-    if (useRtx) {
+    if (useRtx && ubo.rtQuality.x >= 0.5) {
         if (NdotL > 0.002) {
             int shadowRays = max(1, int(ubo.rtQuality.x + 0.5));
             float sunRadius = max(ubo.sunDirAngle.w, 0.008);
@@ -454,7 +454,7 @@ void main() {
     float reflStrength = max(max(F.r, F.g), F.b);
     vec3 specRefl = vec3(0.0);
 
-    if (useRtx) {
+    if (useRtx && ubo.rtQuality.y >= 0.5) {
         if (roughness < 0.72 || metallic > 0.25 || clearcoat > 0.15 || surfType > 2.5) {
             float sampleRough = (clearcoat > 0.2 && roughness > 0.45) ? 0.22 : roughness;
             vec2 uSpec = vec2(rand01(seed), rand01(seed));

@@ -312,6 +312,11 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
 
         ImGui::SetWindowFontScale(scale * 0.92f);
         ImGui::Checkbox("Hardware Ray Tracing (RTX)  [R]", &state.rtxEnabled);
+        state.rtSettings.rtxMaster = state.rtxEnabled;
+        if (ImGui::Button("HARDWARE RT & GRAPHICS SETTINGS  [F5]", ImVec2(-1.0f, 30.0f * scale))) {
+            state.showRtSettings = !state.showRtSettings;
+            state.paused = false;
+        }
         ImGui::Checkbox("RTX OFF | RTX ON Split-Screen Wipe  [V]", &state.splitEnabled);
         ImGui::Checkbox("Tactical Fog-of-War / Shroud  [F6]", &state.shroudEnabled);
 
@@ -549,6 +554,8 @@ void HudOverlay::DrawTopRtxBar(uint32_t /*w*/, uint32_t h, HudInputState& state,
         if (ImGui::SmallButton("PHOTO [F3]")) state.photoMode = !state.photoMode;
         ImGui::SameLine();
         if (ImGui::SmallButton(state.showProfiler ? "PROF: ON [F4]" : "PROF [F4]")) state.showProfiler = !state.showProfiler;
+        ImGui::SameLine();
+        if (ImGui::SmallButton(state.showRtSettings ? "RT: ON [F5]" : "RT [F5]")) state.showRtSettings = !state.showRtSettings;
         ImGui::SameLine();
         if (ImGui::SmallButton(audio.IsMusicEnabled() ? "MUS: ON [M]" : "MUS: OFF [M]")) audio.ToggleMusic();
         ImGui::SameLine();
@@ -1359,6 +1366,14 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
                 snprintf(stBuf, sizeof(stBuf), "DEPTH: %s  |  TWIN TORPEDOES", sub ? "SUBMERGED [STEALTH]" : "SURFACED [ATTACK]");
                 stCol = sub ? IM_COL32(82, 222, 255, 255) : IM_COL32(255, 128, 72, 255);
             }
+        } else if (lead->defId == "all_mirage") {
+            if (lead->disguised) {
+                snprintf(stBuf, sizeof(stBuf), "[CAMOUFLAGED]  TREE DISGUISE  |  +25%% AMBUSH");
+                stCol = IM_COL32(62, 245, 138, 255);
+            } else {
+                snprintf(stBuf, sizeof(stBuf), "MIRAGE THERMAL CANNON  |  SPEED %.1f m/s", def->speed);
+                stCol = IM_COL32(255, 186, 68, 255);
+            }
         } else if (lead->defId == "sov_mcv" || lead->defId == "all_mcv") {
             snprintf(stBuf, sizeof(stBuf), "MOBILE CONSTRUCTION VEHICLE  |  SPEED %.1f m/s", def->speed);
             stCol = IM_COL32(255, 206, 72, 255);
@@ -1936,7 +1951,7 @@ void HudOverlay::DrawMatchSummaryModal(uint32_t w, uint32_t h, HudInputState& st
     if (ImGui::Begin("##MatchBattleReport", nullptr, flags)) {
         ImGui::SetWindowFontScale(scale * 1.45f);
         ImVec4 hdrCol = playerWon ? ImVec4(0.35f, 0.96f, 0.55f, 1.0f) : ImVec4(1.0f, 0.30f, 0.24f, 1.0f);
-        ImGui::TextColored(hdrCol, playerWon ? "MISSION ACCOMPLISHED — VICTORY!" : "BATTLEFIELD LOST — DEFEAT");
+        ImGui::TextColored(hdrCol, playerWon ? "MISSION ACCOMPLISHED - VICTORY!" : "BATTLEFIELD LOST - DEFEAT");
         ImGui::SetWindowFontScale(scale * 0.98f);
         int secs = static_cast<int>(sim.MatchSeconds());
         ImGui::TextColored(ImVec4(0.82f, 0.88f, 0.96f, 1.0f),
@@ -1991,6 +2006,59 @@ void HudOverlay::DrawMatchSummaryModal(uint32_t w, uint32_t h, HudInputState& st
     ImGui::End();
 }
 
+void HudOverlay::DrawRtSettingsOverlay(uint32_t /*w*/, uint32_t h, HudInputState& state) {
+    float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
+    float pw = 336.0f * scale;
+    float ph = 258.0f * scale;
+    float py = state.showProfiler ? (310.0f * scale) : (96.0f * scale);
+    ImGui::SetNextWindowPos(ImVec2(14.0f * scale, py), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(pw, ph), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.88f);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar;
+    if (ImGui::Begin("##HardwareRtSettings", nullptr, flags)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 wp = ImGui::GetWindowPos();
+        ImVec2 ws = ImGui::GetWindowSize();
+        dl->AddRectFilled(wp, ImVec2(wp.x + 3.5f * scale, wp.y + ws.y), IM_COL32(55, 225, 165, 255));
+        dl->AddRect(wp, ImVec2(wp.x + ws.x, wp.y + ws.y), IM_COL32(65, 205, 165, 195), 4.0f, 0, 1.4f);
+
+        ImGui::SetWindowFontScale(scale * 0.96f);
+        ImGui::TextColored(ImVec4(0.32f, 0.96f, 0.72f, 1.0f), "HARDWARE RT & GRAPHICS SETTINGS  [F5]");
+        ImGui::Separator();
+
+        auto& rt = state.rtSettings;
+        rt.rtxMaster = state.rtxEnabled;
+
+        // Preset buttons: ULTRA RT (4K) / BALANCED RT / RASTER ONLY
+        ImGui::SetWindowFontScale(scale * 0.82f);
+        float bW = (pw - 32.0f * scale) / 3.0f;
+        const char* pLabels[3] = {"ULTRA RT (4K)", "BALANCED RT", "RASTER ONLY"};
+        for (int pi = 0; pi < 3; ++pi) {
+            if (pi > 0) ImGui::SameLine();
+            bool act = (rt.preset == pi);
+            if (act) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.58f, 0.42f, 1.0f));
+            if (ImGui::Button(pLabels[pi], ImVec2(bW, 24.0f * scale))) {
+                rt.ApplyPreset(pi);
+                state.rtxEnabled = rt.rtxMaster;
+            }
+            if (act) ImGui::PopStyleColor();
+        }
+        ImGui::Spacing();
+
+        ImGui::SetWindowFontScale(scale * 0.88f);
+        if (ImGui::Checkbox("Hardware RT Master  [R]", &rt.rtxMaster)) {
+            state.rtxEnabled = rt.rtxMaster;
+        }
+        ImGui::Checkbox("RT Soft Sun Shadows (VK_KHR_ray_query)", &rt.softShadows);
+        ImGui::Checkbox("RT Rough-Aware Specular Reflections", &rt.specularReflections);
+        ImGui::Checkbox("RTGI 1-Bounce Diffuse Global Illumination", &rt.rtgiBounce);
+        ImGui::Checkbox("Temporal + A-Trous Spatial Denoiser", &rt.denoiser);
+        ImGui::Checkbox("5-Mip Filmic HDR Bloom", &rt.bloom);
+    }
+    ImGui::End();
+}
+
 void HudOverlay::Render(VkCommandBuffer cmd,
                         uint32_t width, uint32_t height,
                         HudInputState& state,
@@ -2021,6 +2089,9 @@ void HudOverlay::Render(VkCommandBuffer cmd,
         }
         if (state.showProfiler) {
             DrawRtProfilerOverlay(width, height, stats, sim);
+        }
+        if (state.showRtSettings) {
+            DrawRtSettingsOverlay(width, height, state);
         }
         if (state.showScoreboard) {
             DrawScoreboardOverlay(width, height, state, sim);

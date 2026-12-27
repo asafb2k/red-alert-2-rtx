@@ -399,14 +399,17 @@ void Scene::PopulateFrameUBO(float timeSec, uint32_t frameIdx, uint32_t width, u
     frameUBO_.skyZenithExposure = glm::vec4(zenithCol, exposure);
     frameUBO_.skyHorizonFog     = glm::vec4(horizonCol, fogDensity);
     frameUBO_.groundAmbient     = glm::vec4(groundTint, ambInt);
-    frameUBO_.rtParams          = glm::vec4(rtxEnabled ? 1.0f : 0.0f,
+    frameUBO_.rtParams          = glm::vec4((rtxEnabled && rtSettings_.rtxMaster) ? 1.0f : 0.0f,
                                             splitScreenEnabled ? 1.0f : 0.0f,
                                             splitScreenX,
                                             static_cast<float>(frameIdx));
-    frameUBO_.rtQuality         = glm::vec4(2.0f, 2.0f, 10.0f, 1.05f);
+    float shadowRays = rtSettings_.softShadows ? ((rtSettings_.preset == 0) ? 2.0f : 1.0f) : 0.0f;
+    float reflRays   = rtSettings_.specularReflections ? ((rtSettings_.preset == 0) ? 2.0f : 1.0f) : 0.0f;
+    float giMult     = rtSettings_.rtgiBounce ? ((rtSettings_.preset == 0) ? 1.05f : 0.75f) : 0.0f;
+    frameUBO_.rtQuality         = glm::vec4(shadowRays, reflRays, 10.0f, giMult);
     frameUBO_.waterParams       = glm::vec4(waterLevel_, 1.0f, 0.92f, 1.30f);
     frameUBO_.resolutionParams  = glm::vec4(float(width), float(height), 1.0f / float(width), 1.0f / float(height));
-    frameUBO_.lookParams        = glm::vec4(1.06f, 1.08f, 0.28f, 0.24f);
+    frameUBO_.lookParams        = glm::vec4(1.06f, 1.08f, 0.28f, rtSettings_.bloom ? 0.24f : 0.0f);
     uint32_t effFrameIdx = forceResetHistory_ ? 0u : frameIdx;
     forceResetHistory_ = false;
     frameUBO_.counts            = glm::uvec4(activeLightCount,

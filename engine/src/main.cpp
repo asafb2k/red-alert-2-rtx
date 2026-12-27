@@ -120,6 +120,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--desert-turquoise-proof") { cfg.desertTurquoiseProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "desert"; cfg.biome = "desert"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--tesla-trooper-proof") { cfg.teslaTrooperProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--sov-depot-proof") { cfg.sovDepotProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--mirage-rtsettings-proof") { cfg.mirageRtSettingsProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--battle-reel-v3") { cfg.battleReelV3 = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
@@ -328,7 +329,7 @@ int main(int argc, char** argv) {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
         window = glfwCreateWindow(static_cast<int>(cfg.width), static_cast<int>(cfg.height),
-                                  "Red Alert 2: 2026 4K RTX Remake — Native Vulkan 1.3 Hardware RT", nullptr, nullptr);
+                                  "Red Alert 2: 2026 4K RTX Remake - Native Vulkan 1.3 Hardware RT", nullptr, nullptr);
         if (!window) { RA2R_ERROR("glfwCreateWindow failed!"); glfwTerminate(); return 1; }
     }
 
@@ -402,7 +403,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.sovDepotProof) {
+            if (cfg.mirageRtSettingsProof) {
+                sim.InitMirageRtSettingsProofShowcase();
+                // Dramatic 4K Proof of Mirage Tank Tree-Camouflage Ambush + Live [F5] Hardware RT Settings Panel!
+                scene.Camera().target   = {-5.5f, 2.2f, -6.5f};
+                scene.Camera().distance = 36.0f;
+                scene.Camera().pitchDeg = 30.0f;
+                scene.Camera().yawDeg   = 12.0f;
+                scene.Camera().fovDeg   = 38.0f;
+            } else if (cfg.sovDepotProof) {
                 sim.InitSovDepotProofShowcase();
                 // Dramatic 4K Hero Proof of Gold #44 Soviet Service Depot v1.9 (NADEPT, 9.17/10) + Slewing Crane!
                 scene.Camera().target   = {33.0f, 3.0f, -2.5f};
@@ -1265,13 +1274,14 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof && !cfg.desertEngineerProof && !cfg.superweaponClashProof && !cfg.desertTurquoiseProof && !cfg.teslaTrooperProof && !cfg.sovDepotProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof && !cfg.desertEngineerProof && !cfg.superweaponClashProof && !cfg.desertTurquoiseProof && !cfg.teslaTrooperProof && !cfg.sovDepotProof && !cfg.mirageRtSettingsProof);
         hudState.showProfiler = cfg.polishProof;
         hudState.showScoreboard = cfg.garrisonProof;
+        hudState.showRtSettings = cfg.mirageRtSettingsProof;
         if (cfg.depotGapProof || cfg.repairSellProof || cfg.sovDepotProof) hudState.preferredBuildTab = 0; // BLDG tab showing Gold #44 Soviet Service Depot $800!
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
         if (cfg.garrisonProof || cfg.desertEngineerProof || cfg.superweaponClashProof || cfg.desertTurquoiseProof || cfg.teslaTrooperProof) hudState.preferredBuildTab = 2; // INF tab showing Gold #43 Tesla Trooper $500!
-        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof || cfg.skirmishLoopProof || cfg.veterancyProof || cfg.centurionProof || cfg.baseAttackProof) hudState.preferredBuildTab = 3; // VEH tab showing live 3x queue badge!
+        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof || cfg.skirmishLoopProof || cfg.veterancyProof || cfg.centurionProof || cfg.baseAttackProof || cfg.mirageRtSettingsProof) hudState.preferredBuildTab = 3; // VEH tab showing Allied Mirage Tank $1000!
         if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof || cfg.typhoonProof || cfg.sonarProof) hudState.preferredBuildTab = 4; // NAV tab showing Typhoon Sub $1000 + Dreadnought $2000 cameos!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
@@ -1312,9 +1322,10 @@ int main(int argc, char** argv) {
             }
             hudState.splitX = splitX;
 
+            scene.SetRtSettings(hudState.rtSettings);
             if (scene.IsBattlefieldMode()) {
                 scene.SyncFromSimulation(sim, timeSec, fi, cfg.width, cfg.height,
-                                         cfg.rtxEnabled, cfg.splitWipe, splitX, activeTod, accelMgr, texMgr);
+                                         cfg.rtxEnabled && hudState.rtSettings.rtxMaster, cfg.splitWipe, splitX, activeTod, accelMgr, texMgr);
             } else {
                 scene.UpdateAssetLab(timeSec, fi, cfg.width, cfg.height,
                                      cfg.rtxEnabled, cfg.splitWipe, splitX, activeTod, accelMgr);
@@ -1365,7 +1376,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.sovDepotProof) {
+                if (cfg.mirageRtSettingsProof) {
+                    proofName = "/proof_mirage_rtsettings_4k.png";
+                } else if (cfg.sovDepotProof) {
                     proofName = "/proof_sov_depot_4k.png";
                 } else if (cfg.teslaTrooperProof) {
                     proofName = "/proof_tesla_trooper_4k.png";
@@ -1571,6 +1584,8 @@ int main(int argc, char** argv) {
             } else if (!shift && c->scene->HasCameraBookmark(bmSlot)) {
                 c->scene->JumpCameraBookmark(bmSlot);
                 if (c->audio) c->audio->PlayUi(ra2r::SfxType::UiClick, 0.35f);
+            } else if (key == GLFW_KEY_F5) {
+                c->hudState->showRtSettings = !c->hudState->showRtSettings;
             } else if (key == GLFW_KEY_F6) {
                 c->hudState->shroudEnabled = !c->hudState->shroudEnabled;
             } else if (key == GLFW_KEY_F7) {
