@@ -81,20 +81,14 @@ bool HudOverlay::Init(VulkanContext* ctx, GLFWwindow* window, bool headless) {
 void HudOverlay::RegisterCameos(const AssetRegistry& registry, const TextureManager& texMgr, VkSampler clampSampler) {
     if (!initialized_) return;
     cameoDescSets_.clear();
-    // Register any loaded cameo textures via ImGui_ImplVulkan_AddTexture
-    const char* ids[] = {
-        "all_conyard", "all_power_plant", "all_refinery", "all_barracks", "all_war_factory", "all_air_command", "all_chronosphere", "all_weather_control",
-        "all_pillbox", "all_patriot", "all_prism_tower", "all_grand_cannon", "all_gi", "all_mcv", "all_chrono_miner", "all_grizzly", "all_prism_tank", "all_mirage", "all_harrier",
-        "sov_conyard", "sov_tesla_reactor", "sov_refinery", "sov_barracks", "sov_war_factory", "sov_iron_curtain", "sov_nuke_silo",
-        "sov_sentry_gun", "sov_flak_cannon", "sov_tesla_coil", "sov_conscript", "sov_war_miner", "sov_terror_drone", "sov_demo_truck", "sov_rhino", "sov_tesla_tank", "sov_apocalypse", "sov_v3", "sov_kirov", "sov_dreadnought"
-    };
-    for (const char* id : ids) {
-        const AssetEntry* ae = registry.Find(id);
-        if (ae && ae->cameoTexIdx != TextureManager::TEX_WHITE) {
-            VkImageView iv = texMgr.GetImageView(ae->cameoTexIdx);
+    // Auto-register EVERY loaded cameo texture from AssetRegistry via ImGui_ImplVulkan_AddTexture!
+    for (const auto& kv : registry.AllEntries()) {
+        const AssetEntry& ae = kv.second;
+        if (ae.cameoTexIdx != TextureManager::TEX_WHITE) {
+            VkImageView iv = texMgr.GetImageView(ae.cameoTexIdx);
             if (iv) {
                 VkDescriptorSet ds = ImGui_ImplVulkan_AddTexture(clampSampler, iv, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                cameoDescSets_[id] = reinterpret_cast<void*>(ds);
+                cameoDescSets_[kv.first] = reinterpret_cast<void*>(ds);
             }
         }
     }
@@ -1241,6 +1235,10 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
             snprintf(stBuf, sizeof(stBuf), "AMMO %d/%d  |  PAD %d  |  %s",
                      lead->ammo, lead->maxAmmo, std::max(1, lead->homePadIndex + 1), aNames[ai]);
             stCol = (lead->ammo > 0) ? IM_COL32(92, 228, 255, 255) : IM_COL32(255, 195, 68, 255);
+        } else if (lead->defId == "sov_typhoon") {
+            bool sub = (lead->submergeDepth > 0.80f);
+            snprintf(stBuf, sizeof(stBuf), "DEPTH: %s  |  TWIN TORPEDOES", sub ? "SUBMERGED [STEALTH]" : "SURFACED [ATTACK]");
+            stCol = sub ? IM_COL32(82, 222, 255, 255) : IM_COL32(255, 128, 72, 255);
         } else if (def->isHarvester) {
             snprintf(stBuf, sizeof(stBuf), "CARGO: $%d %s", int(lead->cargoCredits), lead->cargoHasGems ? "GEMS" : "ORE");
             stCol = lead->cargoHasGems ? IM_COL32(210, 120, 255, 255) : IM_COL32(255, 210, 68, 255);

@@ -28,7 +28,8 @@ enum class WeaponKind {
     Bomb,
     Parasite,
     Demolition,
-    DreadMissile
+    DreadMissile,
+    Torpedo
 };
 
 struct UnitDef {

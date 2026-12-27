@@ -816,6 +816,9 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         }
         if (def->moveDomain == MoveDomain::Naval) {
             worldPos.y += e.isHulk ? -0.55f : (std::sin(timeSec * 1.15f + float(e.id)) * 0.08f);
+            if (e.defId == "sov_typhoon" && !e.isHulk) {
+                worldPos.y -= e.submergeDepth; // smooth stealth dive (conning tower & periscope slice through RT water!)
+            }
         }
         glm::mat4 rootW = glm::translate(glm::mat4(1.0f), worldPos);
         // Blender GLB vehicles/aircraft/naval & +X-forward turrets (sov_sentry_gun, sov_flak_cannon) use +X forward (per bible/ASSET_CONTRACT.md)
@@ -915,7 +918,12 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                     loc = loc * glm::rotate(glm::mat4(1), e.wheelRollRad, {1, 0, 0});
                 }
             } else if (u.find("ROTOR") != std::string::npos || u.find("PROP") != std::string::npos) {
-                loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {0, 0, 1});
+                if (e.defId == "sov_typhoon") {
+                    // Gold #39 Typhoon Sub (+X-forward stern screw PROP_0 spins cleanly around local X shaft!)
+                    loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {1, 0, 0});
+                } else {
+                    loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {0, 0, 1});
+                }
             } else if (u.find("CRANE") != std::string::npos && !e.isHulk && !e.lowPower) {
                 loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * 0.45f + float(e.id)) * 0.35f, {0, 1, 0});
             } else if ((u.find("RADAR") != std::string::npos || u.find("DISH") != std::string::npos ||
@@ -1020,33 +1028,44 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             glm::vec3 fwd(std::sin(e.headingRad), 0.0f, std::cos(e.headingRad));
             glm::vec3 right(std::cos(e.headingRad), 0.0f, -std::sin(e.headingRad));
             float wy = BattlefieldMap::WATER_LEVEL + 0.09f;
-            glm::vec3 bow = glm::vec3(e.pos.x, wy, e.pos.z) + fwd * (def->radius * 1.45f);
-            glm::vec3 wakeL = glm::vec3(e.pos.x, wy, e.pos.z) - fwd * (def->radius * 1.45f) - right * 1.45f;
-            glm::vec3 wakeR = glm::vec3(e.pos.x, wy, e.pos.z) - fwd * (def->radius * 1.45f) + right * 1.45f;
-            for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
-                const std::string& nm = model->nodes[ni].name;
-                if (nm == "BOW_SPRAY") { bow   = glm::vec3(nodeW[ni][3]); bow.y   = wy; }
-                else if (nm == "WAKE_0") { wakeL = glm::vec3(nodeW[ni][3]); wakeL.y = wy; }
-                else if (nm == "WAKE_1") { wakeR = glm::vec3(nodeW[ni][3]); wakeR.y = wy; }
-            }
-            // Broad V-shaped animated bow spray wake
-            for (int k = 0; k < 6; ++k) {
-                float ph = std::fmod(timeSec * 0.72f + float(k) / 6.0f, 1.0f);
-                float spread = 0.8f + ph * (def->radius * 1.45f);
-                glm::vec3 pL = bow - fwd * (ph * def->radius * 2.5f) - right * spread;
-                glm::vec3 pR = bow - fwd * (ph * def->radius * 2.5f) + right * spread;
-                float a = std::sin(ph * 3.14159f) * 0.44f;
-                AppendRadialPuff(vfxVertices_, pL, 0.55f + ph * 1.15f, glm::vec3(0.78f, 0.92f, 0.98f), a, camPos);
-                AppendRadialPuff(vfxVertices_, pR, 0.55f + ph * 1.15f, glm::vec3(0.78f, 0.92f, 0.98f), a, camPos);
-            }
-            // Twin trailing stern propwash foam ribbons
-            for (int k = 0; k < 6; ++k) {
-                float ph = std::fmod(timeSec * 0.65f + float(k) / 6.0f, 1.0f);
-                glm::vec3 spL = wakeL - fwd * (ph * 9.5f) - right * (ph * 1.1f);
-                glm::vec3 spR = wakeR - fwd * (ph * 9.5f) + right * (ph * 1.1f);
-                float a = (1.0f - ph) * 0.40f;
-                AppendRadialPuff(vfxVertices_, spL, 0.65f + ph * 1.55f, glm::vec3(0.72f, 0.88f, 0.96f), a, camPos);
-                AppendRadialPuff(vfxVertices_, spR, 0.65f + ph * 1.55f, glm::vec3(0.72f, 0.88f, 0.96f), a, camPos);
+            if (e.defId == "sov_typhoon" && e.submergeDepth > 0.75f) {
+                // Stealth submerged Typhoon periscope & sail surface ripple trail!
+                for (int k = 0; k < 6; ++k) {
+                    float ph = std::fmod(timeSec * 0.85f + float(k) / 6.0f, 1.0f);
+                    glm::vec3 sp = glm::vec3(e.pos.x, wy, e.pos.z) - fwd * (ph * 6.5f);
+                    float a = std::sin(ph * 3.14159f) * 0.50f;
+                    AppendRadialPuff(vfxVertices_, sp - right * (0.35f + ph * 0.9f), 0.38f + ph * 0.65f, glm::vec3(0.76f, 0.92f, 1.0f), a, camPos);
+                    AppendRadialPuff(vfxVertices_, sp + right * (0.35f + ph * 0.9f), 0.38f + ph * 0.65f, glm::vec3(0.76f, 0.92f, 1.0f), a, camPos);
+                }
+            } else {
+                glm::vec3 bow = glm::vec3(e.pos.x, wy, e.pos.z) + fwd * (def->radius * 1.45f);
+                glm::vec3 wakeL = glm::vec3(e.pos.x, wy, e.pos.z) - fwd * (def->radius * 1.45f) - right * 1.45f;
+                glm::vec3 wakeR = glm::vec3(e.pos.x, wy, e.pos.z) - fwd * (def->radius * 1.45f) + right * 1.45f;
+                for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                    const std::string& nm = model->nodes[ni].name;
+                    if (nm == "BOW_SPRAY") { bow   = glm::vec3(nodeW[ni][3]); bow.y   = wy; }
+                    else if (nm == "WAKE_0") { wakeL = glm::vec3(nodeW[ni][3]); wakeL.y = wy; }
+                    else if (nm == "WAKE_1") { wakeR = glm::vec3(nodeW[ni][3]); wakeR.y = wy; }
+                }
+                // Broad V-shaped animated bow spray wake
+                for (int k = 0; k < 6; ++k) {
+                    float ph = std::fmod(timeSec * 0.72f + float(k) / 6.0f, 1.0f);
+                    float spread = 0.8f + ph * (def->radius * 1.45f);
+                    glm::vec3 pL = bow - fwd * (ph * def->radius * 2.5f) - right * spread;
+                    glm::vec3 pR = bow - fwd * (ph * def->radius * 2.5f) + right * spread;
+                    float a = std::sin(ph * 3.14159f) * 0.44f;
+                    AppendRadialPuff(vfxVertices_, pL, 0.55f + ph * 1.15f, glm::vec3(0.78f, 0.92f, 0.98f), a, camPos);
+                    AppendRadialPuff(vfxVertices_, pR, 0.55f + ph * 1.15f, glm::vec3(0.78f, 0.92f, 0.98f), a, camPos);
+                }
+                // Twin trailing stern propwash foam ribbons
+                for (int k = 0; k < 6; ++k) {
+                    float ph = std::fmod(timeSec * 0.65f + float(k) / 6.0f, 1.0f);
+                    glm::vec3 spL = wakeL - fwd * (ph * 9.5f) - right * (ph * 1.1f);
+                    glm::vec3 spR = wakeR - fwd * (ph * 9.5f) + right * (ph * 1.1f);
+                    float a = (1.0f - ph) * 0.40f;
+                    AppendRadialPuff(vfxVertices_, spL, 0.65f + ph * 1.55f, glm::vec3(0.72f, 0.88f, 0.96f), a, camPos);
+                    AppendRadialPuff(vfxVertices_, spR, 0.65f + ph * 1.55f, glm::vec3(0.72f, 0.88f, 0.96f), a, camPos);
+                }
             }
         }
 
@@ -1316,8 +1335,29 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         }
     }
 
-    // 4. Active Projectiles (Dreadnought P-700 Cruise Missiles, Patriot SAM Interceptors, Cannon Shells, Kirov Bombs, Nuke!)
+    // 4. Active Projectiles (Dreadnought P-700 Cruise Missiles, Typhoon Acoustic Torpedoes, Patriot SAM, Cannon, Kirov Bombs, Nuke!)
     for (const auto& p : sim.Projectiles()) {
+        if (p.isTorpedo) {
+            // Gold #39 Soviet Typhoon Acoustic Torpedo: crisp churning white-cyan water wake ribbon + glowing cavitation nose!
+            glm::vec3 dir = glm::normalize(glm::vec3(p.vel.x, 0.0f, p.vel.z));
+            float wy = BattlefieldMap::WATER_LEVEL + 0.14f;
+            glm::vec3 head(p.pos.x, wy, p.pos.z);
+            glm::vec3 wakeEnd = head - dir * 5.2f;
+            AppendBeamShaft(vfxVertices_, wakeEnd, head, glm::vec3(0.78f, 0.94f, 1.0f), 2.8f, 0.24f, camPos);
+            AppendBeamShaft(vfxVertices_, head - dir * 2.4f, head, glm::vec3(1.0f, 1.0f, 1.0f), 4.2f, 0.10f, camPos);
+            AppendRadialPuff(vfxVertices_, head, 0.46f, glm::vec3(1.2f, 2.2f, 2.6f), 0.78f, camPos);
+            for (int k = 0; k < 10; ++k) {
+                float fk = float(k) / 9.0f;
+                glm::vec3 sp = head - dir * (0.65f + float(k) * 0.92f);
+                AppendRadialPuff(vfxVertices_, sp, 0.24f + fk * 0.58f, glm::vec3(0.82f, 0.94f, 1.0f), 0.62f * (1.0f - fk * 0.75f), camPos);
+            }
+            if (gpuLights_.size() < 32) {
+                gpuLights_.push_back({{head.x, head.y + 0.6f, head.z, 10.0f},
+                                      {0.45f, 0.88f, 1.0f, 8.5f},
+                                      {0.35f, 1.0f, 0.0f, 0.0f}});
+            }
+            continue;
+        }
         bool isBomb = (p.kind == WeaponKind::Bomb);
         bool isCruise = p.isCruiseMissile;
         bool isIntercept = p.isInterceptor;

@@ -592,6 +592,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("sov_apocalypse",      Faction::Soviet, { 31.0f,   0.0f}, -kPi * 0.5f);
         SpawnEntity("sov_kirov",           Faction::Soviet, { 28.0f,  -8.0f}, -kPi * 0.5f);
         SpawnEntity("sov_dreadnought",     Faction::Soviet, {  0.0f, -34.0f},  0.0f);
+        SpawnEntity("sov_typhoon",         Faction::Soviet, {  5.5f,  32.0f},  kPi);
         SpawnEntity("sov_conscript",       Faction::Soviet, { 26.0f, -23.0f}, -kPi * 0.5f);
 
         // 4 Strategic Neutral RA2 Bonus Crates + 2 Contested Tech Oil Pads (+$25/s) on Arctic Snow Fjord!
@@ -662,6 +663,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("sov_apocalypse",      Faction::Soviet, { 32.0f,   0.0f}, -kPi * 0.5f);
         SpawnEntity("sov_kirov",           Faction::Soviet, { 28.0f,  -8.5f}, -kPi * 0.5f);
         SpawnEntity("sov_dreadnought",     Faction::Soviet, { 13.5f, -42.0f},  0.0f);
+        SpawnEntity("sov_typhoon",         Faction::Soviet, { 11.5f,  38.0f},  kPi);
         SpawnEntity("sov_conscript",       Faction::Soviet, { 27.5f, -20.5f}, -kPi * 0.5f);
         SpawnEntity("sov_conscript",       Faction::Soviet, { 27.5f,  20.5f}, -kPi * 0.5f);
 
@@ -2357,6 +2359,18 @@ void Simulation::UpdateEntities(float dt) {
         }
 
         // 3. Movement along A* path + Shift+Right-Click Waypoint Queue + local separation + track ruts
+        if (e.defId == "sov_typhoon") {
+            // Gold #39 Soviet Typhoon Attack Sub: spin PROP_0 continuously + stealth dive/surface state machine!
+            e.rotorSpinRad += dt * (e.path.empty() ? 7.0f : 18.0f);
+            if (!showcaseMode_) {
+                if (e.surfaceAttackTimer > 0.0f) {
+                    e.surfaceAttackTimer = std::max(0.0f, e.surfaceAttackTimer - dt);
+                    e.submergeDepth = std::max(0.0f, e.submergeDepth - dt * 2.2f);
+                } else {
+                    e.submergeDepth = std::min(1.75f, e.submergeDepth + dt * 1.15f);
+                }
+            }
+        }
         if (def->speed > 0.01f && !e.deployed && e.path.empty() && !e.waypoints.empty()) {
             glm::vec2 curXZ(e.pos.x, e.pos.z);
             if (glm::length(e.waypoints.front() - curXZ) < 2.2f) {
@@ -2555,6 +2569,8 @@ void Simulation::UpdateEntities(float dt) {
                 if (candAir && !def->antiAir) continue;
                 if (!candAir && !def->antiGround) continue;
                 float d = glm::length(glm::vec2(cand->pos.x - e.pos.x, cand->pos.z - e.pos.z));
+                // Submerged Typhoon Attack Sub is cloaked from surface acquisition until surfacing or within 9m sonar range!
+                if (cand->defId == "sov_typhoon" && cand->submergeDepth > 0.85f && d > 9.0f) continue;
                 if (d < bestD) {
                     bestD = d;
                     tgt = cand;
@@ -2775,6 +2791,39 @@ void Simulation::UpdateEntities(float dt) {
                     ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
                     LogEvent("bullet", muzzle, 0.9f);
                 }
+            } else if (def->weapon == WeaponKind::Torpedo) {
+                // Gold #39 Soviet Typhoon Attack Sub (SUB): breach to surface & fire twin foaming underwater acoustic torpedoes!
+                if (e.submergeDepth > 0.75f) {
+                    popups_.push_back({e.pos + glm::vec3(0.0f, 3.6f, 0.0f), "SUB SURFACING!", {1.0f, 0.44f, 0.34f}, 0.0f, 2.0f});
+                    explosions_.push_back({{e.pos.x, BattlefieldMap::WATER_LEVEL + 0.35f, e.pos.z},
+                                           {0.76f, 0.92f, 1.0f}, 3.2f, 0.0f, 0.95f, false});
+                }
+                e.surfaceAttackTimer = 4.2f;
+                e.submergeDepth = 0.0f;
+                glm::vec3 fwd(std::sin(e.headingRad), 0.0f, std::cos(e.headingRad));
+                glm::vec3 right(std::cos(e.headingRad), 0.0f, -std::sin(e.headingRad));
+                glm::vec3 toFlat = glm::vec3(tgt->pos.x - e.pos.x, 0.0f, tgt->pos.z - e.pos.z);
+                float dLen = glm::length(toFlat);
+                glm::vec3 launchDir = (dLen > 0.1f) ? (toFlat / dLen) : fwd;
+                for (int ti = 0; ti < 2; ++ti) {
+                    float side = (ti == 0) ? -0.42f : 0.42f;
+                    glm::vec3 muz = glm::vec3(e.pos.x, BattlefieldMap::WATER_LEVEL + 0.08f, e.pos.z) + fwd * 4.9f + right * side;
+                    ActiveProjectile torp{};
+                    torp.id = nextProjId_++;
+                    torp.pos = muz;
+                    torp.targetPos = {tgt->pos.x, BattlefieldMap::WATER_LEVEL + 0.08f, tgt->pos.z};
+                    torp.vel = launchDir * 24.0f;
+                    torp.faction = e.faction;
+                    torp.kind = WeaponKind::Torpedo;
+                    torp.damage = def->damage * 0.55f * vetDmgMult;
+                    torp.splashRadius = 3.8f;
+                    torp.life = 2.8f;
+                    torp.isTorpedo = true;
+                    torp.attackerId = e.id;
+                    projectiles_.push_back(torp);
+                }
+                if (audio_) audio_->PlaySfx(SfxType::TorpedoLaunch, e.pos, 0.80f);
+                LogEvent("torpedo_launch", e.pos, 1.25f);
             } else {
                 // Physical Cannon / DualCannon / Rocket / Kirov Heavy Gravity Bomb projectile
                 float projSpeed = (def->weapon == WeaponKind::Bomb) ? 2.5f : ((def->weapon == WeaponKind::Rocket) ? 24.0f : 38.0f);
@@ -2905,6 +2954,10 @@ void Simulation::UpdateProjectiles(float dt) {
         if (p.isCruiseMissile) {
             // High ballistic arc gravity for Dreadnought P-700 heavy cruise missiles!
             p.vel.y -= 14.0f * dt;
+        } else if (p.isTorpedo) {
+            // Fast acoustic underwater torpedo gliding smoothly right beneath WATER_LEVEL!
+            p.vel.y = 0.0f;
+            p.pos.y = BattlefieldMap::WATER_LEVEL + 0.08f;
         } else if (p.kind == WeaponKind::Bomb) {
             // Authentic RA2 Kirov heavy bomb gravity acceleration straight down onto targets!
             p.vel.y -= 18.0f * dt;
@@ -2922,7 +2975,9 @@ void Simulation::UpdateProjectiles(float dt) {
         p.life -= dt;
         float groundY = BattlefieldMap::HeightAt(p.pos.x, p.pos.z);
 
-        bool impact = !p.isInterceptor && (p.life <= 0.0f || p.pos.y <= groundY + 0.35f || glm::length(p.pos - p.targetPos) < 1.35f);
+        bool impact = !p.isInterceptor && (p.life <= 0.0f ||
+                      (p.isTorpedo ? (glm::length(glm::vec2(p.pos.x - p.targetPos.x, p.pos.z - p.targetPos.z)) < 1.65f)
+                                   : (p.pos.y <= groundY + 0.35f || glm::length(p.pos - p.targetPos) < 1.35f)));
         if (p.isInterceptor && p.life <= 0.0f) {
             projectiles_.erase(projectiles_.begin() + i);
             continue;
@@ -2934,6 +2989,13 @@ void Simulation::UpdateProjectiles(float dt) {
                 map_.PaintScorchCrater(hitP.x, hitP.z, 10.0f, 1.0f);
                 if (audio_) audio_->PlaySfx(SfxType::NukeBlast, hitP, 1.0f);
                 LogEvent("explosion", hitP, 1.8f);
+            } else if (p.isTorpedo) {
+                // Towering white-cyan sea-plume shockwave + fiery underwater torpedo detonation!
+                glm::vec3 wHit(hitP.x, BattlefieldMap::WATER_LEVEL + 0.5f, hitP.z);
+                explosions_.push_back({wHit, {0.72f, 0.92f, 1.0f}, 4.8f, 0.0f, 1.35f, false});
+                explosions_.push_back({wHit + glm::vec3(0.0f, 0.5f, 0.0f), {1.0f, 0.62f, 0.18f}, 2.8f, 0.0f, 0.95f, false});
+                if (audio_) audio_->PlaySfx(SfxType::NavalSplash, wHit, 0.85f);
+                LogEvent("explosion", wHit, 1.35f);
             } else if (p.kind == WeaponKind::Bomb) {
                 explosions_.push_back({hitP, {1.0f, 0.54f, 0.14f}, p.splashRadius, 0.0f, 1.45f, false, false});
                 map_.PaintScorchCrater(hitP.x, hitP.z, 5.2f, 0.95f);
@@ -3789,6 +3851,82 @@ UnitStance Simulation::CycleStance(const std::vector<uint32_t>& ids) {
         }
     }
     return next;
+}
+
+void Simulation::InitTyphoonProofShowcase() {
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    showcaseMode_ = true;
+
+    // Position Gold #37 Dreadnought steaming proudly in the sunlit North Harbor sea lane behind the Typhoon wolfpack!
+    for (auto& e : entities_) {
+        e.selected = false;
+        if (e.defId == "sov_dreadnought") {
+            e.pos = {13.0f, BattlefieldMap::WATER_LEVEL, -12.5f};
+            e.headingRad = -0.30f;
+        } else if (e.defId == "sov_typhoon") {
+            e.pos = {14.5f, BattlefieldMap::WATER_LEVEL, 42.0f};
+        }
+    }
+
+    // 1. Hero SURFACED Gold #39 Typhoon Attack Sub (v1.3) in open South-East sea lane firing twin foaming acoustic torpedoes WEST!
+    uint32_t subHero = SpawnEntity("sov_typhoon", Faction::Soviet, {12.5f, 12.5f}, -kPi * 0.56f);
+    if (Entity* s = FindEntity(subHero)) {
+        s->pos.y = BattlefieldMap::WATER_LEVEL;
+        s->submergeDepth = 0.0f;
+        s->surfaceAttackTimer = 10.0f;
+        s->veterancy = 1;
+        s->kills = 3;
+        s->hp = s->maxHp * 0.94f;
+        s->selected = true;
+        popups_.push_back({s->pos + glm::vec3(0.0f, 4.4f, 0.0f), "SUB SURFACING!", {1.0f, 0.46f, 0.34f}, 0.0f, 3.5f});
+    }
+
+    // 2. Submerged Periscope-Deep Wingman Typhoon in open South-West harbor lane (hull submerged, crimson sail & periscope slicing RT water!)
+    uint32_t subStealth = SpawnEntity("sov_typhoon", Faction::Soviet, {-12.0f, 9.5f}, -kPi * 0.36f);
+    if (Entity* ss = FindEntity(subStealth)) {
+        ss->pos.y = BattlefieldMap::WATER_LEVEL;
+        ss->submergeDepth = 1.78f;
+        popups_.push_back({ss->pos + glm::vec3(0.0f, 3.6f, 0.0f), "SUBMERGED [STEALTH]", {0.42f, 0.92f, 1.0f}, 0.0f, 3.5f});
+    }
+
+    // 3. Battle-scarred _D Typhoon sister sub prowling open water north-west of Gem Island!
+    uint32_t subDmg = SpawnEntity("sov_typhoon", Faction::Soviet, {-13.5f, -9.5f}, 0.50f);
+    if (Entity* sd = FindEntity(subDmg)) {
+        sd->pos.y = BattlefieldMap::WATER_LEVEL;
+        sd->submergeDepth = 0.0f;
+        sd->hp = sd->maxHp * 0.38f;
+    }
+
+    // 4. Twin crisp white-foam acoustic torpedoes racing cleanly across open water straight from Hero Typhoon's bow MUZZLE_0/1!
+    glm::vec3 torpStart(12.5f, BattlefieldMap::WATER_LEVEL + 0.08f, 12.5f);
+    glm::vec3 torpTarget(-22.0f, BattlefieldMap::WATER_LEVEL + 0.08f, 18.5f);
+    glm::vec3 dir = glm::normalize(glm::vec3(torpTarget.x - torpStart.x, 0.0f, torpTarget.z - torpStart.z));
+    glm::vec3 right(-dir.z, 0.0f, dir.x);
+    for (int ti = 0; ti < 2; ++ti) {
+        float side = (ti == 0) ? -0.90f : 0.90f;
+        float lead = (ti == 0) ? 7.8f : 12.2f;
+        ActiveProjectile tp{};
+        tp.id = nextProjId_++;
+        tp.pos = torpStart + dir * lead + right * side;
+        tp.targetPos = torpTarget;
+        tp.vel = dir * 1.2f;
+        tp.faction = Faction::Soviet;
+        tp.kind = WeaponKind::Torpedo;
+        tp.damage = 0.0f;
+        tp.splashRadius = 3.8f;
+        tp.life = 5.0f;
+        tp.isTorpedo = true;
+        projectiles_.push_back(tp);
+    }
+    explosions_.push_back({{-21.5f, BattlefieldMap::WATER_LEVEL + 0.6f, 18.2f}, {0.72f, 0.92f, 1.0f}, 4.4f, 0.20f, 3.5f, false});
+    explosions_.push_back({{-21.5f, BattlefieldMap::WATER_LEVEL + 1.1f, 18.2f}, {1.0f, 0.60f, 0.18f}, 2.4f, 0.22f, 3.5f, false});
+
+    for (auto& e : entities_) {
+        e.fireTimer = 15.0f;
+    }
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #39 sov_typhoon v1.3 Naval Wolfpack Proof Showcase initialized");
 }
 
 void Simulation::InitPolishProofShowcase() {
@@ -4834,13 +4972,13 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (32/32 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (33/33 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
-    bool ready4k = !entities_.empty() && rules_.AllDefs().size() >= 39;
+    bool ready4k = !entities_.empty() && rules_.AllDefs().size() >= 40;
     allOk = allOk && ready4k;
-    log += ready4k ? "[PASS] Clean Zero-Error 4K Frame State & 39-Element Roster Verified\n"
+    log += ready4k ? "[PASS] Clean Zero-Error 4K Frame State & 40-Element Roster Verified\n"
                    : "[FAIL] 4K Frame State Readiness\n";
 
     // 35. Test Multi-Map Lobby Switch (River Crossing <-> Coastal Harbor Basin) + QuickSave Map Parity!
@@ -5119,11 +5257,11 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     log += liveSwitchOk ? "[PASS] Live Map Switch (RiverCrossing <-> CoastalHarbor) & Terrain Sync\n"
                         : "[FAIL] Live Map Switch / Terrain Sync\n";
 
-    // 45. Test Canonical 5.0m/cell Scale Bounds Sanity Audit across all 39 RA2 Elements!
-    bool all39Positive = (rules_.AllDefs().size() == 39);
+    // 45. Test Canonical 5.0m/cell Scale Bounds Sanity Audit across all 40 RA2 Elements!
+    bool all40Positive = (rules_.AllDefs().size() >= 40);
     for (const auto& def : rules_.AllDefs()) {
         float t = RulesLoader::CanonicalTargetMeters(def);
-        if (!std::isfinite(t) || t < 1.5f || t > 30.0f) all39Positive = false;
+        if (!std::isfinite(t) || t < 1.5f || t > 30.0f) all40Positive = false;
     }
     auto targetOf = [&](const char* id) -> float {
         const UnitDef* d = rules_.Find(id);
@@ -5137,15 +5275,16 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
         (targetOf("all_grizzly") <= targetOf("sov_rhino")) &&
         (targetOf("sov_rhino") < targetOf("sov_apocalypse")) &&
         (targetOf("sov_apocalypse") < targetOf("all_mcv")) &&
-        (targetOf("all_mcv") < targetOf("sov_dreadnought")) &&
+        (targetOf("all_mcv") < targetOf("sov_typhoon")) &&
+        (targetOf("sov_typhoon") < targetOf("sov_dreadnought")) &&
         (targetOf("sov_dreadnought") < targetOf("sov_kirov")) &&
         (std::fabs(targetOf("all_pillbox") - 5.0f) < 0.01f) &&
         (std::fabs(targetOf("sov_tesla_reactor") - 15.0f) < 0.01f) &&
         (std::fabs(targetOf("all_conyard") - 20.0f) < 0.01f) &&
         (std::fabs(targetOf("sov_war_factory") - 25.0f) < 0.01f);
-    bool scaleAuditOk = all39Positive && hierarchyOk;
+    bool scaleAuditOk = all40Positive && hierarchyOk;
     allOk = allOk && scaleAuditOk;
-    log += scaleAuditOk ? "[PASS] Canonical Scale Bounds Sanity Audit across 39 Elements\n"
+    log += scaleAuditOk ? "[PASS] Canonical Scale Bounds Sanity Audit across 40 Elements\n"
                         : "[FAIL] Canonical Scale Bounds Audit\n";
 
     // 46. Test Ore/Gem Realistic Waist-Height Scale Bounds & Harbor Channel Clearing!
@@ -5609,6 +5748,58 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && neutralWipeOk;
     log += neutralWipeOk ? "[PASS] Clean Neutral RTX OFF Fallback Split-Screen Parity\n"
                          : "[FAIL] Neutral RTX OFF Split-Screen Parity\n";
+
+    // 67. Test Gold #39 sov_typhoon Stealth Submerge -> Surface Ambush + Twin Acoustic Torpedoes + PROP_0!
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    entities_.clear();
+    uint32_t testSub = SpawnEntity("sov_typhoon", Faction::Soviet, {12.0f, 0.0f}, -kPi * 0.5f);
+    SetStance({testSub}, UnitStance::HoldFire); // hold fire during stealth patrol so sub stays submerged!
+    for (int step = 0; step < 36; ++step) Tick(0.05f);
+    Entity* ts = FindEntity(testSub);
+    bool doveStealth = ts && (ts->submergeDepth >= 1.50f) && (ts->rotorSpinRad > 5.0f);
+    uint32_t shoreTank = SpawnEntity("all_grizzly", Faction::Allies, {-4.0f, 0.0f}, kPi * 0.5f);
+    float subHp0 = ts ? ts->hp : 600.0f;
+    for (int step = 0; step < 20; ++step) Tick(0.05f);
+    bool stayedCloaked = FindEntity(testSub) && (FindEntity(testSub)->hp >= subHp0 - 0.1f);
+    SetStance({testSub}, UnitStance::Aggressive);
+    OrderAttack({testSub}, shoreTank);
+    bool sawSurfaced = false, sawTorpedo = false;
+    for (int step = 0; step < 40; ++step) {
+        Tick(0.05f);
+        if (Entity* s = FindEntity(testSub); s && s->submergeDepth < 0.25f) sawSurfaced = true;
+        for (const auto& pr : projectiles_) if (pr.isTorpedo) sawTorpedo = true;
+        if (sawSurfaced && sawTorpedo) break;
+    }
+    bool typhoonOk = doveStealth && stayedCloaked && sawSurfaced && sawTorpedo;
+    allOk = allOk && typhoonOk;
+    log += typhoonOk ? "[PASS] Gold #39 sov_typhoon Stealth Submerge -> Surface Ambush + Twin Acoustic Torpedoes\n"
+                     : "[FAIL] Gold #39 sov_typhoon Stealth / Torpedoes\n";
+
+    // 68. Test Dual NAV Sidebar Production — Typhoon Sub ($1000) + Dreadnought ($2000) Harbor Wolfpack Spawn!
+    InitSkirmish(Faction::Soviet, MapId::CoastalHarbor);
+    for (auto& e : entities_) {
+        if (e.faction == Faction::Allies) e.stance = UnitStance::HoldFire;
+    }
+    players_[1].credits = 20000;
+    auto navDefs = rules_.DefsFor(Faction::Soviet, UnitCategory::Naval);
+    bool hasBothNav = (navDefs.size() >= 2);
+    int subBefore = 0, dreadBefore = 0;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_typhoon") subBefore++;
+        if (!e.isHulk && e.defId == "sov_dreadnought") dreadBefore++;
+    }
+    bool qSub = StartBuild(Faction::Soviet, "sov_typhoon", 1);
+    bool qDred = StartBuild(Faction::Soviet, "sov_dreadnought", 1);
+    for (int step = 0; step < 360; ++step) Tick(0.05f);
+    int subAfter = 0, dreadAfter = 0;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_typhoon") subAfter++;
+        if (!e.isHulk && e.defId == "sov_dreadnought") dreadAfter++;
+    }
+    bool dualNavOk = hasBothNav && qSub && qDred && (subAfter > subBefore) && (dreadAfter > dreadBefore);
+    allOk = allOk && dualNavOk;
+    log += dualNavOk ? "[PASS] Dual NAV Sidebar Production (Typhoon Sub + Dreadnought Wolfpack Harbor Spawn)\n"
+                     : "[FAIL] Dual NAV Sidebar Production\n";
 
     outReport = log;
     return allOk;

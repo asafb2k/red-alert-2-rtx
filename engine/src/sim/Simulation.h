@@ -123,6 +123,10 @@ struct Entity {
     int      ammo = 1;
     int      maxAmmo = 1;
     float    rearmTimer = 0.0f;
+
+    // Gold #39 Soviet Typhoon Attack Sub Stealth Dive/Surface State
+    float    submergeDepth = 0.0f;       // 0.0 = surfaced, ~1.75m = submerged periscope stealth!
+    float    surfaceAttackTimer = 0.0f;  // stays surfaced while engaging / firing torpedoes
 };
 
 struct ActiveProjectile {
@@ -137,6 +141,7 @@ struct ActiveProjectile {
     float life;
     bool  isNuke = false;
     bool  isCruiseMissile = false;
+    bool  isTorpedo = false;
     bool  isInterceptor = false;
     uint32_t interceptTargetProjId = 0;
     uint32_t attackerId = 0;
@@ -260,6 +265,7 @@ public:
     void InitTechCaptureProofShowcase();
     void InitRtxWipeProofShowcase();
     void InitPolishProofShowcase();
+    void InitTyphoonProofShowcase();
     UnitStance CycleStance(const std::vector<uint32_t>& ids);
     void SetStance(const std::vector<uint32_t>& ids, UnitStance stance);
     static bool IsHeavyCrusher(const std::string& defId);

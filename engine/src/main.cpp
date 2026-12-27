@@ -105,6 +105,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--tech-proof") { cfg.techProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--wipe-proof") { cfg.wipeProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.splitWipe = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--polish-proof") { cfg.polishProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--typhoon-proof") { cfg.typhoonProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -384,7 +385,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.polishProof) {
+            if (cfg.typhoonProof) {
+                sim.InitTyphoonProofShowcase();
+                // Dramatic 4K naval wolfpack framing Gold #39 Soviet Typhoon Attack Subs (surfaced firing twin foaming torpedoes
+                // + submerged periscope-deep wingman!) hunting alongside Gold #37 Dreadnought in Coastal Harbor's sunlit RT sea lane!
+                scene.Camera().target   = { 2.5f, 2.2f, 3.5f};
+                scene.Camera().distance = 52.0f;
+                scene.Camera().pitchDeg = 31.5f;
+                scene.Camera().yawDeg   = -14.0f;
+            } else if (cfg.polishProof) {
                 sim.InitPolishProofShowcase();
                 // Sleek 4K showcase framing Live F4 Vulkan 1.3 Hardware-RT Profiler, mid-unfold RA2 buildings with dust & scanlines,
                 // and Allied Mirage + Grizzly Ambush Squad in clickable [C] HOLD FIRE stance!
@@ -1032,11 +1041,11 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof);
         hudState.showProfiler = cfg.polishProof;
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
         if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof) hudState.preferredBuildTab = 3; // VEH tab showing armor/air cameos!
-        if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof) hudState.preferredBuildTab = 4; // NAV tab showing Dreadnought $2000 cameo!
+        if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof || cfg.typhoonProof) hudState.preferredBuildTab = 4; // NAV tab showing Typhoon Sub $1000 + Dreadnought $2000 cameos!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
                 // Showcase live 3D snapped 5.0m building placement grid on Arctic Snow proof capture!
@@ -1129,7 +1138,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.polishProof) {
+                if (cfg.typhoonProof) {
+                    proofName = "/proof_typhoon_sub_4k.png";
+                } else if (cfg.polishProof) {
                     proofName = "/proof_profiler_unfold_4k.png";
                 } else if (cfg.wipeProof) {
                     proofName = "/proof_rtx_wipe_4k.png";

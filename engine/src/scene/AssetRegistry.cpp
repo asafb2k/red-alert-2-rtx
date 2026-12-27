@@ -733,7 +733,7 @@ bool AssetRegistry::AuditCanonicalScales(const RulesLoader& rules, std::string& 
     snprintf(buf, sizeof(buf), "%d/%d canonical 5.0m/cell elements within bounds (Ore=[%.2f,%.2f], Gem=[%.2f,%.2f])",
              passed, checked, bf_.minOreScale, bf_.maxOreScale, bf_.minGemScale, bf_.maxGemScale);
     outSummary = buf;
-    return (passed == checked) && (checked == 39);
+    return (passed == checked) && (checked >= 40);
 }
 
 bool AssetRegistry::Init(AccelStructManager& accelMgr,

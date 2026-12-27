@@ -93,6 +93,7 @@ public:
     bool AuditCanonicalScales(const RulesLoader& rules, std::string& outSummary) const;
 
     const AssetEntry* Find(const std::string& id) const;
+    const std::unordered_map<std::string, AssetEntry>& AllEntries() const { return entries_; }
     const LoadedModel* GetModel(int modelIdx) const {
         return (modelIdx >= 0 && modelIdx < static_cast<int>(models_.size())) ? &models_[modelIdx] : nullptr;
     }

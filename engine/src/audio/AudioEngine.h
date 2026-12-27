@@ -19,6 +19,7 @@ enum class SfxType {
     NukeBlast,
     DemoDetonate,
     CruiseMissileLaunch,
+    TorpedoLaunch,
     NavalSplash,
     KirovBomb,
     KirovBombDrop,
