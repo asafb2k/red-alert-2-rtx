@@ -343,6 +343,55 @@ void AssetRegistry::BuildBattlefieldGeometry(AccelStructManager& accelMgr,
         mb.baseColorFactor = {0.34f, 0.37f, 0.41f, 1.0f};
         mb.pbrParams = {0.26f, 0.92f, 1.0f, 0.10f};
         bf_.crateBandMat = addMat(mb);
+
+        // 0c. Capturable Neutral Tech Oil Pad / Derrick BLASes (auto-upgrades when tech_oil_derrick.glb lands!)
+        std::vector<Vertex> tpBaseV, tpTowV, tpBcnV;
+        std::vector<uint32_t> tpBaseI, tpTowI, tpBcnI;
+        // Concrete foundation pad (5.2x5.2m) + cylindrical crude oil storage tank
+        AppendBox(tpBaseV, tpBaseI, {0.0f, 0.22f, 0.0f}, {2.65f, 0.22f, 2.65f}, 4);
+        AppendBox(tpBaseV, tpBaseI, {0.0f, 0.50f, 0.0f}, {2.25f, 0.08f, 2.25f}, 3);
+        AppendCyl(tpBaseV, tpBaseI, {-1.45f, 0.56f, -1.35f}, 0.72f, 0.72f, 1.55f, 16, 2);
+        // Tapered industrial 4-leg steel derrick tower + crossbeams + pumpjack horsehead beam
+        for (float sx : {-0.95f, 0.95f}) {
+            for (float sz : {-0.95f, 0.95f}) {
+                AppendBox(tpTowV, tpTowI, {sx * 0.78f, 2.35f, sz * 0.78f}, {0.13f, 1.85f, 0.13f}, 3);
+            }
+        }
+        AppendBox(tpTowV, tpTowI, {0.0f, 1.45f, 0.0f}, {1.65f, 0.12f, 1.65f}, 2);
+        AppendBox(tpTowV, tpTowI, {0.0f, 2.85f, 0.0f}, {1.25f, 0.12f, 1.25f}, 2);
+        AppendBox(tpTowV, tpTowI, {0.0f, 4.15f, 0.0f}, {0.95f, 0.14f, 0.95f}, 2);
+        AppendCyl(tpTowV, tpTowI, {0.0f, 0.56f, 0.0f}, 0.26f, 0.22f, 3.65f, 14, 2); // central drill pipe
+        AppendBox(tpTowV, tpTowI, {1.25f, 1.95f, 0.0f}, {0.95f, 0.22f, 0.28f}, 3);  // walking beam arm
+        AppendBox(tpTowV, tpTowI, {2.05f, 1.65f, 0.0f}, {0.20f, 0.55f, 0.34f}, 2);  // pumpjack horsehead
+        // Team-colored beacon pylon crystal + glowing halo ring on derrick crown (uses teamColor HCM tint!)
+        AppendCyl(tpBcnV, tpBcnI, {0.0f, 4.30f, 0.0f}, 0.42f, 0.10f, 1.15f, 8, 2);
+        AppendSphere(tpBcnV, tpBcnI, {0.0f, 5.55f, 0.0f}, {0.36f, 0.48f, 0.36f}, 14, 10);
+        AssetLoader::ComputeNormalsAndTangents(tpBaseV, tpBaseI, false, true);
+        AssetLoader::ComputeNormalsAndTangents(tpTowV,  tpTowI,  false, true);
+        AssetLoader::ComputeNormalsAndTangents(tpBcnV,  tpBcnI,  false, true);
+        bf_.techPadBaseMesh   = accelMgr.CreateMesh("bf_tech_pad_base",   tpBaseV, tpBaseI, true);
+        bf_.techPadTowerMesh  = accelMgr.CreateMesh("bf_tech_pad_tower",  tpTowV,  tpTowI,  true);
+        bf_.techPadBeaconMesh = accelMgr.CreateMesh("bf_tech_pad_beacon", tpBcnV,  tpBcnI,  true);
+
+        GpuMaterial mTpBase{};
+        mTpBase.baseColorFactor = {0.62f, 0.63f, 0.60f, 1.0f};
+        mTpBase.pbrParams = {0.72f, 0.08f, 1.0f, 0.0f};
+        mTpBase.tex0 = {bf_.terrainLayers[5].x, bf_.terrainLayers[5].y, bf_.terrainLayers[5].z, TextureManager::TEX_BLACK};
+        mTpBase.tex1 = {TextureManager::TEX_BLACK, MAT_FLAG_HAS_ALB | MAT_FLAG_HAS_NRM, FloatBits(1.5f), FloatBits(0.5f)};
+        bf_.techPadBaseMat = addMat(mTpBase);
+
+        GpuMaterial mTpTow{};
+        mTpTow.baseColorFactor = {0.38f, 0.40f, 0.43f, 1.0f};
+        mTpTow.pbrParams = {0.32f, 0.84f, 1.0f, 0.12f};
+        bf_.techPadTowerMat = addMat(mTpTow);
+
+        GpuMaterial mTpBcn{};
+        mTpBcn.baseColorFactor = {0.95f, 0.95f, 0.95f, 1.0f};
+        mTpBcn.emissiveFactor  = {0.85f, 0.85f, 0.85f, 2.2f};
+        mTpBcn.pbrParams = {0.14f, 0.15f, 1.0f, 0.85f};
+        mTpBcn.tex0 = {TextureManager::TEX_WHITE, TextureManager::TEX_NORMAL, TextureManager::TEX_ORM, TextureManager::TEX_WHITE};
+        mTpBcn.tex1 = {TextureManager::TEX_WHITE, MAT_FLAG_HAS_HCM, FloatBits(1.0f), FloatBits(0.5f)};
+        bf_.techPadBeaconMat = addMat(mTpBcn);
     }
 
     // 1. Displaced 256x256 Battlefield Terrain Heightfields for ALL 3 Maps (RiverCrossing, CoastalHarbor, ArcticFjord!)
@@ -862,6 +911,22 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
     }
 
     PopulateEnvironmentProps(accelMgr, texMgr, materials, assetsRoot);
+
+    // Optional real tech_oil_derrick.glb auto-binding when Wave 4 Tech Oil Derrick locks Gold!
+    {
+        std::string derrickGlb = FindFirstExisting({
+            assetsRoot + "/tech_oil_derrick/export/tech_oil_derrick_lod0.glb",
+            assetsRoot + "/tech_oil_derrick/export/tech_oil_derrick.glb"
+        });
+        if (!derrickGlb.empty()) {
+            LoadedModel lm;
+            if (AssetLoader::LoadGLTF(derrickGlb, accelMgr, texMgr, materials, lm)) {
+                bf_.techOilDerrickModelIdx = static_cast<int>(models_.size());
+                models_.push_back(std::move(lm));
+                RA2R_INFO("AssetRegistry: auto-bound real GLB Tech Oil Derrick (%s)", derrickGlb.c_str());
+            }
+        }
+    }
 
     RA2R_INFO("AssetRegistry: registered %zu RA2 elements (%u real GLB exports loaded, %zu river / %zu harbor / %zu arctic env props)",
               entries_.size(), realGlbCount_, bf_.envProps[0].size(), bf_.envProps[1].size(), bf_.envProps[2].size());

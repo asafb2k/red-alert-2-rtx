@@ -669,6 +669,46 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         }
     }
 
+    // 1c. Capturable Neutral Tech Oil Pads / Derricks (auto-uses real tech_oil_derrick.glb when locked Gold!)
+    if (bf.techPadBaseMesh != 0 || bf.techOilDerrickModelIdx >= 0) {
+        uint32_t tpObjId = 8200;
+        const LoadedModel* realDerrick = registry_.GetModel(bf.techOilDerrickModelIdx);
+        for (const auto& tp : sim.TechPads()) {
+            glm::vec4 teamCol = (tp.owner == Faction::Allies)
+                ? glm::vec4(0.14f, 0.56f, 1.0f, 1.0f)
+                : ((tp.owner == Faction::Soviet)
+                    ? glm::vec4(0.98f, 0.14f, 0.12f, 1.0f)
+                    : glm::vec4(1.0f, 0.74f, 0.16f, 1.0f));
+            glm::vec3 beamCol(teamCol.r, teamCol.g, teamCol.b);
+            glm::mat4 tm = glm::translate(glm::mat4(1.0f), tp.pos);
+            if (realDerrick) {
+                for (const auto& node : realDerrick->nodes) {
+                    glm::mat4 wm = tm * (node.hasMatrix ? node.localMatrix
+                        : (glm::translate(glm::mat4(1.0f), node.translation) * glm::toMat4(node.rotation) * glm::scale(glm::mat4(1.0f), node.scale)));
+                    for (const auto& pr : node.primitives) {
+                        pushInst(pr.meshIndex, pr.materialIndex, pr.flags, tpObjId++, -1000.0f, teamCol, wm, false);
+                    }
+                }
+            } else {
+                pushInst(bf.techPadBaseMesh,  bf.techPadBaseMat,  INST_FLAG_CAST_SHADOW, tpObjId++, -1000.0f, glm::vec4(0), tm, false);
+                pushInst(bf.techPadTowerMesh, bf.techPadTowerMat, INST_FLAG_CAST_SHADOW, tpObjId++, -1000.0f, glm::vec4(0), tm, false);
+                float bob = 0.12f * std::sin(timeSec * 3.8f + float(tp.id));
+                glm::mat4 bm = glm::translate(tm, {0.0f, bob, 0.0f}) * glm::rotate(glm::mat4(1.0f), timeSec * 1.4f, {0, 1, 0});
+                pushInst(bf.techPadBeaconMesh, bf.techPadBeaconMat, INST_FLAG_CAST_SHADOW, tpObjId++, -1000.0f, teamCol, bm, false);
+            }
+            float pulse = 0.76f + 0.24f * std::sin(timeSec * (tp.captureProgress > 0.01f ? 11.0f : 4.2f) + float(tp.id));
+            float crownH = realDerrick ? (realDerrick->boundsMax.y + 0.45f) : 5.65f;
+            glm::vec3 crownPos = tp.pos + glm::vec3(0.0f, crownH, 0.0f);
+            AppendRadialPuff(vfxVertices_, crownPos, 1.05f * pulse, beamCol * 2.6f, 0.62f * pulse, camPos);
+            AppendBeamShaft(vfxVertices_, crownPos, crownPos + glm::vec3(0.0f, 4.4f, 0.0f), beamCol, 2.8f * pulse, 0.20f, camPos);
+            if (gpuLights_.size() < 28) {
+                gpuLights_.push_back({{crownPos.x, crownPos.y + 0.5f, crownPos.z, 15.0f},
+                                      {beamCol.r, beamCol.g, beamCol.b, 12.0f * pulse},
+                                      {0.45f, 1.0f, 0.0f, 0.0f}});
+            }
+        }
+    }
+
     // Persistent blasted-bridge smoke, embers & river water splash plumes when bridge is destroyed!
     if (sim.IsBridgeDestroyed()) {
         const glm::vec3 smokePts[2] = {{-7.2f, 0.8f, 0.0f}, {7.2f, 0.8f, 0.0f}};

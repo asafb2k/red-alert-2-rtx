@@ -44,6 +44,9 @@ struct BattlefieldRenderAssets {
     uint32_t fjordBridgePierMesh = 0;  // submerged glacial concrete piers for ArcticFjord dual bridges
     uint32_t crateWoodMesh = 0;        // beveled 3D wood supply crate body (minY = 0.0)
     uint32_t crateBandMesh = 0;        // corner iron straps + lid clasps for 3D Bonus Crates
+    uint32_t techPadBaseMesh = 0;      // reinforced concrete oil-pad plinth + fuel tank (minY = 0.0)
+    uint32_t techPadTowerMesh = 0;     // industrial steel derrick lattice & pumpjack frame (minY = 0.0)
+    uint32_t techPadBeaconMesh = 0;    // team-colored glowing capture beacon crystal & ring
     bool hasRealBridgeProp = false;
 
     uint32_t terrainMat = 0;
@@ -52,6 +55,10 @@ struct BattlefieldRenderAssets {
     uint32_t bridgeRailMat = 0;
     uint32_t crateWoodMat = 0;
     uint32_t crateBandMat = 0;
+    uint32_t techPadBaseMat = 0;
+    uint32_t techPadTowerMat = 0;
+    uint32_t techPadBeaconMat = 0;
+    int techOilDerrickModelIdx = -1;   // Auto-binds real tech_oil_derrick_lod0.glb when Gold-locked!
     int pineTreeModelIdx = -1; // Gold prop_pine_tree_lod0.glb used for Mirage Tank optical disguise!
     int oreModelIdx = -1;
     int gemModelIdx = -1;

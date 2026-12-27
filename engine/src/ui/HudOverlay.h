@@ -48,6 +48,7 @@ struct HudInputState {
     // Actions triggered by HUD buttons
     bool requestStartShowcase = false;
     bool requestStartSkirmish = false;
+    bool requestRematch = false;
     bool requestSwitchMap = false;
     MapId requestSwitchMapId = MapId::RiverCrossing;
     Faction requestSkirmishFaction = Faction::Allies;
@@ -88,6 +89,7 @@ private:
     void ApplyRa2Style(Faction faction);
     void DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state);
     void DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio);
+    void DrawMatchSummaryModal(uint32_t w, uint32_t h, HudInputState& state, const Simulation& sim);
     void DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state);
     void DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& state, Simulation& sim, Scene& scene);
     void DrawTopRtxBar(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio,

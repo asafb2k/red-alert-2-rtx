@@ -28,6 +28,7 @@ enum class SfxType {
     UiClick,
     BuildComplete,
     CratePickup,
+    TechCapture,
     LowPower,
     EvaReady,
     EvaWarning,

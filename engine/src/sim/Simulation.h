@@ -26,6 +26,16 @@ struct BonusCrate {
     bool collected = false;
 };
 
+struct TechPad {
+    uint32_t id = 0;
+    glm::vec3 pos = glm::vec3(0.0f);
+    Faction owner = Faction::Neutral;           // Neutral -> Allies or Soviet
+    Faction capturingFaction = Faction::Neutral;
+    float captureProgress = 0.0f;               // 0..2.5s capture duration
+    float incomeAccum = 0.0f;                   // +$25/s passive credit income
+    float popupTimer = 0.0f;
+};
+
 enum class AirSortieState {
     Docked    = 0,
     Takeoff   = 1,
@@ -195,8 +205,13 @@ struct PlayerEconomy {
 
     // Match statistics
     int totalCreditsHarvested = 0;
+    int techCreditsEarned = 0;
+    int unitsBuilt = 0;
     int unitsDestroyed = 0;
+    int structuresDestroyed = 0;
     int unitsLost = 0;
+    int cratesCollected = 0;
+    int techPadsOwned = 0;
 };
 
 enum class SuperweaponKind {
@@ -233,8 +248,15 @@ public:
     void InitFlakProofShowcase();
     void InitAirWarProofShowcase();
     void InitArcticFjordProofShowcase();
+    void InitTechCaptureProofShowcase();
     uint32_t SpawnCrate(glm::vec2 xz, CrateKind kind);
     const std::vector<BonusCrate>& Crates() const { return crates_; }
+    uint32_t SpawnTechPad(glm::vec2 xz, Faction initialOwner = Faction::Neutral);
+    const std::vector<TechPad>& TechPads() const { return techPads_; }
+    int  OrderScatter(const std::vector<uint32_t>& ids, float scatterRadius = 6.5f);
+    int  SelectAllCombat(Faction faction);
+    int  SelectAllSameType(Faction faction);
+    float MatchSeconds() const { return matchSeconds_; }
     glm::vec3 AirPadWorldPos(const Entity& airfield, int padIdx) const;
     bool AssignHarrierToPad(Entity& harrier);
     glm::vec2 FindNavalSpawnPos(Faction faction) const;
@@ -325,6 +347,7 @@ public:
 private:
     void UpdatePowerAndQueues(float dt);
     void UpdateEntities(float dt);
+    void UpdateTechPads(float dt);
     void UpdateProjectiles(float dt);
     void UpdateEffects(float dt);
     void UpdateFogOfWar();
@@ -349,6 +372,9 @@ private:
     std::vector<BonusCrate> crates_;
     uint32_t nextCrateId_ = 1;
     float crateRespawnTimer_ = 26.0f;
+    std::vector<TechPad> techPads_;
+    uint32_t nextTechPadId_ = 1;
+    float matchSeconds_ = 0.0f;
     glm::vec2 lastAlertPos_ = glm::vec2(0.0f);
     bool hasLastAlertPos_ = false;
     float underAttackCooldown_ = 0.0f;

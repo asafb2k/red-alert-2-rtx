@@ -427,9 +427,10 @@ void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         row("LMB Drag / Dbl-Click", "Box Select / Select All Visible Same Type");
         row("RMB / Shift+RMB",      "Move, Attack, Set Factory Rally / Queue Waypoints");
         row("A / G / S / D",        "Attack-Move / Guard / Stop / Deploy (G.I. & MCV)");
+        row("X / P / T",            "Scatter Squad / Select All Combat / Select Same Type");
         row("Ctrl+1..9 / 1..9",     "Assign / Recall Control Group (Dbl-Tap Centers)");
         row("Ctrl+Click",           "Force-Fire on Ground or Destructible Bridge");
-        row("Space / H / Home",     "Jump to Last EVA Alert / Jump to Home Base");
+        row("Space / H / Home",     "Jump to Last EVA Alert / Jump to Home ConYard");
         row("F11 / F12",            "Atomic JSON QuickSave / QuickLoad Skirmish");
         row("F2 / F3 / - +",        "Cinematic Orbit / Clean Photo Mode / Speed 0.5x-2x");
         row("Shift+LMB / RMB Cameo","Queue +5 Units / Right-Click Cancel & Refund");
@@ -635,6 +636,18 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
             float nx = (cr.pos.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
             float nz = (cr.pos.z + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
             dl->AddCircleFilled(ImVec2(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz), 3.2f * scale, IM_COL32(255, 232, 85, 240));
+        }
+        // Strategic Capturable Tech Oil Pad diamonds on radar (Amber=Neutral, Blue=Allies, Crimson=Soviet)!
+        for (const auto& tp : sim.TechPads()) {
+            float nx = (tp.pos.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            float nz = (tp.pos.z + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            ImVec2 c(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz);
+            float d = 5.2f * scale;
+            ImU32 fill = (tp.owner == Faction::Allies) ? IM_COL32(55, 175, 255, 255)
+                       : ((tp.owner == Faction::Soviet) ? IM_COL32(255, 62, 56, 255)
+                                                        : IM_COL32(255, 195, 48, 255));
+            dl->AddQuadFilled(ImVec2(c.x, c.y - d), ImVec2(c.x + d, c.y), ImVec2(c.x, c.y + d), ImVec2(c.x - d, c.y), fill);
+            dl->AddQuad(ImVec2(c.x, c.y - d), ImVec2(c.x + d, c.y), ImVec2(c.x, c.y + d), ImVec2(c.x - d, c.y), IM_COL32(255, 255, 255, 235), 1.4f * scale);
         }
         // Subtle radar sweep beam
         ImVec2 radCenter(mapOrigin.x + mapSz * 0.5f, mapOrigin.y + mapSz * 0.5f);
@@ -1324,7 +1337,35 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
         }
     }
 
-    // 1b. Floating Economy (+$700 ORE / +$1400 GEM) & Promotion Popups!
+    // 1b. World-space Capturable Tech Oil Pad Badges & Capture Progress Bars!
+    for (const auto& tp : sim.TechPads()) {
+        ImVec2 tpPt;
+        if (projWorld(tp.pos + glm::vec3(0.0f, 6.2f, 0.0f), tpPt)) {
+            ImU32 col = (tp.owner == Faction::Allies) ? IM_COL32(65, 195, 255, 245)
+                      : ((tp.owner == Faction::Soviet) ? IM_COL32(255, 78, 65, 245)
+                                                       : IM_COL32(255, 205, 65, 245));
+            const char* lbl = (tp.owner == Faction::Allies) ? "ALLIED OIL PAD (+$25/s)"
+                            : ((tp.owner == Faction::Soviet) ? "SOVIET OIL PAD (+$25/s)"
+                                                             : "NEUTRAL TECH PAD [INF CAPTURE]");
+            float bw = (tp.owner == Faction::Neutral ? 168.0f : 146.0f) * uiScale;
+            dl->AddRectFilled(ImVec2(tpPt.x - bw * 0.5f, tpPt.y - 11.0f * uiScale),
+                              ImVec2(tpPt.x + bw * 0.5f, tpPt.y + 10.0f * uiScale), IM_COL32(8, 12, 18, 205), 3.0f);
+            dl->AddRect(ImVec2(tpPt.x - bw * 0.5f, tpPt.y - 11.0f * uiScale),
+                        ImVec2(tpPt.x + bw * 0.5f, tpPt.y + 10.0f * uiScale), col, 3.0f, 0, 1.3f * uiScale);
+            dl->AddText(ImGui::GetFont(), 11.5f * uiScale, ImVec2(tpPt.x - bw * 0.5f + 8.0f * uiScale, tpPt.y - 6.5f * uiScale), col, lbl);
+            if (tp.captureProgress > 0.01f) {
+                float frac = std::clamp(tp.captureProgress / 2.5f, 0.0f, 1.0f);
+                ImU32 capCol = (tp.capturingFaction == Faction::Allies) ? IM_COL32(65, 195, 255, 255) : IM_COL32(255, 78, 65, 255);
+                float pw = 88.0f * uiScale;
+                dl->AddRectFilled(ImVec2(tpPt.x - pw * 0.5f, tpPt.y + 13.0f * uiScale),
+                                  ImVec2(tpPt.x + pw * 0.5f, tpPt.y + 20.0f * uiScale), IM_COL32(10, 12, 16, 230));
+                dl->AddRectFilled(ImVec2(tpPt.x - pw * 0.5f + 1.0f, tpPt.y + 14.0f * uiScale),
+                                  ImVec2(tpPt.x - pw * 0.5f + 1.0f + (pw - 2.0f) * frac, tpPt.y + 19.0f * uiScale), capCol);
+            }
+        }
+    }
+
+    // 1c. Floating Economy (+$700 ORE / +$1400 GEM / TECH PAD CAPTURED!) & Promotion Popups!
     for (const auto& pop : sim.Popups()) {
         glm::vec4 clip = vp * glm::vec4(pop.pos, 1.0f);
         if (clip.w <= 0.1f) continue;
@@ -1402,6 +1443,75 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
     dl->PopClipRect();
 }
 
+void HudOverlay::DrawMatchSummaryModal(uint32_t w, uint32_t h, HudInputState& state, const Simulation& sim) {
+    int win = sim.Winner();
+    if (win < 0) return;
+
+    float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
+    bool playerWon = (win == static_cast<int>(state.playerFaction));
+    ImVec2 winSz(640.0f * scale, 470.0f * scale);
+    ImGui::SetNextWindowPos(ImVec2((float(w) - winSz.x) * 0.5f, (float(h) - winSz.y) * 0.5f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(winSz, ImGuiCond_Always);
+
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar;
+    if (ImGui::Begin("##MatchBattleReport", nullptr, flags)) {
+        ImGui::SetWindowFontScale(scale * 1.45f);
+        ImVec4 hdrCol = playerWon ? ImVec4(0.35f, 0.96f, 0.55f, 1.0f) : ImVec4(1.0f, 0.30f, 0.24f, 1.0f);
+        ImGui::TextColored(hdrCol, playerWon ? "MISSION ACCOMPLISHED — VICTORY!" : "BATTLEFIELD LOST — DEFEAT");
+        ImGui::SetWindowFontScale(scale * 0.98f);
+        int secs = static_cast<int>(sim.MatchSeconds());
+        ImGui::TextColored(ImVec4(0.82f, 0.88f, 0.96f, 1.0f),
+                           "Winner: %s  |  Duration: %02d:%02d",
+                           (win == 0) ? "ALLIED FORCES" : "SOVIET UNION", secs / 60, secs % 60);
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        const auto& a = sim.Economy(Faction::Allies);
+        const auto& s = sim.Economy(Faction::Soviet);
+        if (ImGui::BeginTable("##BattleStatsTbl", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("Tactical Metric", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+            ImGui::TableSetupColumn("ALLIES", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableSetupColumn("SOVIET", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableHeadersRow();
+
+            auto statRow = [](const char* label, const char* av, const char* sv) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0); ImGui::Text("%s", label);
+                ImGui::TableSetColumnIndex(1); ImGui::TextColored(ImVec4(0.45f, 0.80f, 1.0f, 1.0f), "%s", av);
+                ImGui::TableSetColumnIndex(2); ImGui::TextColored(ImVec4(1.0f, 0.44f, 0.38f, 1.0f), "%s", sv);
+            };
+            char ab[32], sb[32];
+            snprintf(ab, sizeof(ab), "%d", a.unitsBuilt);          snprintf(sb, sizeof(sb), "%d", s.unitsBuilt);          statRow("Units & Structures Built", ab, sb);
+            snprintf(ab, sizeof(ab), "%d", a.unitsDestroyed);      snprintf(sb, sizeof(sb), "%d", s.unitsDestroyed);      statRow("Enemy Kills", ab, sb);
+            snprintf(ab, sizeof(ab), "%d", a.structuresDestroyed); snprintf(sb, sizeof(sb), "%d", s.structuresDestroyed); statRow("Structures Destroyed", ab, sb);
+            snprintf(ab, sizeof(ab), "%d", a.unitsLost);           snprintf(sb, sizeof(sb), "%d", s.unitsLost);           statRow("Friendly Losses", ab, sb);
+            snprintf(ab, sizeof(ab), "$%d", a.totalCreditsHarvested); snprintf(sb, sizeof(sb), "$%d", s.totalCreditsHarvested); statRow("Total Credits Earned", ab, sb);
+            snprintf(ab, sizeof(ab), "$%d (%d)", a.techCreditsEarned, a.techPadsOwned);
+            snprintf(sb, sizeof(sb), "$%d (%d)", s.techCreditsEarned, s.techPadsOwned);
+            statRow("Tech Oil Pad Income (Held)", ab, sb);
+            snprintf(ab, sizeof(ab), "%d", a.cratesCollected);     snprintf(sb, sizeof(sb), "%d", s.cratesCollected);     statRow("Bonus Crates Collected", ab, sb);
+            ImGui::EndTable();
+        }
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        float btnW = (winSz.x - 42.0f * scale) * 0.5f;
+        if (ImGui::Button("REMATCH (SAME MAP)", ImVec2(btnW, 42.0f * scale))) {
+            state.requestRematch = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("SWITCH MAP", ImVec2(btnW, 42.0f * scale))) {
+            MapId nextM = static_cast<MapId>((static_cast<int>(sim.Map().ActiveMap()) + 1) % 3);
+            state.requestSwitchMapId = nextM;
+            if (nextM == MapId::ArcticFjord) state.biome = BiomePreset::ArcticSnow;
+            else if (state.biome == BiomePreset::ArcticSnow) state.biome = BiomePreset::Temperate;
+            state.requestSwitchMap = true;
+        }
+    }
+    ImGui::End();
+}
+
 void HudOverlay::Render(VkCommandBuffer cmd,
                         uint32_t width, uint32_t height,
                         HudInputState& state,
@@ -1435,7 +1545,9 @@ void HudOverlay::Render(VkCommandBuffer cmd,
             DrawTacticalSidebar(width, height, state, sim, scene);
         }
         DrawSelectedUnitCard(width, height, state, sim);
-        if (state.paused) {
+        if (state.mode == GameMode::Skirmish && sim.Winner() >= 0) {
+            DrawMatchSummaryModal(width, height, state, sim);
+        } else if (state.paused) {
             DrawPauseOverlay(width, height, state, audio);
         } else if (state.showHelpOverlay) {
             DrawHelpOverlay(width, height, state);

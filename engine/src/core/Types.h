@@ -193,6 +193,7 @@ struct AppConfig {
     bool flakProof = false;         // --flak-proof: 4K proof of Gold #38 sov_flak_cannon v1.5 AA flak airbursts over Coastal Harbor!
     bool airwarProof = false;       // --airwar-proof: 4K proof of Air Command 4-pad Harrier VTOL sorties, Kirov bombing & Unit Card!
     bool arcticProof = false;       // --arctic-proof: 4K proof of 3rd map Arctic Snow Fjord, Bonus Crates & Squad Formations!
+    bool techProof = false;         // --tech-proof: 4K proof of Neutral Tech Oil Pad Capture (+$25/s), X Scatter vs Kirov & Veteran Hotkeys!
 };
 
 struct PassTimingsMs {

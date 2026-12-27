@@ -508,6 +508,9 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     crates_.clear();
     nextCrateId_ = 1;
     crateRespawnTimer_ = 26.0f;
+    techPads_.clear();
+    nextTechPadId_ = 1;
+    matchSeconds_ = 0.0f;
     hasLastAlertPos_ = false;
     underAttackCooldown_ = 0.0f;
     bridgeHp_ = 1200.0f;
@@ -590,11 +593,13 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("sov_dreadnought",     Faction::Soviet, {  0.0f, -34.0f},  0.0f);
         SpawnEntity("sov_conscript",       Faction::Soviet, { 26.0f, -23.0f}, -kPi * 0.5f);
 
-        // 4 Strategic Neutral RA2 Bonus Crates on Arctic Snow Fjord!
+        // 4 Strategic Neutral RA2 Bonus Crates + 2 Contested Tech Oil Pads (+$25/s) on Arctic Snow Fjord!
         SpawnCrate({-23.5f,  -6.5f}, CrateKind::Veterancy);
         SpawnCrate({ 23.5f,   6.5f}, CrateKind::Credits);
         SpawnCrate({-26.0f, -38.0f}, CrateKind::RepairSquad);
         SpawnCrate({ 26.0f,  38.0f}, CrateKind::FirepowerSpeed);
+        SpawnTechPad({-30.0f,  36.0f}, Faction::Neutral);
+        SpawnTechPad({ 30.0f, -36.0f}, Faction::Neutral);
 
         RA2R_INFO("Simulation: Arctic Snow Fjord Skirmish initialized (Player=%s, $10,000 credits)",
                   playerFaction == Faction::Allies ? "Allies" : "Soviet");
@@ -659,11 +664,13 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("sov_conscript",       Faction::Soviet, { 27.5f, -20.5f}, -kPi * 0.5f);
         SpawnEntity("sov_conscript",       Faction::Soviet, { 27.5f,  20.5f}, -kPi * 0.5f);
 
-        // 4 Strategic Neutral RA2 Bonus Crates on Coastal Harbor Basin!
+        // 4 Strategic Neutral RA2 Bonus Crates + 2 Contested Tech Oil Pads (+$25/s) on Coastal Harbor Basin!
         SpawnCrate({  0.0f,  -6.5f}, CrateKind::Veterancy);
         SpawnCrate({  0.0f,   6.5f}, CrateKind::Credits);
         SpawnCrate({-28.0f, -40.0f}, CrateKind::RepairSquad);
         SpawnCrate({ 28.0f,  40.0f}, CrateKind::FirepowerSpeed);
+        SpawnTechPad({-35.0f,  38.0f}, Faction::Neutral);
+        SpawnTechPad({ 35.0f, -38.0f}, Faction::Neutral);
 
         RA2R_INFO("Simulation: Coastal Harbor Basin Skirmish initialized (Player=%s, $10,000 credits)",
                   playerFaction == Faction::Allies ? "Allies" : "Soviet");
@@ -720,11 +727,13 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     SpawnEntity("sov_conscript",       Faction::Soviet, { 18.5f,  -4.8f}, -kPi * 0.5f);
     SpawnEntity("sov_conscript",       Faction::Soviet, { 17.5f,  -6.2f}, -kPi * 0.5f);
 
-    // 4 Strategic Neutral RA2 Bonus Crates on River Crossing!
+    // 4 Strategic Neutral RA2 Bonus Crates + 2 Contested Tech Oil Pads (+$25/s) on River Crossing!
     SpawnCrate({-15.0f, -28.0f}, CrateKind::Veterancy);
     SpawnCrate({ 15.0f,  28.0f}, CrateKind::Credits);
     SpawnCrate({-14.0f,  34.0f}, CrateKind::RepairSquad);
     SpawnCrate({ 14.0f, -34.0f}, CrateKind::FirepowerSpeed);
+    SpawnTechPad({-16.5f,  24.0f}, Faction::Neutral);
+    SpawnTechPad({ 16.5f, -24.0f}, Faction::Neutral);
 
     RA2R_INFO("Simulation: Skirmish initialized (Player=%s, $10,000 credits)",
               playerFaction == Faction::Allies ? "Allies" : "Soviet");
@@ -741,7 +750,8 @@ void Simulation::InitSkirmish(const SkirmishSettings& settings) {
         }
     }
     RA2R_INFO("Simulation: Skirmish Lobby applied (Map=%s, Credits=$%d, Biome=%d, AI=%d, Superweapons=%s)",
-              settings.mapId == MapId::CoastalHarbor ? "CoastalHarbor" : "RiverCrossing",
+              settings.mapId == MapId::CoastalHarbor ? "CoastalHarbor"
+                : (settings.mapId == MapId::ArcticFjord ? "ArcticFjord" : "RiverCrossing"),
               settings.startingCredits, static_cast<int>(settings.biome),
               static_cast<int>(settings.difficulty), superweaponsEnabled_ ? "ON" : "OFF");
 }
@@ -862,7 +872,113 @@ glm::vec2 Simulation::HomeBasePos(Faction faction) const {
             return {e.pos.x, e.pos.z};
         }
     }
+    for (const auto& e : entities_) {
+        if (e.faction == faction && !e.isHulk &&
+            (e.defId == "all_mcv" || e.defId == "sov_mcv")) {
+            return {e.pos.x, e.pos.z};
+        }
+    }
     return (faction == Faction::Allies) ? glm::vec2(-36.0f, 0.0f) : glm::vec2(36.0f, 0.0f);
+}
+
+int Simulation::OrderScatter(const std::vector<uint32_t>& ids, float scatterRadius) {
+    std::vector<Entity*> movers;
+    glm::vec2 centroid(0.0f);
+    for (uint32_t id : ids) {
+        Entity* e = FindEntity(id);
+        if (!e || e->isHulk) continue;
+        const UnitDef* d = rules_.Find(e->defId);
+        if (!d || d->speed <= 0.01f) continue;
+        movers.push_back(e);
+        centroid += glm::vec2(e->pos.x, e->pos.z);
+    }
+    if (movers.empty()) return 0;
+    centroid /= float(movers.size());
+
+    int scattered = 0;
+    for (size_t i = 0; i < movers.size(); ++i) {
+        Entity* e = movers[i];
+        const UnitDef* d = rules_.Find(e->defId);
+        glm::vec2 cur(e->pos.x, e->pos.z);
+        glm::vec2 delta = cur - centroid;
+        float dist = glm::length(delta);
+        float fallbackAng = (float(i) / float(std::max<size_t>(movers.size(), 1))) * (2.0f * kPi) + 0.35f;
+        glm::vec2 dir = (dist > 0.35f) ? (delta / dist) : glm::vec2(std::cos(fallbackAng), std::sin(fallbackAng));
+        glm::vec2 dest = cur + dir * scatterRadius;
+        dest.x = std::clamp(dest.x, -66.0f, 66.0f);
+        dest.y = std::clamp(dest.y, -66.0f, 66.0f);
+
+        if (d->moveDomain == MoveDomain::Ground) {
+            auto c = BattlefieldMap::WorldToCell(dest.x, dest.y);
+            if (!map_.IsPassable(c.x, c.y)) {
+                for (int rot = 1; rot <= 7; ++rot) {
+                    float a = std::atan2(dir.y, dir.x) + float(rot) * (kPi * 0.25f);
+                    glm::vec2 cand = cur + glm::vec2(std::cos(a), std::sin(a)) * scatterRadius;
+                    cand.x = std::clamp(cand.x, -66.0f, 66.0f);
+                    cand.y = std::clamp(cand.y, -66.0f, 66.0f);
+                    auto cc = BattlefieldMap::WorldToCell(cand.x, cand.y);
+                    if (map_.IsPassable(cc.x, cc.y)) { dest = cand; break; }
+                }
+            }
+        } else if (d->moveDomain == MoveDomain::Naval && !map_.IsDeepWater(dest.x, dest.y)) {
+            for (int rot = 1; rot <= 7; ++rot) {
+                float a = std::atan2(dir.y, dir.x) + float(rot) * (kPi * 0.25f);
+                glm::vec2 cand = cur + glm::vec2(std::cos(a), std::sin(a)) * scatterRadius;
+                if (map_.IsDeepWater(cand.x, cand.y)) { dest = cand; break; }
+            }
+        }
+
+        e->targetEntityId = 0;
+        e->deployed = false;
+        e->guardMode = false;
+        e->attackMove = false;
+        e->waypoints.clear();
+        if (d->flyAltitude > 0.1f) {
+            e->path = {dest};
+        } else {
+            e->path = map_.FindPath(cur, dest, d->moveDomain);
+            if (e->path.empty()) e->path = {dest};
+        }
+        scattered++;
+    }
+    if (scattered > 0 && audio_) audio_->PlayUi(SfxType::MoveAck);
+    return scattered;
+}
+
+int Simulation::SelectAllCombat(Faction faction) {
+    int count = 0;
+    for (auto& e : entities_) {
+        e.selected = false;
+        if (e.isHulk || e.faction != faction) continue;
+        if (e.category == UnitCategory::Building || e.category == UnitCategory::Defense) continue;
+        const UnitDef* d = rules_.Find(e.defId);
+        if (!d || d->isHarvester || e.defId == "all_mcv" || e.defId == "sov_mcv") continue;
+        e.selected = true;
+        count++;
+    }
+    if (count > 0 && audio_) audio_->PlayUi(SfxType::SelectAck, 0.40f);
+    return count;
+}
+
+int Simulation::SelectAllSameType(Faction faction) {
+    std::vector<std::string> types;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.selected && e.faction == faction) {
+            if (std::find(types.begin(), types.end(), e.defId) == types.end()) {
+                types.push_back(e.defId);
+            }
+        }
+    }
+    if (types.empty()) return 0;
+    int count = 0;
+    for (auto& e : entities_) {
+        if (e.isHulk || e.faction != faction) { e.selected = false; continue; }
+        bool match = (std::find(types.begin(), types.end(), e.defId) != types.end());
+        e.selected = match;
+        if (match) count++;
+    }
+    if (count > 0 && audio_) audio_->PlayUi(SfxType::SelectAck, 0.40f);
+    return count;
 }
 
 bool Simulation::StartBuild(Faction faction, const std::string& defId, int count) {
@@ -1025,6 +1141,7 @@ bool Simulation::PlaceBuilding(Faction faction, const std::string& defId, glm::v
 
     int tab = TabForCategory(def->category);
     auto& econ = players_[static_cast<int>(faction) % 2];
+    econ.unitsBuilt++;
     if (econ.queueActive[tab] && econ.queues[tab].defId == defId) {
         econ.queueActive[tab] = false;
         econ.queues[tab] = {};
@@ -1261,8 +1378,9 @@ bool Simulation::SaveQuickSave(const std::string& path, BiomePreset biome) const
         if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
 
         nlohmann::json j;
-        j["version"] = 2;
+        j["version"] = 3;
         j["simTime"] = simTime_;
+        j["matchSeconds"] = matchSeconds_;
         j["playerFaction"] = static_cast<int>(playerFaction_);
         j["biome"] = static_cast<int>(biome);
         j["mapId"] = static_cast<int>(map_.ActiveMap());
@@ -1277,8 +1395,12 @@ bool Simulation::SaveQuickSave(const std::string& path, BiomePreset biome) const
             nlohmann::json pf;
             pf["credits"] = players_[f].credits;
             pf["totalCreditsHarvested"] = players_[f].totalCreditsHarvested;
+            pf["techCreditsEarned"] = players_[f].techCreditsEarned;
+            pf["unitsBuilt"] = players_[f].unitsBuilt;
             pf["unitsDestroyed"] = players_[f].unitsDestroyed;
+            pf["structuresDestroyed"] = players_[f].structuresDestroyed;
             pf["unitsLost"] = players_[f].unitsLost;
+            pf["cratesCollected"] = players_[f].cratesCollected;
             pf["superweaponCharge"] = players_[f].superweaponCharge;
             pf["rallyPoint"] = {players_[f].rallyPoint.x, players_[f].rallyPoint.y};
             std::vector<int> fogVec(FOG_RES * FOG_RES);
@@ -1287,6 +1409,17 @@ bool Simulation::SaveQuickSave(const std::string& path, BiomePreset biome) const
             jPlayers.push_back(pf);
         }
         j["players"] = jPlayers;
+
+        nlohmann::json jPads = nlohmann::json::array();
+        for (const auto& tp : techPads_) {
+            jPads.push_back({
+                {"id", tp.id},
+                {"pos", {tp.pos.x, tp.pos.y, tp.pos.z}},
+                {"owner", static_cast<int>(tp.owner)},
+                {"captureProgress", tp.captureProgress}
+            });
+        }
+        j["techPads"] = jPads;
 
         nlohmann::json jEnts = nlohmann::json::array();
         for (const auto& e : entities_) {
@@ -1359,10 +1492,12 @@ bool Simulation::LoadQuickSave(const std::string& path, BiomePreset& outBiome) {
         popups_.clear();
         alerts_.clear();
         radarPings_.clear();
-        MapId savedMap = static_cast<MapId>(std::clamp(j.value("mapId", 0), 0, 1));
+        techPads_.clear();
+        MapId savedMap = static_cast<MapId>(std::clamp(j.value("mapId", 0), 0, 2));
         map_.Init(savedMap);
 
         simTime_ = j.value("simTime", 0.0f);
+        matchSeconds_ = j.value("matchSeconds", simTime_);
         playerFaction_ = static_cast<Faction>(j.value("playerFaction", 0));
         outBiome = static_cast<BiomePreset>(j.value("biome", 0));
         winner_ = j.value("winner", -1);
@@ -1382,8 +1517,12 @@ bool Simulation::LoadQuickSave(const std::string& path, BiomePreset& outBiome) {
                 players_[f].faction = (f == 0) ? Faction::Allies : Faction::Soviet;
                 players_[f].credits = pf.value("credits", 10000);
                 players_[f].totalCreditsHarvested = pf.value("totalCreditsHarvested", 0);
+                players_[f].techCreditsEarned = pf.value("techCreditsEarned", 0);
+                players_[f].unitsBuilt = pf.value("unitsBuilt", 0);
                 players_[f].unitsDestroyed = pf.value("unitsDestroyed", 0);
+                players_[f].structuresDestroyed = pf.value("structuresDestroyed", 0);
                 players_[f].unitsLost = pf.value("unitsLost", 0);
+                players_[f].cratesCollected = pf.value("cratesCollected", 0);
                 players_[f].superweaponCharge = pf.value("superweaponCharge", 0.0f);
                 if (pf.contains("rallyPoint") && pf["rallyPoint"].size() == 2) {
                     players_[f].rallyPoint = {pf["rallyPoint"][0].get<float>(), pf["rallyPoint"][1].get<float>()};
@@ -1393,6 +1532,18 @@ bool Simulation::LoadQuickSave(const std::string& path, BiomePreset& outBiome) {
                         fogGrid_[f][i] = static_cast<uint8_t>(pf["fog"][i].get<int>());
                     }
                 }
+            }
+        }
+        if (j.contains("techPads") && j["techPads"].is_array()) {
+            for (const auto& jp : j["techPads"]) {
+                TechPad tp{};
+                tp.id = jp.value("id", nextTechPadId_++);
+                if (jp.contains("pos") && jp["pos"].size() == 3) {
+                    tp.pos = {jp["pos"][0].get<float>(), jp["pos"][1].get<float>(), jp["pos"][2].get<float>()};
+                }
+                tp.owner = static_cast<Faction>(jp.value("owner", static_cast<int>(Faction::Neutral)));
+                tp.captureProgress = jp.value("captureProgress", 0.0f);
+                techPads_.push_back(tp);
             }
         }
 
@@ -1835,6 +1986,7 @@ void Simulation::UpdatePowerAndQueues(float dt) {
                         }
                     }
                     uint32_t uid = SpawnEntity(q.defId, econ.faction, spawnPos, spawnHeading, 1.0f);
+                    econ.unitsBuilt++;
                     if (q.defId == "all_harrier") {
                         if (Entity* h = FindEntity(uid); h && AssignHarrierToPad(*h)) {
                             // Spawned docked & armed directly on an open Air Force Command HQ deck pad!
@@ -1892,6 +2044,9 @@ void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos,
         players_[static_cast<int>(target.faction) % 2].unitsLost++;
         int enemyF = 1 - (static_cast<int>(target.faction) % 2);
         players_[enemyF].unitsDestroyed++;
+        if (target.category == UnitCategory::Building || target.category == UnitCategory::Defense) {
+            players_[enemyF].structuresDestroyed++;
+        }
 
         // Authentic RA2 Volatile Cargo: destroyed Demolition Truck triggers full tactical-nuke blast!
         if (target.defId == "sov_demo_truck" && !target.demoDetonated) {
@@ -2268,6 +2423,7 @@ void Simulation::UpdateEntities(float dt) {
                     cr.collected = true;
                     glm::vec3 popPos = cr.pos + glm::vec3(0.0f, 2.2f, 0.0f);
                     auto& econ = players_[static_cast<int>(e.faction) % 2];
+                    econ.cratesCollected++;
                     if (cr.kind == CrateKind::Credits) {
                         econ.credits += 1000;
                         econ.totalCreditsHarvested += 1000;
@@ -2866,8 +3022,12 @@ void Simulation::Tick(float dt) {
         UpdateTrailer32GoldDirector(prevTime, simTime_);
     }
     UpdateEntities(dt);
+    UpdateTechPads(dt);
     UpdateProjectiles(dt);
     UpdateEffects(dt);
+    if (!showcaseMode_ && winner_ < 0) {
+        matchSeconds_ += dt;
+    }
     fogUpdateTimer_ -= dt;
     if (fogUpdateTimer_ <= 0.0f) {
         fogUpdateTimer_ = 0.25f;
@@ -3476,6 +3636,161 @@ uint32_t Simulation::SpawnCrate(glm::vec2 xz, CrateKind kind) {
     c.kind = kind;
     crates_.push_back(c);
     return c.id;
+}
+
+uint32_t Simulation::SpawnTechPad(glm::vec2 xz, Faction initialOwner) {
+    TechPad tp{};
+    tp.id = nextTechPadId_++;
+    tp.pos = {xz.x, BattlefieldMap::TerrainHeightAt(xz.x, xz.y), xz.y};
+    tp.owner = initialOwner;
+    techPads_.push_back(tp);
+    return tp.id;
+}
+
+void Simulation::UpdateTechPads(float dt) {
+    players_[0].techPadsOwned = 0;
+    players_[1].techPadsOwned = 0;
+
+    for (auto& tp : techPads_) {
+        if (tp.owner == Faction::Allies) players_[0].techPadsOwned++;
+        else if (tp.owner == Faction::Soviet) players_[1].techPadsOwned++;
+
+        if (!showcaseMode_) {
+            int infCount[2] = {0, 0};
+            for (const auto& e : entities_) {
+                if (e.isHulk || e.category != UnitCategory::Infantry) continue;
+                if (glm::length(glm::vec2(e.pos.x - tp.pos.x, e.pos.z - tp.pos.z)) <= 6.0f) {
+                    infCount[static_cast<int>(e.faction) % 2]++;
+                }
+            }
+            if ((infCount[0] > 0) != (infCount[1] > 0)) {
+                Faction capFac = (infCount[0] > 0) ? Faction::Allies : Faction::Soviet;
+                if (capFac != tp.owner) {
+                    if (tp.capturingFaction != capFac) {
+                        tp.capturingFaction = capFac;
+                        tp.captureProgress = 0.0f;
+                    }
+                    tp.captureProgress += dt;
+                    if (tp.captureProgress >= 2.5f) {
+                        tp.owner = capFac;
+                        tp.capturingFaction = Faction::Neutral;
+                        tp.captureProgress = 0.0f;
+                        tp.incomeAccum = 0.0f;
+                        glm::vec3 col = (capFac == Faction::Allies) ? glm::vec3(0.35f, 0.88f, 1.0f)
+                                                                    : glm::vec3(1.0f, 0.34f, 0.28f);
+                        popups_.push_back({tp.pos + glm::vec3(0.0f, 5.2f, 0.0f), "TECH PAD CAPTURED! +$25/s", col, 0.0f, 3.0f});
+                        explosions_.push_back({tp.pos + glm::vec3(0.0f, 4.8f, 0.0f), col, 2.2f, 0.0f, 0.85f, false, false});
+                        if (capFac == playerFaction_) {
+                            PushAlert("TECH OIL PAD CAPTURED (+$25/s)", col, SfxType::TechCapture, true, {tp.pos.x, tp.pos.z}, true);
+                        } else if (audio_) {
+                            audio_->PlaySfx(SfxType::TechCapture, tp.pos, 0.72f);
+                        }
+                        LogEvent("tech_capture", tp.pos, 1.15f);
+                    }
+                } else {
+                    tp.captureProgress = 0.0f;
+                    tp.capturingFaction = Faction::Neutral;
+                }
+            } else if (infCount[0] == 0 && infCount[1] == 0 && tp.captureProgress > 0.0f) {
+                tp.captureProgress = std::max(0.0f, tp.captureProgress - dt * 0.5f);
+                if (tp.captureProgress <= 0.0f) tp.capturingFaction = Faction::Neutral;
+            }
+        }
+
+        // Passive +$25/s credit generation for the controlling faction!
+        if (tp.owner == Faction::Allies || tp.owner == Faction::Soviet) {
+            tp.incomeAccum += 25.0f * dt;
+            tp.popupTimer += dt;
+            if (tp.incomeAccum >= 25.0f) {
+                int grant = static_cast<int>(tp.incomeAccum);
+                tp.incomeAccum -= float(grant);
+                auto& econ = players_[static_cast<int>(tp.owner) % 2];
+                econ.credits += grant;
+                econ.totalCreditsHarvested += grant;
+                econ.techCreditsEarned += grant;
+                if (tp.popupTimer >= 4.0f) {
+                    tp.popupTimer = 0.0f;
+                    popups_.push_back({tp.pos + glm::vec3(0.0f, 5.0f, 0.0f), "+$25 OIL", {1.0f, 0.88f, 0.25f}, 0.0f, 1.8f});
+                }
+            }
+        }
+    }
+}
+
+void Simulation::InitTechCaptureProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+    techPads_.clear();
+
+    // Keep the open south-west riverbank clearing around (-22, 22) spotless & uncluttered for the showcase!
+    for (auto& e : entities_) {
+        e.selected = false;
+        if (e.defId == "all_patriot") {
+            e.pos = {-28.0f, BattlefieldMap::HeightAt(-28.0f, 8.0f), 8.0f};
+        } else if (e.defId == "all_refinery") {
+            e.pos = {-44.0f, BattlefieldMap::HeightAt(-44.0f, 13.5f), 13.5f};
+        } else if (e.defId == "sov_kirov") {
+            // Giant 22m Soviet Kirov Airship framed 100% UNCROPPED right over the scattering Allied squad!
+            e.pos = {-23.0f, BattlefieldMap::HeightAt(-23.0f, 13.5f) + 10.2f, 13.5f};
+            e.headingRad = -kPi * 0.35f;
+        }
+    }
+
+    // 1. Hero Allied-captured Tech Oil Derrick on the open riverbank with 2 Allied G.I.s right in front (camera-facing)!
+    SpawnTechPad({-15.5f, 25.5f}, Faction::Allies);
+    SpawnTechPad({ 16.5f, -24.0f}, Faction::Neutral); // Contested Neutral Amber Tech Pad on Soviet flank!
+    SpawnEntity("all_gi", Faction::Allies, {-19.8f, 24.8f}, kPi * 0.45f);
+    uint32_t giGuard = SpawnEntity("all_gi", Faction::Allies, {-19.2f, 28.0f}, kPi * 0.55f);
+    if (Entity* gg = FindEntity(giGuard)) gg->deployed = true;
+    // Float cleanly ABOVE the world-space "ALLIED OIL PAD (+$25/s)" badge so there is ZERO text overlap!
+    popups_.push_back({{-15.5f, BattlefieldMap::TerrainHeightAt(-15.5f, 25.5f) + 8.8f, 25.5f},
+                       "TECH PAD CAPTURED! +$25/s", {0.35f, 0.94f, 1.0f}, 0.0f, 3.5f});
+    players_[0].credits = 10250;
+    players_[0].techCreditsEarned = 250;
+    players_[0].techPadsOwned = 1;
+
+    // 2. Allied 4-Tank Armored Squad actively SCATTERING radially outward (`X` hotkey) across open grass to dodge Kirov bombs!
+    const glm::vec2 bombCenter(-26.5f, 20.0f);
+    uint32_t s1 = SpawnEntity("all_grizzly",    Faction::Allies, bombCenter + glm::vec2(-5.8f, -4.6f), -kPi * 0.72f);
+    uint32_t s2 = SpawnEntity("all_grizzly",    Faction::Allies, bombCenter + glm::vec2( 5.4f, -4.4f),  kPi * 0.72f);
+    uint32_t s3 = SpawnEntity("all_prism_tank", Faction::Allies, bombCenter + glm::vec2(-6.2f,  4.6f), -kPi * 0.28f);
+    uint32_t s4 = SpawnEntity("all_mirage",     Faction::Allies, bombCenter + glm::vec2( 4.6f,  5.2f),  kPi * 0.28f);
+    std::vector<uint32_t> scatterSquad = {s1, s2, s3, s4};
+    for (uint32_t id : scatterSquad) {
+        if (Entity* u = FindEntity(id)) {
+            u->selected = true;
+            u->veterancy = 1;
+            u->kills = 2;
+            u->hp = u->maxHp * 0.90f;
+        }
+    }
+    OrderScatter(scatterSquad, 6.5f);
+    popups_.push_back({{bombCenter.x, BattlefieldMap::HeightAt(bombCenter.x, bombCenter.y) + 4.2f, bombCenter.y},
+                       "SCATTER! [X]", {1.0f, 0.88f, 0.25f}, 0.0f, 3.5f});
+
+    // 3. Kirov heavy gravity bomb impact crater + fresh blast right at the former squad centroid + 2nd bomb falling mid-air!
+    float bY = BattlefieldMap::HeightAt(bombCenter.x, bombCenter.y);
+    map_.PaintScorchCrater(bombCenter.x, bombCenter.y, 4.4f, 0.94f);
+    explosions_.push_back({{bombCenter.x, bY + 1.0f, bombCenter.y}, {1.0f, 0.52f, 0.14f}, 3.4f, 0.22f, 3.0f, false, false});
+    ActiveProjectile midBomb{};
+    midBomb.id = nextProjId_++;
+    midBomb.pos = {-25.5f, bY + 6.8f, 18.2f};
+    midBomb.vel = {-0.6f, -1.2f, 0.5f};
+    midBomb.targetPos = {bombCenter.x, bY, bombCenter.y};
+    midBomb.faction = Faction::Soviet;
+    midBomb.kind = WeaponKind::Bomb;
+    midBomb.damage = 0.0f;
+    midBomb.splashRadius = 5.0f;
+    midBomb.life = 4.0f;
+    projectiles_.push_back(midBomb);
+
+    // Hold random stray fire so the Tech Pad Capture + X-Scatter vs Kirov Bombing composition stays crystal clear!
+    for (auto& e : entities_) {
+        e.fireTimer = 15.0f;
+    }
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Tech Oil Pad Capture + X-Scatter vs Kirov Proof Showcase initialized");
 }
 
 void Simulation::InitArcticFjordProofShowcase() {
@@ -4339,7 +4654,7 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (29/29 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (30/30 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
@@ -4897,6 +5212,108 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && all3MapsPathOk;
     log += all3MapsPathOk ? "[PASS] Full 3-Map Naval & Ground Pathfinding Sanity\n"
                           : "[FAIL] 3-Map Naval & Ground Pathfinding\n";
+
+    // 55. Test Classic RA2 Veteran Hotkeys (X Scatter / H Home / P Select All Combat / T Same-Type)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    glm::vec2 homePos = HomeBasePos(Faction::Allies);
+    bool homeOk = (glm::length(homePos - glm::vec2(-53.5f, -14.0f)) < 1.5f);
+    int combatSel = SelectAllCombat(Faction::Allies);
+    bool combatOnlyOk = (combatSel >= 4);
+    for (const auto& e : entities_) {
+        if (!e.selected) continue;
+        const UnitDef* d = rules_.Find(e.defId);
+        if (e.category == UnitCategory::Building || e.category == UnitCategory::Defense ||
+            (d && d->isHarvester) || e.defId == "all_mcv") {
+            combatOnlyOk = false;
+        }
+    }
+    uint32_t extraG = SpawnEntity("all_grizzly", Faction::Allies, {-34.0f, 18.0f}, kPi * 0.5f);
+    for (auto& e : entities_) e.selected = (e.id == extraG);
+    int sameTypeSel = SelectAllSameType(Faction::Allies);
+    bool sameTypeOk = (sameTypeSel >= 2);
+    for (const auto& e : entities_) {
+        if (e.selected && e.defId != "all_grizzly") sameTypeOk = false;
+    }
+    int scMoved = OrderScatter(SelectedIds(), 6.5f);
+    bool scatterCmdOk = (scMoved >= 2);
+    bool hotkeysOk = homeOk && combatOnlyOk && sameTypeOk && scatterCmdOk;
+    allOk = allOk && hotkeysOk;
+    log += hotkeysOk ? "[PASS] Classic RA2 Hotkeys (X Scatter / H Home / P Combat / T Same-Type)\n"
+                     : "[FAIL] Classic RA2 Veteran Hotkeys\n";
+
+    // 56. Test Neutral Tech Oil Pad Capture (2.5s Infantry Capture -> +$25/s Passive Income + TechCapture Sfx)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    techPads_.clear();
+    SpawnTechPad({-24.0f, 44.0f}, Faction::Neutral);
+    SpawnEntity("all_gi", Faction::Allies, {-24.0f, 42.5f}, 0.0f);
+    int tpCred0 = players_[0].credits;
+    int tpTech0 = players_[0].techCreditsEarned;
+    for (int step = 0; step < 105; ++step) Tick(0.05f);
+    bool tpCaptured = (!techPads_.empty() && techPads_[0].owner == Faction::Allies);
+    bool tpIncome   = (players_[0].techCreditsEarned >= tpTech0 + 50) && (players_[0].credits >= tpCred0 + 50);
+    bool tpCountOk  = (players_[0].techPadsOwned == 1);
+    bool techPadOk  = tpCaptured && tpIncome && tpCountOk;
+    allOk = allOk && techPadOk;
+    log += techPadOk ? "[PASS] Neutral Tech Oil Pad Capture & +$25/s Passive Income (+ Sfx)\n"
+                     : "[FAIL] Neutral Tech Oil Pad Capture & Passive Income\n";
+
+    // 57. Test Live Battle Telemetry & Match Victory/Defeat Summary Stats!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    players_[0].credits = 20000;
+    StartBuild(Faction::Allies, "all_gi", 1);
+    for (int step = 0; step < 120; ++step) Tick(0.05f);
+    bool builtTracked = (players_[0].unitsBuilt >= 1) && (matchSeconds_ >= 4.0f);
+    for (auto& e : entities_) {
+        if (!e.isHulk && e.faction == Faction::Soviet && e.category == UnitCategory::Building) {
+            ApplyDamage(e, e.maxHp * 4.0f, e.pos);
+        }
+    }
+    Tick(0.05f);
+    float frozenSec = matchSeconds_;
+    Tick(0.05f);
+    bool telemetryOk = builtTracked && (players_[0].structuresDestroyed >= 4) &&
+                       (players_[0].unitsDestroyed >= 4) && (winner_ == 0) &&
+                       (std::fabs(matchSeconds_ - frozenSec) < 0.001f);
+    allOk = allOk && telemetryOk;
+    log += telemetryOk ? "[PASS] Live Battle Telemetry & Match Victory/Defeat Summary Stats\n"
+                       : "[FAIL] Live Battle Telemetry & Match Summary\n";
+
+    // 58. Test 3-Map Tech Pad Walkability & Multi-Unit Scatter Separation!
+    bool pads3MapsOk = true;
+    for (MapId mid : {MapId::RiverCrossing, MapId::CoastalHarbor, MapId::ArcticFjord}) {
+        InitSkirmish(Faction::Allies, mid);
+        if (techPads_.size() < 2) { pads3MapsOk = false; break; }
+        for (const auto& tp : techPads_) {
+            auto c = BattlefieldMap::WorldToCell(tp.pos.x, tp.pos.z);
+            if (!map_.IsPassable(c.x, c.y) || tp.pos.y < BattlefieldMap::WATER_LEVEL + 0.25f) {
+                pads3MapsOk = false;
+            }
+        }
+    }
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    std::vector<uint32_t> tightSquad;
+    for (int k = 0; k < 4; ++k) {
+        tightSquad.push_back(SpawnEntity("all_grizzly", Faction::Allies, {-26.0f + float(k % 2) * 0.8f, 44.0f + float(k / 2) * 0.8f}, 0.0f));
+    }
+    auto avgPairDist = [&]() {
+        float sum = 0.0f; int cnt = 0;
+        for (size_t i = 0; i < tightSquad.size(); ++i) {
+            Entity* a = FindEntity(tightSquad[i]);
+            for (size_t j = i + 1; j < tightSquad.size(); ++j) {
+                Entity* b = FindEntity(tightSquad[j]);
+                if (a && b) { sum += glm::length(glm::vec2(a->pos.x - b->pos.x, a->pos.z - b->pos.z)); cnt++; }
+            }
+        }
+        return cnt > 0 ? (sum / float(cnt)) : 0.0f;
+    };
+    float dBefore = avgPairDist();
+    OrderScatter(tightSquad, 6.5f);
+    for (int step = 0; step < 30; ++step) Tick(0.05f);
+    float dAfter = avgPairDist();
+    bool scatterSepOk = pads3MapsOk && (dAfter > dBefore + 4.0f);
+    allOk = allOk && scatterSepOk;
+    log += scatterSepOk ? "[PASS] 3-Map Tech Pad Walkability & Multi-Unit Scatter Separation\n"
+                        : "[FAIL] 3-Map Tech Pad Walkability & Scatter Separation\n";
 
     outReport = log;
     return allOk;

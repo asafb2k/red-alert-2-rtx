@@ -342,6 +342,13 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                     s = (std::sin(t * kTwoPi * f) * 0.62f + std::sin(t * kTwoPi * f * 2.0f) * 0.22f) * env * 0.58f;
                     break;
                 }
+                case SfxType::TechCapture: {
+                    // Industrial tech structure power-online hydraulic lock + rising celebratory 3-tone relay chord!
+                    float f = (normT < 0.30f) ? 392.0f : ((normT < 0.62f) ? 587.33f : 783.99f);
+                    float subHum = std::sin(t * kTwoPi * 98.0f) * std::exp(-t * 3.5f) * 0.32f;
+                    s = (std::sin(t * kTwoPi * f) * 0.58f + std::sin(t * kTwoPi * f * 1.5f) * 0.24f + subHum) * env * 0.62f;
+                    break;
+                }
                 case SfxType::LowPower: {
                     s = std::sin(t * kTwoPi * (320.0f - 140.0f * normT)) * env * 0.5f;
                     break;
@@ -398,7 +405,7 @@ bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
     const SfxType allTypes[] = {
         SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::FlakCannon, SfxType::TeslaArc, SfxType::PrismBeam,
         SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::KirovBombDrop, SfxType::ChronoWarp,
-        SfxType::TerrorDrone, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete, SfxType::CratePickup,
+        SfxType::TerrorDrone, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete, SfxType::CratePickup, SfxType::TechCapture,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,
         SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::SelectAck, SfxType::MoveAck,
         SfxType::AttackAck, SfxType::DeployAck

@@ -102,6 +102,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--flak-proof") { cfg.flakProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--airwar-proof") { cfg.airwarProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--arctic-proof") { cfg.arcticProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "arctic"; cfg.biome = "snow"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--tech-proof") { cfg.techProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -381,7 +382,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.arcticProof) {
+            if (cfg.techProof) {
+                sim.InitTechCaptureProofShowcase();
+                // Dramatic 4K showcase framing Allied G.I.s capturing the real 4K Tech Oil Derrick (+$25/s beacon + popup!)
+                // while an Allied tank squad scatters radially (X) across open grass to dodge an UNCROPPED Soviet Kirov bombing run!
+                scene.Camera().target   = {-21.0f, 3.8f, 20.5f};
+                scene.Camera().distance = 52.0f;
+                scene.Camera().pitchDeg = 31.0f;
+                scene.Camera().yawDeg   = -20.0f;
+            } else if (cfg.arcticProof) {
                 sim.InitArcticFjordProofShowcase();
                 // Dramatic 4K Arctic Snow Fjord showcase framing armored squad formations rolling across the snowy north bridge,
                 // Dreadnought cruising cleanly in open icy RT fjord water below, gleaming 3D Bonus Crates + Veterancy popup & Tactical Unit Card!
@@ -1002,9 +1011,9 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof);
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
-        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof) hudState.preferredBuildTab = 3; // VEH tab showing armor/air cameos!
+        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof) hudState.preferredBuildTab = 3; // VEH tab showing armor/air cameos!
         if (cfg.dreadnoughtProof || cfg.lineupProof) hudState.preferredBuildTab = 4; // NAV tab showing Dreadnought $2000 cameo!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
@@ -1095,7 +1104,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.arcticProof) {
+                if (cfg.techProof) {
+                    proofName = "/proof_tech_capture_4k.png";
+                } else if (cfg.arcticProof) {
                     proofName = "/proof_arctic_fjord_4k.png";
                 } else if (cfg.airwarProof) {
                     proofName = "/proof_airwar_4k.png";
@@ -1290,6 +1301,15 @@ int main(int argc, char** argv) {
         }
         else if (key == GLFW_KEY_A && !c->sim->SelectedIds().empty()) {
             c->hudState->attackMoveMode = !c->hudState->attackMoveMode;
+        }
+        else if (key == GLFW_KEY_X && !c->sim->SelectedIds().empty()) {
+            c->sim->OrderScatter(c->sim->SelectedIds());
+        }
+        else if (key == GLFW_KEY_P) {
+            c->sim->SelectAllCombat(c->hudState->playerFaction);
+        }
+        else if (key == GLFW_KEY_T) {
+            c->sim->SelectAllSameType(c->hudState->playerFaction);
         }
         else if (key == GLFW_KEY_F7)  { c->hudState->requestDemoStorm  = true; }
         else if (key == GLFW_KEY_F8)  { c->hudState->requestDemoNuke   = true; }
@@ -1491,6 +1511,20 @@ int main(int argc, char** argv) {
             scene.Camera().target = {hb.x, 1.5f, hb.y};
             scene.Camera().distance = 42.0f;
             scene.Camera().pitchDeg = 46.0f;
+        }
+        if (hudState.requestRematch) {
+            hudState.requestRematch = false;
+            hudState.lobbySettings.mapId = sim.Map().ActiveMap();
+            hudState.lobbySettings.playerFaction = hudState.playerFaction;
+            hudState.lobbySettings.biome = hudState.biome;
+            hudState.mode = ra2r::GameMode::Skirmish;
+            scene.SetBiome(hudState.biome);
+            sim.InitSkirmish(hudState.lobbySettings);
+            ai.Reset(hudState.playerFaction == ra2r::Faction::Allies ? ra2r::Faction::Soviet : ra2r::Faction::Allies,
+                     hudState.lobbySettings.difficulty);
+            glm::vec2 hb = sim.HomeBasePos(hudState.playerFaction);
+            scene.Camera().target = {hb.x, 1.5f, hb.y};
+            scene.ResetTemporalHistory();
         }
         if (hudState.requestSwitchMap) {
             hudState.requestSwitchMap = false;
