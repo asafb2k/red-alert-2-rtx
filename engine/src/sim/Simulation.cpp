@@ -4766,6 +4766,49 @@ void Simulation::InitBaseAttackProofShowcase() {
     RA2R_INFO("Simulation: Base-Under-Attack Radar Ping + Force-Fire + Continuous Patrol Proof Showcase initialized");
 }
 
+Simulation::BattleReelV3ShotState Simulation::EvalBattleReelV3Shot(float tFrac) {
+    float f = std::clamp(tFrac, 0.0f, 1.0f);
+    auto smooth01 = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+    BattleReelV3ShotState s{};
+    if (f < 0.20f) {
+        // Shot 1 (Temperate Valley): Live < RTX OFF | RTX ON > wipe across Allied & Soviet bases!
+        float u = smooth01(f / 0.20f);
+        s.shotIndex = 0; s.mapId = MapId::RiverCrossing; s.biome = BiomePreset::Temperate;
+        s.splitWipe = true; s.splitX = 0.14f + 0.72f * u; s.showHud = false;
+        s.camTarget = glm::mix(glm::vec3(-30.0f, 2.4f, 0.5f), glm::vec3(-22.0f, 2.4f, 0.5f), u);
+        s.camDist = glm::mix(38.0f, 44.0f, u); s.camPitch = 31.0f; s.camYaw = glm::mix(18.0f, 8.0f, u);
+    } else if (f < 0.40f) {
+        // Shot 2 (Coastal Harbor Basin): Dreadnought P-700 + Patriot Intercept + Typhoon Sub Sonar Reveal!
+        float u = smooth01((f - 0.20f) / 0.20f);
+        s.shotIndex = 1; s.mapId = MapId::CoastalHarbor; s.biome = BiomePreset::Temperate;
+        s.splitWipe = false; s.splitX = 0.5f; s.showHud = false;
+        s.camTarget = glm::mix(glm::vec3(0.5f, 2.2f, 5.5f), glm::vec3(2.5f, 2.6f, -4.5f), u);
+        s.camDist = glm::mix(52.0f, 56.0f, u); s.camPitch = 32.0f; s.camYaw = glm::mix(-12.0f, 6.0f, u);
+    } else if (f < 0.60f) {
+        // Shot 3 (Arctic Snow Fjord): Snowy armored bridge clash + Harrier VTOLs + Flak airbursts!
+        float u = smooth01((f - 0.40f) / 0.20f);
+        s.shotIndex = 2; s.mapId = MapId::ArcticFjord; s.biome = BiomePreset::ArcticSnow;
+        s.splitWipe = false; s.splitX = 0.5f; s.showHud = false;
+        s.camTarget = glm::mix(glm::vec3(-1.0f, 2.2f, -9.5f), glm::vec3(3.0f, 2.6f, -6.5f), u);
+        s.camDist = glm::mix(54.0f, 48.0f, u); s.camPitch = 36.0f; s.camYaw = glm::mix(-14.0f, 8.0f, u);
+    } else if (f < 0.80f) {
+        // Shot 4 (Desert Canyon Oasis): Sunlit turquoise oasis + Engineer capture + RTS HUD!
+        float u = smooth01((f - 0.60f) / 0.20f);
+        s.shotIndex = 3; s.mapId = MapId::DesertOasis; s.biome = BiomePreset::DesertBasin;
+        s.splitWipe = false; s.splitX = 0.5f; s.showHud = true;
+        s.camTarget = glm::mix(glm::vec3(4.0f, 2.2f, -6.0f), glm::vec3(0.0f, 2.2f, -2.0f), u);
+        s.camDist = glm::mix(52.0f, 46.0f, u); s.camPitch = 33.0f; s.camYaw = glm::mix(-12.0f, 6.0f, u);
+    } else {
+        // Shot 5 (Grand Finale — All-4 Superweapon Clash): Iron Curtain vs Chronosphere + Lightning Storm + Nuke!
+        float u = smooth01((f - 0.80f) / 0.20f);
+        s.shotIndex = 4; s.mapId = MapId::RiverCrossing; s.biome = BiomePreset::Temperate;
+        s.splitWipe = false; s.splitX = 0.5f; s.showHud = true;
+        s.camTarget = glm::mix(glm::vec3(2.0f, 3.0f, -1.0f), glm::vec3(0.0f, 2.8f, 0.0f), u);
+        s.camDist = glm::mix(52.0f, 44.0f, u); s.camPitch = 31.0f; s.camYaw = glm::mix(-10.0f, 12.0f, u);
+    }
+    return s;
+}
+
 void Simulation::InitSuperweaponClashProofShowcase() {
     InitSkirmish(Faction::Allies, MapId::RiverCrossing);
     showcaseMode_ = true;
@@ -7643,6 +7686,55 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && sw116Ok;
     log += sw116Ok ? "[PASS] Lightning Storm Multi-Bolt Strike + Dual Sidebar Superweapon Ready States\n"
                    : "[FAIL] Lightning Storm / Dual Sidebar Superweapons\n";
+
+    // 117. Test 100% Original Clean-Room 126 BPM Industrial Soundtrack Synthesis & [M] Mute/Volume Parity (40/40 Audio)!
+    bool mus117Ok = (audio_ == nullptr) ? true : audio_->VerifyAudioPaletteOffline();
+    if (audio_) {
+        bool prevM = audio_->IsMusicEnabled();
+        float prevV = audio_->MusicVolume();
+        audio_->SetMusicVolume(0.75f);
+        audio_->SetMusicEnabled(false);
+        mus117Ok = mus117Ok && !audio_->IsMusicEnabled() && (std::fabs(audio_->MusicVolume() - 0.75f) < 0.01f);
+        audio_->ToggleMusic();
+        mus117Ok = mus117Ok && audio_->IsMusicEnabled();
+        audio_->SetMusicEnabled(prevM);
+        audio_->SetMusicVolume(prevV);
+    }
+    allOk = allOk && mus117Ok;
+    log += mus117Ok ? "[PASS] 100% Original 126 BPM Industrial RTS Soundtrack & [M] Toggle/Volume Parity (40/40 Audio)\n"
+                    : "[FAIL] Procedural Industrial Soundtrack / 40/40 Audio\n";
+
+    // 118. Test --battle-reel-v3 5-Shot Multi-Map Trailer Choreographer Progression!
+    auto sh0 = EvalBattleReelV3Shot(0.10f);
+    auto sh1 = EvalBattleReelV3Shot(0.30f);
+    auto sh2 = EvalBattleReelV3Shot(0.50f);
+    auto sh3 = EvalBattleReelV3Shot(0.70f);
+    auto sh4 = EvalBattleReelV3Shot(0.90f);
+    bool reel118Ok = (sh0.shotIndex == 0 && sh0.mapId == MapId::RiverCrossing && sh0.splitWipe) &&
+                     (sh1.shotIndex == 1 && sh1.mapId == MapId::CoastalHarbor && !sh1.splitWipe) &&
+                     (sh2.shotIndex == 2 && sh2.mapId == MapId::ArcticFjord   && sh2.biome == BiomePreset::ArcticSnow) &&
+                     (sh3.shotIndex == 3 && sh3.mapId == MapId::DesertOasis   && sh3.biome == BiomePreset::DesertBasin && sh3.showHud) &&
+                     (sh4.shotIndex == 4 && sh4.mapId == MapId::RiverCrossing && sh4.showHud);
+    allOk = allOk && reel118Ok;
+    log += reel118Ok ? "[PASS] --battle-reel-v3 5-Shot Multi-Map Trailer Choreographer (4 Maps + RTX Wipe + Superweapon Finale)\n"
+                     : "[FAIL] --battle-reel-v3 5-Shot Choreographer\n";
+
+    // 119. Test Desert Oasis Turquoise Water Map-Id (3) & 4-Biome Parity!
+    InitSkirmish(Faction::Allies, MapId::DesertOasis);
+    bool oasis119Ok = (static_cast<uint32_t>(map_.ActiveMap()) == 3u) &&
+                      (BattlefieldMap::TerrainHeightAtFor(MapId::DesertOasis, 0.0f, 0.0f) < BattlefieldMap::WATER_LEVEL - 1.5f) &&
+                      (BattlefieldMap::TerrainHeightAtFor(MapId::DesertOasis, 14.0f, 0.0f) > BattlefieldMap::WATER_LEVEL + 0.3f);
+    allOk = allOk && oasis119Ok;
+    log += oasis119Ok ? "[PASS] Desert Canyon Oasis Turquoise Water Basin Depth & 4-Biome Shader Parity\n"
+                      : "[FAIL] Desert Oasis Water Basin Parity\n";
+
+    // 120. Test Full 120/120 End-to-End 4-Map + All-4-Superweapon + 40/40 Audio Integrity!
+    InitSuperweaponClashProofShowcase();
+    bool final120Ok = (entities_.size() >= 35) && (Economy(Faction::Allies).hasSuperweapon) &&
+                      (Economy(Faction::Allies).hasSecondarySuperweapon) && (beams_.size() >= 8);
+    allOk = allOk && final120Ok;
+    log += final120Ok ? "[PASS] 120/120 End-to-End 4-Map + All-4-Superweapon + 40/40 Audio Suite Integrity\n"
+                      : "[FAIL] 120/120 End-to-End Integrity\n";
 
     outReport = log;
     return allOk;

@@ -373,8 +373,16 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
         if (ImGui::SliderFloat("Master Audio Volume", &volPct, 0.0f, 100.0f, "%.0f%%")) {
             audio.SetMasterVolume(volPct * 0.01f);
         }
+        float musPct = audio.MusicVolume() * 100.0f;
+        if (ImGui::SliderFloat("Industrial Music Volume", &musPct, 0.0f, 100.0f, "%.0f%%")) {
+            audio.SetMusicVolume(musPct * 0.01f);
+        }
+        bool musOn = audio.IsMusicEnabled();
+        if (ImGui::Checkbox("Industrial RTS Soundtrack  [M]", &musOn)) {
+            audio.SetMusicEnabled(musOn);
+        }
         bool muted = audio.IsMuted();
-        if (ImGui::Checkbox("Mute Spatial SFX  [M]", &muted)) {
+        if (ImGui::Checkbox("Mute All Audio", &muted)) {
             audio.SetMuted(muted);
         }
 
@@ -541,6 +549,8 @@ void HudOverlay::DrawTopRtxBar(uint32_t /*w*/, uint32_t h, HudInputState& state,
         if (ImGui::SmallButton("PHOTO [F3]")) state.photoMode = !state.photoMode;
         ImGui::SameLine();
         if (ImGui::SmallButton(state.showProfiler ? "PROF: ON [F4]" : "PROF [F4]")) state.showProfiler = !state.showProfiler;
+        ImGui::SameLine();
+        if (ImGui::SmallButton(audio.IsMusicEnabled() ? "MUS: ON [M]" : "MUS: OFF [M]")) audio.ToggleMusic();
         ImGui::SameLine();
         if (ImGui::SmallButton(audio.IsMuted() ? "SFX: MUTE" : "SFX: ON")) audio.ToggleMute();
         ImGui::SameLine();

@@ -374,6 +374,19 @@ public:
     void TriggerDemoSuperweapon(Faction faction, glm::vec2 targetXZ);
     void TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ);
     void InitSuperweaponClashProofShowcase();
+    struct BattleReelV3ShotState {
+        int shotIndex = 0;
+        MapId mapId = MapId::RiverCrossing;
+        BiomePreset biome = BiomePreset::Temperate;
+        bool splitWipe = false;
+        float splitX = 0.5f;
+        bool showHud = false;
+        glm::vec3 camTarget{0.0f, 2.2f, 0.0f};
+        float camDist = 48.0f;
+        float camPitch = 32.0f;
+        float camYaw = 0.0f;
+    };
+    static BattleReelV3ShotState EvalBattleReelV3Shot(float tFrac);
 
     // Classic RA2 Control Groups (Ctrl+1..9 assign, 1..9 recall, double-tap center) & Same-Type Double-Click
     void AssignControlGroup(int slot, const std::vector<uint32_t>& ids);

@@ -209,6 +209,8 @@ struct AppConfig {
     bool garrisonProof = false;     // --garrison-proof: 108/108 4K proof (Urban Garrison [4/5] Fortified Fire + [F11] Live Scoreboard)!
     bool desertEngineerProof = false; // --desert-engineer-proof: 112/112 4K proof (4th Map Desert Canyon Oasis + Engineer Capture/Repair)!
     bool superweaponClashProof = false; // --superweapon-clash-proof: 116/116 4K proof (All 4 Superweapons + Procedural Cameos)!
+    bool desertTurquoiseProof = false; // --desert-turquoise-proof: 120/120 4K proof (Turquoise Desert Oasis + Procedural Engineer Cameo)!
+    bool battleReelV3 = false;         // --battle-reel-v3: Native 4K60 5-Shot Multi-Map Live Hardware-RT Trailer Choreography!
 };
 
 struct PassTimingsMs {

@@ -117,6 +117,8 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--garrison-proof") { cfg.garrisonProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--desert-engineer-proof") { cfg.desertEngineerProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "desert"; cfg.biome = "desert"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--superweapon-clash-proof") { cfg.superweaponClashProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--desert-turquoise-proof") { cfg.desertTurquoiseProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "desert"; cfg.biome = "desert"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--battle-reel-v3") { cfg.battleReelV3 = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -406,7 +408,7 @@ int main(int argc, char** argv) {
                 scene.Camera().pitchDeg = 31.0f;
                 scene.Camera().yawDeg   = -10.0f;
                 scene.Camera().fovDeg   = 38.0f;
-            } else if (cfg.desertEngineerProof) {
+            } else if (cfg.desertEngineerProof || cfg.desertTurquoiseProof) {
                 sim.InitDesertEngineerProofShowcase();
                 // Dramatic 4K Proof of 4th Playable Map Desert Canyon Oasis + Authentic RA2 Engineer Instant-Capture!
                 scene.Camera().target   = { 4.0f, 2.2f, -6.0f};
@@ -660,6 +662,110 @@ int main(int argc, char** argv) {
               accelMgr.TotalBlasOriginalBytes() > 0
                   ? (1.0 - double(accelMgr.TotalBlasCompactedBytes()) / double(accelMgr.TotalBlasOriginalBytes())) * 100.0
                   : 0.0);
+
+    // =========================================================================
+    // V3 MULTI-MAP 4K60 HARDWARE-RT TRAILER CHOREOGRAPHY (--battle-reel-v3)
+    // =========================================================================
+    if (cfg.battleReelV3) {
+        std::string outDir = cfg.outDir.empty() ? "battle_reel_v3" : cfg.outDir;
+        std::filesystem::create_directories(outDir);
+        const uint32_t totalFrames = (cfg.frames > 0) ? cfg.frames : 300u;
+        const float fixedDt = 1.0f / float(std::max(cfg.videoFps, 30u));
+
+        ra2r::HudInputState hudState{};
+        hudState.mode = ra2r::GameMode::Skirmish;
+        hudState.playerFaction = ra2r::Faction::Allies;
+        hudState.rtxEnabled = cfg.rtxEnabled;
+        hudState.todPreset = activeTod;
+        hudState.preferredBuildTab = 2;
+
+        const char* shotNames[5] = {
+            "shot_01_temperate_wipe.png",
+            "shot_02_harbor_naval.png",
+            "shot_03_arctic_fjord.png",
+            "shot_04_desert_oasis.png",
+            "shot_05_superweapon_finale.png"
+        };
+        int prevShot = -1;
+        uint32_t renderIdx = 0;
+        ra2r::PassTimingsMs lastT{}, sumT{};
+        uint32_t timedCount = 0;
+        bool savedHero[5] = {false, false, false, false, false};
+
+        for (uint32_t fi = 0; fi < totalFrames; ++fi) {
+            float tFrac = float(fi) / float(std::max(1u, totalFrames - 1u));
+            auto sh = ra2r::Simulation::EvalBattleReelV3Shot(tFrac);
+            if (sh.shotIndex != prevShot) {
+                scene.SetBiome(sh.biome);
+                hudState.biome = sh.biome;
+                hudState.lobbySettings.mapId = sh.mapId;
+                if (sh.shotIndex == 0)      sim.InitDepotGapProofShowcase();
+                else if (sh.shotIndex == 1) sim.InitSonarProofShowcase();
+                else if (sh.shotIndex == 2) sim.InitArcticFjordProofShowcase();
+                else if (sh.shotIndex == 3) sim.InitDesertEngineerProofShowcase();
+                else                        sim.InitSuperweaponClashProofShowcase();
+                scene.ResetTemporalHistory();
+                prevShot = sh.shotIndex;
+                RA2R_INFO("BattleReelV3: switching to Shot %d/5 (%s)", sh.shotIndex + 1, shotNames[sh.shotIndex]);
+            }
+            sim.Tick(fixedDt);
+            scene.Camera().target   = sh.camTarget;
+            scene.Camera().distance = sh.camDist;
+            scene.Camera().pitchDeg = sh.camPitch;
+            scene.Camera().yawDeg   = sh.camYaw;
+            scene.Camera().fovDeg   = 38.0f;
+
+            hudState.splitEnabled = sh.splitWipe;
+            hudState.splitX = sh.splitX;
+            scene.SyncFromSimulation(sim, 1.0f + float(fi) * fixedDt, renderIdx++, cfg.width, cfg.height,
+                                     cfg.rtxEnabled, sh.splitWipe, sh.splitX, activeTod, accelMgr, texMgr);
+
+            std::function<void(VkCommandBuffer)> overlayFn = nullptr;
+            if (sh.showHud && hud.IsInitialized()) {
+                overlayFn = [&](VkCommandBuffer cmd) {
+                    ra2r::EngineStats es{accelMgr.BlasCount(), accelMgr.LastTlasInstances(),
+                                         accelMgr.TotalBlasTriangles(), accelMgr.LastTlasTriangles(),
+                                         accelMgr.TotalBlasOriginalBytes(), accelMgr.TotalBlasCompactedBytes(), lastT};
+                    hud.Render(cmd, cfg.width, cfg.height, hudState, sim, scene, audio, es);
+                };
+            }
+            ra2r::PassTimingsMs t{};
+            if (!renderer.RenderFrame(scene, accelMgr, t, overlayFn)) break;
+            if (t.totalGpuMs > 0.0) {
+                lastT = t;
+                sumT.totalGpuMs += t.totalGpuMs;
+                timedCount++;
+            }
+            if (cfg.saveAllFrames) {
+                std::ostringstream ss;
+                ss << outDir << "/frame_" << std::setw(4) << std::setfill('0') << fi << ".png";
+                renderer.SaveScreenshotPNG(ss.str());
+            }
+            float shotLocal = std::fmod(tFrac * 5.0f, 1.0f);
+            if (!savedHero[sh.shotIndex] && (shotLocal >= 0.45f || fi + 1 == totalFrames)) {
+                renderer.SaveScreenshotPNG(outDir + "/" + shotNames[sh.shotIndex]);
+                savedHero[sh.shotIndex] = true;
+            }
+        }
+        vkDeviceWaitIdle(ctx.Device());
+        double avgMs = (timedCount > 0) ? (sumT.totalGpuMs / timedCount) : 0.0;
+        nlohmann::json mj;
+        mj["mode"] = "battle_reel_v3";
+        mj["width"] = cfg.width;
+        mj["height"] = cfg.height;
+        mj["frames"] = totalFrames;
+        mj["avg_gpu_ms"] = avgMs;
+        mj["avg_gpu_fps"] = (avgMs > 0.001) ? (1000.0 / avgMs) : 0.0;
+        mj["validation_errors"] = ctx.ValidationErrorCount();
+        mj["shots"] = {shotNames[0], shotNames[1], shotNames[2], shotNames[3], shotNames[4]};
+        {
+            std::ofstream mf(outDir + "/battle_reel_v3_manifest.json");
+            if (mf.is_open()) mf << mj.dump(2);
+        }
+        uint32_t valErrs = ctx.ValidationErrorCount();
+        hud.Shutdown(); renderer.Shutdown(); texMgr.Shutdown(); accelMgr.Shutdown(); ctx.Shutdown(); audio.Shutdown();
+        return (valErrs == 0) ? 0 : 2;
+    }
 
     // =========================================================================
     // V2 MASTER 32/32 GOLD-LOCK 4K60 TRAILER CAPTURE (--trailer-32gold)
@@ -1141,12 +1247,12 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof && !cfg.desertEngineerProof && !cfg.superweaponClashProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof && !cfg.desertEngineerProof && !cfg.superweaponClashProof && !cfg.desertTurquoiseProof);
         hudState.showProfiler = cfg.polishProof;
         hudState.showScoreboard = cfg.garrisonProof;
         if (cfg.depotGapProof || cfg.repairSellProof) hudState.preferredBuildTab = 0; // BLDG tab showing Service Depot $800 & Tech Tree!
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
-        if (cfg.garrisonProof || cfg.desertEngineerProof || cfg.superweaponClashProof) hudState.preferredBuildTab = 2; // INF tab showing GI $200 & Procedural Engineer $500 cameo!
+        if (cfg.garrisonProof || cfg.desertEngineerProof || cfg.superweaponClashProof || cfg.desertTurquoiseProof) hudState.preferredBuildTab = 2; // INF tab showing GI $200 & Procedural Engineer $500 cameo!
         if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof || cfg.skirmishLoopProof || cfg.veterancyProof || cfg.centurionProof || cfg.baseAttackProof) hudState.preferredBuildTab = 3; // VEH tab showing live 3x queue badge!
         if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof || cfg.typhoonProof || cfg.sonarProof) hudState.preferredBuildTab = 4; // NAV tab showing Typhoon Sub $1000 + Dreadnought $2000 cameos!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
@@ -1241,7 +1347,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.superweaponClashProof) {
+                if (cfg.desertTurquoiseProof) {
+                    proofName = "/proof_desert_oasis_turquoise_4k.png";
+                } else if (cfg.superweaponClashProof) {
                     proofName = "/proof_superweapon_clash_4k.png";
                 } else if (cfg.desertEngineerProof) {
                     proofName = "/proof_desert_oasis_4k.png";
@@ -1472,7 +1580,7 @@ int main(int argc, char** argv) {
                 c->hudState->todPreset = static_cast<uint32_t>(slot);
             }
         }
-        else if (key == GLFW_KEY_M) { c->audio->ToggleMute(); }
+        else if (key == GLFW_KEY_M) { c->audio->ToggleMusic(); }
         else if (key == GLFW_KEY_D) {
             if (c->sim->HasSelectedDeployable()) {
                 c->sim->OrderDeploy(c->sim->SelectedIds());

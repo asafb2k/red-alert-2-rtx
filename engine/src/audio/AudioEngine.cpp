@@ -128,6 +128,81 @@ void SpatialAudioEngine::PlaySfx(SfxType type, const glm::vec3& worldPos, float 
         case SfxType::DeployAck:       v.duration = 0.22f; break;
     }
     voices_.push_back(v);
+    if (type == SfxType::Cannon || type == SfxType::DualCannon || type == SfxType::Explosion ||
+        type == SfxType::NukeBlast || type == SfxType::TeslaArc || type == SfxType::PrismBeam) {
+        BoostCombatIntensity(type == SfxType::NukeBlast ? 0.65f : 0.14f);
+    }
+}
+
+void SpatialAudioEngine::BoostCombatIntensity(float delta) {
+    float cur = combatIntensity_.load();
+    combatIntensity_.store(std::clamp(cur + delta, 0.0f, 1.0f));
+}
+
+void SpatialAudioEngine::SynthesizeMusicSample(float dt, float& outL, float& outR) {
+    marchPhase_ += dt;
+    if (!musicEnabled_.load()) {
+        outL = 0.0f;
+        outR = 0.0f;
+        return;
+    }
+    float musVol = musicVolume_.load();
+    if (musVol <= 0.001f) {
+        outL = 0.0f;
+        outR = 0.0f;
+        return;
+    }
+    // 100% Original Clean-Room 126 BPM Industrial RTS Soundtrack (2.10 beats/sec, 8.40 16th-steps/sec)
+    // Original D-Phrygian industrial ostinato: D1, D1, F1, D1, A0, D1, Eb1, C1
+    constexpr float kBps = 126.0f / 60.0f;
+    float beatPos = marchPhase_ * kBps;
+    int step16 = static_cast<int>(std::floor(beatPos * 4.0f)) & 15;
+    float sub16 = std::fmod(beatPos * 4.0f, 1.0f);
+    float subBeat = std::fmod(beatPos, 1.0f);
+    int beatInBar = static_cast<int>(std::floor(beatPos)) & 3;
+
+    // 1. Driving Metallic Stomp Kick (beats 0, 2, and syncopated 16th)
+    float kick = 0.0f;
+    if (step16 == 0 || step16 == 6 || step16 == 8 || step16 == 14) {
+        float kt = sub16 / (kBps * 4.0f);
+        float kFreq = 135.0f * std::exp(-kt * 28.0f) + 42.0f;
+        kick = std::sin(kt * kTwoPi * kFreq) * std::exp(-kt * 16.0f) * 0.42f;
+    }
+    // 2. Industrial Anvil / Metallic Snare Clank on beats 1 & 3 (steps 4 & 12)
+    float snare = 0.0f;
+    if (step16 == 4 || step16 == 12) {
+        float st = sub16 / (kBps * 4.0f);
+        float noise = FastNoise(musicRng_);
+        float metal = std::sin(st * kTwoPi * 318.0f) * 0.45f + std::sin(st * kTwoPi * 742.0f) * 0.35f;
+        snare = (noise * 0.65f + metal) * std::exp(-st * 22.0f) * 0.28f;
+    }
+    // 3. Gritty Analog Saw + Sub-Bass Ostinato (100% original 8-note pattern)
+    static constexpr float kBassHz[8] = {36.71f, 36.71f, 43.65f, 36.71f, 27.50f, 36.71f, 38.89f, 32.70f};
+    float fBass = kBassHz[(step16 >> 1) & 7];
+    float sawPhaseL = std::fmod(marchPhase_ * fBass * 2.0f, 1.0f) * 2.0f - 1.0f;
+    float sawPhaseR = std::fmod(marchPhase_ * (fBass * 2.006f), 1.0f) * 2.0f - 1.0f;
+    float subSine   = std::sin(marchPhase_ * kTwoPi * fBass);
+    float gate      = std::exp(-sub16 * 3.8f);
+    float bassL     = std::tanh((sawPhaseL * 0.55f + subSine * 0.85f) * 2.1f) * gate * 0.22f;
+    float bassR     = std::tanh((sawPhaseR * 0.55f + subSine * 0.85f) * 2.1f) * gate * 0.22f;
+
+    // 4. Dynamic Combat Intensity Dark Brass / Synth Power-Fifth Stabs
+    float intensity = combatIntensity_.load();
+    if (intensity > 0.0001f) {
+        combatIntensity_.store(std::max(0.0f, intensity - dt * 0.08f));
+    }
+    float stabL = 0.0f, stabR = 0.0f;
+    if (beatInBar == 0 || (intensity > 0.25f && beatInBar == 2)) {
+        float stabEnv = std::exp(-subBeat * 4.5f) * (0.09f + 0.16f * intensity);
+        float fRoot = (beatInBar == 0) ? 146.83f : 174.61f; // D3 / F3
+        float fFifth = fRoot * 1.4983f;
+        stabL = std::tanh((std::sin(marchPhase_ * kTwoPi * fRoot) + 0.7f * std::sin(marchPhase_ * kTwoPi * fFifth)) * 1.8f) * stabEnv;
+        stabR = std::tanh((std::sin(marchPhase_ * kTwoPi * (fRoot * 1.004f)) + 0.7f * std::sin(marchPhase_ * kTwoPi * (fFifth * 0.996f))) * 1.8f) * stabEnv;
+    }
+
+    float gain = 0.22f * musVol;
+    outL = (kick + snare * 0.92f + bassL + stabL) * gain;
+    outR = (kick + snare * 1.08f + bassR + stabR) * gain;
 }
 
 void SpatialAudioEngine::PlayUi(SfxType type, float volume) {
@@ -159,14 +234,9 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
     const float dt = 1.0f / kSampleRate;
 
     for (uint32_t i = 0; i < frameCount; ++i) {
-        // Subtle industrial RA2 bass march pulse (very quiet ambient bed)
-        marchPhase_ += dt;
-        float beat = std::fmod(marchPhase_ * 2.15f, 1.0f);
-        float bassEnv = std::exp(-beat * 9.0f) * 0.022f;
-        float bassNote = (std::fmod(marchPhase_ * 0.5375f, 2.0f) < 1.0f) ? 55.0f : 65.4f;
-        float bed = std::sin(marchPhase_ * kTwoPi * bassNote) * bassEnv;
-
-        float L = bed, R = bed;
+        // 100% Original Clean-Room 126 BPM Industrial RTS Procedural Soundtrack bed
+        float L = 0.0f, R = 0.0f;
+        SynthesizeMusicSample(dt, L, R);
 
         for (auto& v : voices_) {
             float t = v.age;
@@ -510,6 +580,26 @@ bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
         std::lock_guard<std::mutex> lock(mutex_);
         voices_.clear();
     }
+    // Check #40: Verify 100% Original Clean-Room 126 BPM Industrial Soundtrack synthesis + mute parity!
+    bool prevMus = musicEnabled_.load();
+    float prevMusVol = musicVolume_.load();
+    musicEnabled_.store(true);
+    musicVolume_.store(0.80f);
+    combatIntensity_.store(0.75f);
+    double musEnergy = 0.0;
+    for (int k = 0; k < 512; ++k) {
+        float ml = 0.0f, mr = 0.0f;
+        SynthesizeMusicSample(1.0f / kSampleRate, ml, mr);
+        if (!std::isfinite(ml) || !std::isfinite(mr)) { ok = false; break; }
+        musEnergy += double(ml * ml + mr * mr);
+    }
+    if (musEnergy < 1e-5) ok = false;
+    musicEnabled_.store(false);
+    float zL = 1.0f, zR = 1.0f;
+    SynthesizeMusicSample(1.0f / kSampleRate, zL, zR);
+    if (std::fabs(zL) > 1e-6f || std::fabs(zR) > 1e-6f) ok = false;
+    musicEnabled_.store(prevMus);
+    musicVolume_.store(prevMusVol);
     muted_.store(prevMuted);
     return ok;
 }

@@ -66,6 +66,15 @@ public:
     void SetMasterVolume(float v) { masterVolume_.store(v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v)); }
     float MasterVolume() const { return masterVolume_.load(); }
 
+    // 100% Original Clean-Room 126 BPM Industrial RTS Procedural Soundtrack controls
+    void SetMusicEnabled(bool on) { musicEnabled_.store(on); }
+    bool IsMusicEnabled() const { return musicEnabled_.load(); }
+    void ToggleMusic() { musicEnabled_.store(!musicEnabled_.load()); }
+    void SetMusicVolume(float v) { musicVolume_.store(v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v)); }
+    float MusicVolume() const { return musicVolume_.load(); }
+    void BoostCombatIntensity(float delta);
+    void SynthesizeMusicSample(float dt, float& outL, float& outR);
+
     void MixFrames(float* outStereo, uint32_t frameCount);
     bool VerifyAudioPaletteOffline();
 
@@ -84,6 +93,9 @@ private:
     bool deviceReady_ = false;
     std::atomic<bool> muted_{false};
     std::atomic<float> masterVolume_{0.80f};
+    std::atomic<bool> musicEnabled_{true};
+    std::atomic<float> musicVolume_{0.55f};
+    std::atomic<float> combatIntensity_{0.0f};
     void* maDevice_ = nullptr;
 
     std::mutex mutex_;
@@ -91,6 +103,7 @@ private:
     glm::vec3 listenerRight_{1.0f, 0.0f, 0.0f};
     std::vector<Voice> voices_;
     float marchPhase_ = 0.0f;
+    uint32_t musicRng_ = 88421u;
     uint32_t rng_ = 1337u;
 };
 
