@@ -52,7 +52,7 @@ sov_flak_cannon,Flak Cannon,defense,soviet,2,200000,GUN4K|BASE4K|TRIM_SOV,S-60 5
 all_shipyard,Allied Naval Shipyard,building,allied,3,420000,MAIN4K|DOCK4K|CRANE4K|TRIM_ALL,Naval dockyard; gantry crane; dry dock,GAYARD,PENDING,,Water-contact pad; WAKE sockets.
 sov_shipyard,Soviet Naval Shipyard,building,soviet,3,420000,MAIN4K|DOCK4K|CRANE4K|TRIM_SOV,Severodvinsk-type yard; slipway crane,NAYARD,PENDING,,
 all_service_depot,Allied Service Depot,building,allied,3,260000,MAIN4K|PAD4K|TRIM_ALL,Vehicle maintenance bay; repair gantry,GADEPT,DONE,9.1,REPAIR_PAD; repair arm animation. Gold Stamp #41 (Re-Review #4 v1.4, min 9.1 / mean 9.32).
-sov_service_depot,Soviet Service Depot,building,soviet,3,260000,MAIN4K|PAD4K|TRIM_SOV,Soviet vehicle repair shop; hydraulic lift,NADEPT,PENDING,,REPAIR_PAD.
+sov_service_depot,Soviet Service Depot,building,soviet,3,260000,MAIN4K|PAD4K|TRIM_SOV,Soviet vehicle repair shop; hydraulic lift,NADEPT,DONE,9.0,REPAIR_PAD. Gold Stamp #44 (Re-Review #5 v1.9, min 9.0 / mean 9.17).
 all_ore_purifier,Ore Purifier,building,allied,3,300000,MAIN4K|PLANT4K|TRIM_ALL,Chemical processing plant; centrifuges,GAOREP,PENDING,,
 all_spy_satellite,Spy Satellite Uplink,building,allied,3,300000,DISH4K|BASE4K|TRIM_ALL,Satellite ground station; large parabolic dish,GASPYSAT,PENDING,,Dish slew animation.
 all_gap_generator,Gap Generator,building,allied,3,260000,TOWER4K|BASE4K|TRIM_ALL,Phased-array emitter tower,GAGAP,DONE,8.9,FX_GAP_0. Gold Stamp #42 (Re-Review #2 v1.2, min 8.9 / mean 9.15).
