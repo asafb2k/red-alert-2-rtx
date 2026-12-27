@@ -226,6 +226,14 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                     s = (airBurst + tubeThump + sonarPing) * env * 0.78f;
                     break;
                 }
+                case SfxType::SonarPing: {
+                    // Iconic crystal-pure active submarine sonar ping (1480 Hz) + soft underwater harmonic echo tail!
+                    float ping1 = std::sin(t * kTwoPi * (1480.0f * v.pitch)) * std::exp(-t * 4.8f);
+                    float tEcho = t - 0.16f;
+                    float echo  = (tEcho > 0.0f) ? (std::sin(tEcho * kTwoPi * (1465.0f * v.pitch)) * std::exp(-tEcho * 5.2f) * 0.42f) : 0.0f;
+                    s = (ping1 * 0.72f + echo) * env * 0.68f;
+                    break;
+                }
                 case SfxType::NavalSplash: {
                     // Heavy warship drydock water-entry plunge + rolling ocean spray wake hiss!
                     float plunge = std::sin(t * kTwoPi * (68.0f * std::exp(-t * 4.5f) + 28.0f) * v.pitch) * std::exp(-t * 3.8f);
@@ -430,7 +438,7 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
 bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
     const SfxType allTypes[] = {
         SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::FlakCannon, SfxType::TeslaArc, SfxType::PrismBeam,
-        SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::TorpedoLaunch, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::KirovBombDrop, SfxType::ChronoWarp,
+        SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::TorpedoLaunch, SfxType::SonarPing, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::KirovBombDrop, SfxType::ChronoWarp,
         SfxType::TerrorDrone, SfxType::TankCrush, SfxType::BridgeCollapse, SfxType::UiClick, SfxType::BuildComplete, SfxType::BuildUnfold, SfxType::CratePickup, SfxType::TechCapture,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,
         SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::SelectAck, SfxType::MoveAck,

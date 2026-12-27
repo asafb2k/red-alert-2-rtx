@@ -20,6 +20,7 @@ enum class SfxType {
     DemoDetonate,
     CruiseMissileLaunch,
     TorpedoLaunch,
+    SonarPing,
     NavalSplash,
     KirovBomb,
     KirovBombDrop,

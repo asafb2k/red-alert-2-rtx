@@ -197,6 +197,7 @@ struct AppConfig {
     bool wipeProof = false;         // --wipe-proof: Fresh 38-Gold-Stamp 4K RTX OFF | RTX ON Split-Screen Coastal Harbor Showcase!
     bool polishProof = false;       // --polish-proof: 4K proof of Building Unfold, Unit Stances & Live F4 Vulkan RT Profiler!
     bool typhoonProof = false;      // --typhoon-proof: 4K proof of Gold #39 sov_typhoon v1.3 Stealth Dive/Surface & Torpedoes!
+    bool sonarProof = false;        // --sonar-proof: 4K proof of Pure-PBR 3D Corner Brackets & Anti-Sub Sonar Ping Reveal!
 };
 
 struct PassTimingsMs {

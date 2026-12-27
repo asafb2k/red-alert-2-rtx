@@ -84,6 +84,7 @@ public:
     bool WantCaptureMouse() const;
     bool WantCaptureKeyboard() const;
     bool IsInitialized() const { return initialized_; }
+    int  ActiveBuildTab() const { return activeBuildTab_; }
 
 private:
     void ApplyRa2Style(Faction faction);

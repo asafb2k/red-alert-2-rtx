@@ -294,11 +294,8 @@ void main() {
         emissive *= 0.12;
     }
 
-    if ((inst.flags & INST_FLAG_SELECTED) != 0u) {
-        vec3 V = normalize(ubo.cameraPosTime.xyz - inWorldPos);
-        float rim = pow(1.0 - max(dot(N, V), 0.0), 6.0);
-        emissive += vec3(0.24, 0.90, 0.48) * rim * 0.22;
-    }
+    // Pure-PBR Selection: zero whole-hull green albedo/emissive wash!
+    // Selection is rendered crisply via 3D RA2 ground/water corner brackets + HUD overlays.
 
     // Specular anti-aliasing from normal derivatives
     vec3 dndu = dFdx(N);

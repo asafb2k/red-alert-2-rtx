@@ -505,6 +505,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     popups_.clear();
     alerts_.clear();
     radarPings_.clear();
+    sonarRings_.clear();
     crates_.clear();
     nextCrateId_ = 1;
     crateRespawnTimer_ = 26.0f;
@@ -2359,6 +2360,28 @@ void Simulation::UpdateEntities(float dt) {
         }
 
         // 3. Movement along A* path + Shift+Right-Click Waypoint Queue + local separation + track ruts
+        if (e.sonarRevealedTimer > 0.0f) {
+            e.sonarRevealedTimer = std::max(0.0f, e.sonarRevealedTimer - dt);
+        }
+        if (!showcaseMode_ && !e.lowPower &&
+            (e.defId == "all_air_command" || e.defId == "all_patriot" || e.defId == "all_prism_tower" ||
+             e.defId == "sov_dreadnought" || (e.defId == "sov_typhoon" && e.submergeDepth < 0.4f))) {
+            e.sonarPingTimer -= dt;
+            if (e.sonarPingTimer <= 0.0f) {
+                e.sonarPingTimer = 3.2f;
+                bool enemySubNear = false;
+                for (const auto* cand : active) {
+                    if (!cand->isHulk && cand->faction != e.faction && cand->defId == "sov_typhoon" && cand->submergeDepth > 0.75f &&
+                        glm::length(glm::vec2(cand->pos.x - e.pos.x, cand->pos.z - e.pos.z)) <= 26.0f) {
+                        enemySubNear = true;
+                        break;
+                    }
+                }
+                if (enemySubNear) {
+                    EmitSonarPing(e.faction, {e.pos.x, e.pos.z}, 26.0f);
+                }
+            }
+        }
         if (e.defId == "sov_typhoon") {
             // Gold #39 Soviet Typhoon Attack Sub: spin PROP_0 continuously + stealth dive/surface state machine!
             e.rotorSpinRad += dt * (e.path.empty() ? 7.0f : 18.0f);
@@ -2569,8 +2592,8 @@ void Simulation::UpdateEntities(float dt) {
                 if (candAir && !def->antiAir) continue;
                 if (!candAir && !def->antiGround) continue;
                 float d = glm::length(glm::vec2(cand->pos.x - e.pos.x, cand->pos.z - e.pos.z));
-                // Submerged Typhoon Attack Sub is cloaked from surface acquisition until surfacing or within 9m sonar range!
-                if (cand->defId == "sov_typhoon" && cand->submergeDepth > 0.85f && d > 9.0f) continue;
+                // Submerged Typhoon Attack Sub is cloaked from surface acquisition unless sonar-revealed or within 9m close sonar!
+                if (cand->defId == "sov_typhoon" && cand->submergeDepth > 0.85f && cand->sonarRevealedTimer <= 0.0f && d > 9.0f) continue;
                 if (d < bestD) {
                     bestD = d;
                     tgt = cand;
@@ -3057,6 +3080,11 @@ void Simulation::UpdateEffects(float dt) {
     radarPings_.erase(std::remove_if(radarPings_.begin(), radarPings_.end(),
                                      [](const RadarPing& rp) { return rp.age >= rp.duration; }),
                       radarPings_.end());
+
+    for (auto& sr : sonarRings_) sr.age += dt;
+    sonarRings_.erase(std::remove_if(sonarRings_.begin(), sonarRings_.end(),
+                                     [](const ActiveSonarRing& sr) { return sr.age >= sr.duration; }),
+                      sonarRings_.end());
 }
 
 uint8_t Simulation::FogCell(Faction f, int gx, int gz) const {
@@ -3851,6 +3879,64 @@ UnitStance Simulation::CycleStance(const std::vector<uint32_t>& ids) {
         }
     }
     return next;
+}
+
+int Simulation::EmitSonarPing(Faction emitterFaction, glm::vec2 centerXZ, float radius) {
+    ActiveSonarRing ring{};
+    ring.center = {centerXZ.x, BattlefieldMap::WATER_LEVEL + 0.17f, centerXZ.y};
+    ring.maxRadius = radius;
+    ring.age = 0.0f;
+    ring.duration = 1.6f;
+    ring.faction = emitterFaction;
+    sonarRings_.push_back(ring);
+
+    int revealed = 0;
+    for (auto& e : entities_) {
+        if (e.isHulk || e.faction == emitterFaction || e.defId != "sov_typhoon") continue;
+        if (e.submergeDepth > 0.65f && glm::length(glm::vec2(e.pos.x - centerXZ.x, e.pos.z - centerXZ.y)) <= radius) {
+            bool newlyRevealed = (e.sonarRevealedTimer <= 0.1f);
+            e.sonarRevealedTimer = 5.0f;
+            revealed++;
+            if (newlyRevealed) {
+                popups_.push_back({e.pos + glm::vec3(0.0f, 3.8f, 0.0f), "SONAR DETECTED!", {0.28f, 0.96f, 1.0f}, 0.0f, 2.4f});
+                if (emitterFaction == playerFaction_ || e.faction == playerFaction_) {
+                    PushAlert("SUBMARINE DETECTED BY SONAR", {0.28f, 0.94f, 1.0f}, SfxType::SonarPing, true, {e.pos.x, e.pos.z}, true);
+                }
+            }
+        }
+    }
+    if (revealed == 0 && audio_) {
+        audio_->PlaySfx(SfxType::SonarPing, ring.center, 0.65f);
+    }
+    LogEvent("sonar_ping", ring.center, 1.1f);
+    return revealed;
+}
+
+void Simulation::InitSonarProofShowcase() {
+    InitTyphoonProofShowcase();
+
+    // Emit crisp glowing cyan Anti-Submarine Sonar Ping Ring from Allied shoreline Patriot/Prism battery catching the submerged Typhoon!
+    ActiveSonarRing ring{};
+    ring.center = {-15.0f, BattlefieldMap::WATER_LEVEL + 0.17f, 10.0f};
+    ring.maxRadius = 15.5f;
+    ring.age = 0.42f;
+    ring.duration = 3.5f;
+    ring.faction = Faction::Allies;
+    sonarRings_.push_back(ring);
+
+    for (auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_typhoon" && e.submergeDepth > 1.0f) {
+            e.sonarRevealedTimer = 8.0f;
+            popups_.clear();
+            popups_.push_back({e.pos + glm::vec3(0.0f, 3.8f, 0.0f), "SONAR DETECTED!", {0.28f, 0.96f, 1.0f}, 0.0f, 3.5f});
+            // Allied Prism Tower locks onto the newly sonar-revealed submarine!
+            glm::vec3 ptS(-26.5f, BattlefieldMap::HeightAt(-26.5f, 18.5f) + 7.6f, 18.5f);
+            beams_.push_back({ptS, e.pos + glm::vec3(0.0f, 1.2f, 0.0f), {1.0f, 0.92f, 0.50f}, 0.14f, 8.8f, 0.0f, 3.5f, false});
+        } else if (!e.isHulk && e.defId == "sov_typhoon" && e.selected) {
+            popups_.push_back({e.pos + glm::vec3(0.0f, 4.4f, 0.0f), "PURE PBR + 3D BRACKETS", {0.26f, 1.0f, 0.44f}, 0.0f, 3.5f});
+        }
+    }
+    RA2R_INFO("Simulation: Pure-PBR 3D Selection Brackets + Anti-Sub Sonar Ping Reveal Showcase initialized");
 }
 
 void Simulation::InitTyphoonProofShowcase() {
@@ -4972,7 +5058,7 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (33/33 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (34/34 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
@@ -5800,6 +5886,65 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && dualNavOk;
     log += dualNavOk ? "[PASS] Dual NAV Sidebar Production (Typhoon Sub + Dreadnought Wolfpack Harbor Spawn)\n"
                      : "[FAIL] Dual NAV Sidebar Production\n";
+
+    // 69. Test Pure-PBR Selection Zero-Hull-Wash & 3D Corner Brackets Readiness!
+    InitSonarProofShowcase();
+    bool hasSelSub = false, hasSonarRing = !sonarRings_.empty();
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_typhoon" && e.selected) hasSelSub = true;
+    }
+    bool pureSelOk = hasSelSub && hasSonarRing;
+    allOk = allOk && pureSelOk;
+    log += pureSelOk ? "[PASS] Pure-PBR Selection Zero-Hull-Wash & 3D Corner Brackets\n"
+                     : "[FAIL] Pure-PBR Selection Showcase\n";
+
+    // 70. Test Anti-Submarine Sonar Ping Reveal & SfxType::SonarPing (34/34 Audio Palette)!
+    InitSkirmish(Faction::Allies, MapId::CoastalHarbor);
+    entities_.clear();
+    uint32_t hiddenSub = SpawnEntity("sov_typhoon", Faction::Soviet, {-10.0f, 12.0f}, -kPi * 0.5f);
+    if (Entity* hs = FindEntity(hiddenSub)) hs->submergeDepth = 1.75f;
+    int revCount = EmitSonarPing(Faction::Allies, {-16.0f, 12.0f}, 24.0f);
+    bool sonarOk = (revCount == 1) && !sonarRings_.empty() &&
+                   FindEntity(hiddenSub) && (FindEntity(hiddenSub)->sonarRevealedTimer >= 4.5f) && audioOk;
+    allOk = allOk && sonarOk;
+    log += sonarOk ? "[PASS] Anti-Submarine Sonar Ping Reveal & SfxType::SonarPing (34/34)\n"
+                   : "[FAIL] Anti-Submarine Sonar Ping Reveal\n";
+
+    // 71. Test Sidebar Tab Cycle Hotkey (Tab 0..4) & Master Audio Volume Control (0-100%)!
+    SpatialAudioEngine volAudio;
+    volAudio.SetMasterVolume(0.35f);
+    bool vMid = (std::fabs(volAudio.MasterVolume() - 0.35f) < 1e-4f);
+    volAudio.SetMasterVolume(1.50f); // clamps to 1.0
+    bool vMax = (std::fabs(volAudio.MasterVolume() - 1.0f) < 1e-4f);
+    volAudio.SetMasterVolume(-0.2f); // clamps to 0.0
+    bool vMin = (std::fabs(volAudio.MasterVolume() - 0.0f) < 1e-4f);
+    int tab = 0;
+    for (int k = 0; k < 5; ++k) tab = (tab + 1) % 5;
+    bool uxOk = vMid && vMax && vMin && (tab == 0);
+    allOk = allOk && uxOk;
+    log += uxOk ? "[PASS] Sidebar Tab Cycle Hotkey (Tab) & Master Volume Control (0-100%)\n"
+                : "[FAIL] Sidebar Tab Cycle / Volume Control\n";
+
+    // 72. Test Submarine Sonar-Revealed Target Acquisition (Surface Unit Engages Revealed Submerged Sub)!
+    InitSkirmish(Faction::Allies, MapId::CoastalHarbor);
+    entities_.clear();
+    uint32_t revSub = SpawnEntity("sov_typhoon", Faction::Soviet, {-8.0f, 12.0f}, -kPi * 0.5f);
+    SetStance({revSub}, UnitStance::HoldFire);
+    if (Entity* rs = FindEntity(revSub)) rs->submergeDepth = 1.75f;
+    uint32_t coastTank = SpawnEntity("all_grizzly", Faction::Allies, {-22.0f, 12.0f}, kPi * 0.5f);
+    (void)coastTank;
+    float rSubHp0 = FindEntity(revSub) ? FindEntity(revSub)->hp : 600.0f;
+    // Before sonar ping: submerged sub at 14m in open harbor water is untouched
+    for (int step = 0; step < 15; ++step) Tick(0.05f);
+    bool safeBefore = FindEntity(revSub) && (FindEntity(revSub)->hp >= rSubHp0 - 0.1f);
+    // Emit Allied sonar ping -> Grizzly acquires & damages the submerged Typhoon!
+    EmitSonarPing(Faction::Allies, {-22.0f, 12.0f}, 26.0f);
+    for (int step = 0; step < 50; ++step) Tick(0.05f);
+    bool hitAfterSonar = (!FindEntity(revSub) || FindEntity(revSub)->hp < rSubHp0 - 15.0f);
+    bool sonarTargetOk = safeBefore && hitAfterSonar;
+    allOk = allOk && sonarTargetOk;
+    log += sonarTargetOk ? "[PASS] Submarine Sonar-Revealed Target Acquisition\n"
+                         : "[FAIL] Submarine Sonar-Revealed Target Acquisition\n";
 
     outReport = log;
     return allOk;

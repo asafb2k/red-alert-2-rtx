@@ -1023,6 +1023,28 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             }
         }
 
+        // Classic RA2 Glowing 3D Ground/Water Corner Selection Brackets (Pure-PBR Hulls, ZERO Green Wash!)
+        if (e.selected && !e.isHulk) {
+            float halfL = (def->moveDomain == MoveDomain::Naval) ? (def->radius * 1.48f) : std::max(def->radius * 1.08f, 1.45f);
+            float halfW = (def->moveDomain == MoveDomain::Naval) ? (def->radius * 0.72f) : std::max(def->radius * 1.08f, 1.45f);
+            float legL  = std::clamp(halfL * 0.36f, 0.55f, 2.2f);
+            float legW  = std::clamp(halfW * 0.42f, 0.55f, 1.9f);
+            float by = (def->moveDomain == MoveDomain::Naval)
+                     ? (BattlefieldMap::WATER_LEVEL + 0.18f)
+                     : ((def->flyAltitude > 0.5f) ? (BattlefieldMap::HeightAt(e.pos.x, e.pos.z) + 0.25f) : (e.pos.y + 0.18f));
+            glm::vec3 fwd(std::sin(e.headingRad), 0.0f, std::cos(e.headingRad));
+            glm::vec3 right(std::cos(e.headingRad), 0.0f, -std::sin(e.headingRad));
+            glm::vec3 cBase(e.pos.x, by, e.pos.z);
+            glm::vec3 bCol(0.16f, 1.0f, 0.34f);
+            const float signs[4][2] = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+            for (int ci = 0; ci < 4; ++ci) {
+                float sf = signs[ci][0], sr = signs[ci][1];
+                glm::vec3 corner = cBase + fwd * (sf * halfL) + right * (sr * halfW);
+                AppendBeamShaft(vfxVertices_, corner, corner - fwd * (sf * legL), bCol, 4.6f, 0.09f, camPos);
+                AppendBeamShaft(vfxVertices_, corner, corner - right * (sr * legW), bCol, 4.6f, 0.09f, camPos);
+            }
+        }
+
         // Naval Vessel Animated Bow Spray & Twin Broad Stern Wake Foam Trails (socket-driven when BOW_SPRAY/WAKE_0/1 exist!)
         if (def->moveDomain == MoveDomain::Naval && !e.isHulk) {
             glm::vec3 fwd(std::sin(e.headingRad), 0.0f, std::cos(e.headingRad));
@@ -1559,6 +1581,34 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         if (gpuLights_.size() < 32 && t < 0.65f) {
             gpuLights_.push_back({{ex.pos.x, ex.pos.y + 1.6f, ex.pos.z, ex.isNuke ? 70.0f : 14.0f},
                                   {ex.color.r, ex.color.g, ex.color.b, (ex.isNuke ? 110.0f : 16.0f) * invT * invT},
+                                  {0.6f, 1.0f, 0.0f, 0.0f}});
+        }
+    }
+
+    // 5b. Authentic RA2 Expanding Cyan Anti-Submarine Sonar Ping Rings!
+    for (const auto& sr : sim.SonarRings()) {
+        float t = std::clamp(sr.age / std::max(sr.duration, 0.1f), 0.0f, 1.0f);
+        float fade = 1.0f - t;
+        float curR = std::max(1.2f, sr.maxRadius * std::sqrt(t));
+        float wy = BattlefieldMap::WATER_LEVEL + 0.17f;
+        glm::vec3 col = (sr.faction == Faction::Allies) ? glm::vec3(0.22f, 0.92f, 1.0f) : glm::vec3(1.0f, 0.56f, 0.24f);
+        const int segs = 36;
+        for (int s = 0; s < segs; ++s) {
+            float a0 = (float(s) / float(segs)) * 6.2831853f;
+            float a1 = (float(s + 1) / float(segs)) * 6.2831853f;
+            glm::vec3 p0(sr.center.x + std::cos(a0) * curR, wy, sr.center.z + std::sin(a0) * curR);
+            glm::vec3 p1(sr.center.x + std::cos(a1) * curR, wy, sr.center.z + std::sin(a1) * curR);
+            AppendBeamShaft(vfxVertices_, p0, p1, col, 4.8f * fade, 0.16f * (0.65f + 0.45f * fade), camPos);
+            if (curR > 4.5f) {
+                float rIn = curR * 0.72f;
+                glm::vec3 q0(sr.center.x + std::cos(a0) * rIn, wy, sr.center.z + std::sin(a0) * rIn);
+                glm::vec3 q1(sr.center.x + std::cos(a1) * rIn, wy, sr.center.z + std::sin(a1) * rIn);
+                AppendBeamShaft(vfxVertices_, q0, q1, col, 2.2f * fade, 0.08f, camPos);
+            }
+        }
+        if (gpuLights_.size() < 32 && fade > 0.15f) {
+            gpuLights_.push_back({{sr.center.x, wy + 1.5f, sr.center.z, sr.maxRadius * 0.9f},
+                                  {col.r, col.g, col.b, 16.0f * fade},
                                   {0.6f, 1.0f, 0.0f, 0.0f}});
         }
     }

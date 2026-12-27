@@ -106,6 +106,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--wipe-proof") { cfg.wipeProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.splitWipe = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--polish-proof") { cfg.polishProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--typhoon-proof") { cfg.typhoonProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--sonar-proof") { cfg.sonarProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -385,7 +386,14 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.typhoonProof) {
+            if (cfg.sonarProof) {
+                sim.InitSonarProofShowcase();
+                // Dramatic 4K Pure-PBR Selection Brackets + Anti-Submarine Sonar Ping Reveal showcase in Coastal Harbor Basin!
+                scene.Camera().target   = { 0.5f, 2.2f, 5.5f};
+                scene.Camera().distance = 52.0f;
+                scene.Camera().pitchDeg = 32.0f;
+                scene.Camera().yawDeg   = -12.0f;
+            } else if (cfg.typhoonProof) {
                 sim.InitTyphoonProofShowcase();
                 // Dramatic 4K naval wolfpack framing Gold #39 Soviet Typhoon Attack Subs (surfaced firing twin foaming torpedoes
                 // + submerged periscope-deep wingman!) hunting alongside Gold #37 Dreadnought in Coastal Harbor's sunlit RT sea lane!
@@ -1041,11 +1049,11 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof);
         hudState.showProfiler = cfg.polishProof;
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
         if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof) hudState.preferredBuildTab = 3; // VEH tab showing armor/air cameos!
-        if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof || cfg.typhoonProof) hudState.preferredBuildTab = 4; // NAV tab showing Typhoon Sub $1000 + Dreadnought $2000 cameos!
+        if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof || cfg.typhoonProof || cfg.sonarProof) hudState.preferredBuildTab = 4; // NAV tab showing Typhoon Sub $1000 + Dreadnought $2000 cameos!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
                 // Showcase live 3D snapped 5.0m building placement grid on Arctic Snow proof capture!
@@ -1138,7 +1146,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.typhoonProof) {
+                if (cfg.sonarProof) {
+                    proofName = "/proof_sonar_reveal_4k.png";
+                } else if (cfg.typhoonProof) {
                     proofName = "/proof_typhoon_sub_4k.png";
                 } else if (cfg.polishProof) {
                     proofName = "/proof_profiler_unfold_4k.png";
@@ -1373,6 +1383,10 @@ int main(int argc, char** argv) {
         }
         else if (key == GLFW_KEY_C && !c->sim->SelectedIds().empty()) {
             c->sim->CycleStance(c->sim->SelectedIds());
+        }
+        else if (key == GLFW_KEY_TAB && c->hud) {
+            c->hudState->preferredBuildTab = (c->hud->ActiveBuildTab() + 1) % 5;
+            if (c->audio) c->audio->PlayUi(ra2r::SfxType::UiClick, 0.35f);
         }
         else if (key == GLFW_KEY_F9)  { c->hudState->requestDemoChrono = true; }
         else if (key == GLFW_KEY_F10) { c->hudState->requestDemoIron   = true; }

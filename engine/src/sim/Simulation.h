@@ -124,9 +124,19 @@ struct Entity {
     int      maxAmmo = 1;
     float    rearmTimer = 0.0f;
 
-    // Gold #39 Soviet Typhoon Attack Sub Stealth Dive/Surface State
+    // Gold #39 Soviet Typhoon Attack Sub Stealth Dive/Surface & Anti-Sub Sonar State
     float    submergeDepth = 0.0f;       // 0.0 = surfaced, ~1.75m = submerged periscope stealth!
     float    surfaceAttackTimer = 0.0f;  // stays surfaced while engaging / firing torpedoes
+    float    sonarRevealedTimer = 0.0f;  // > 0 = revealed by enemy active Sonar Ping (targetable while submerged!)
+    float    sonarPingTimer = 1.5f;      // periodic active sonar pulse timer for naval/shoreline detectors
+};
+
+struct ActiveSonarRing {
+    glm::vec3 center = glm::vec3(0.0f);
+    float maxRadius = 26.0f;
+    float age = 0.0f;
+    float duration = 1.6f;
+    Faction faction = Faction::Allies;
 };
 
 struct ActiveProjectile {
@@ -266,6 +276,9 @@ public:
     void InitRtxWipeProofShowcase();
     void InitPolishProofShowcase();
     void InitTyphoonProofShowcase();
+    void InitSonarProofShowcase();
+    int  EmitSonarPing(Faction emitterFaction, glm::vec2 centerXZ, float radius = 26.0f);
+    const std::vector<ActiveSonarRing>& SonarRings() const { return sonarRings_; }
     UnitStance CycleStance(const std::vector<uint32_t>& ids);
     void SetStance(const std::vector<uint32_t>& ids, UnitStance stance);
     static bool IsHeavyCrusher(const std::string& defId);
@@ -391,6 +404,7 @@ private:
     std::vector<FloatingPopup> popups_;
     std::vector<EvaAlert> alerts_;
     std::vector<RadarPing> radarPings_;
+    std::vector<ActiveSonarRing> sonarRings_;
     std::vector<BonusCrate> crates_;
     uint32_t nextCrateId_ = 1;
     float crateRespawnTimer_ = 26.0f;

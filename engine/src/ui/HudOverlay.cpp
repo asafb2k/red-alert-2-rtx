@@ -361,9 +361,9 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
         }
 
         ImGui::Spacing();
-        float vol = audio.MasterVolume();
-        if (ImGui::SliderFloat("Master Audio", &vol, 0.0f, 1.0f, "%.0f%%")) {
-            audio.SetMasterVolume(vol);
+        float volPct = audio.MasterVolume() * 100.0f;
+        if (ImGui::SliderFloat("Master Audio Volume", &volPct, 0.0f, 100.0f, "%.0f%%")) {
+            audio.SetMasterVolume(volPct * 0.01f);
         }
         bool muted = audio.IsMuted();
         if (ImGui::Checkbox("Mute Spatial SFX  [M]", &muted)) {
@@ -401,7 +401,7 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
 
 void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
     float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
-    ImVec2 sz(560.0f * scale, 420.0f * scale);
+    ImVec2 sz(570.0f * scale, 450.0f * scale);
     ImGui::SetNextWindowPos(ImVec2(float(w) * 0.5f - sz.x * 0.5f, float(h) * 0.5f - sz.y * 0.5f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(sz, ImGuiCond_Always);
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar;
@@ -429,9 +429,10 @@ void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         row("F11 / F12",            "Atomic JSON QuickSave / QuickLoad Skirmish");
         row("F2 / F3 / F4 / - +",   "Cinematic Orbit / Photo Mode / RT Profiler / Speed");
         row("Shift+LMB / RMB Cameo","Queue +5 Units / Right-Click Cancel & Refund");
+        row("Tab",                  "Cycle Build Sidebar Tabs (BLDG..NAV)");
         row("F6 / F7-F10",          "Toggle Fog-of-War Shroud / Superweapon Payloads");
         row("R / V / Shift+1..4",   "Toggle Hardware RTX / Split-Wipe / Time of Day");
-        row("ESC / M / F1",         "Tactical Pause Menu / Mute SFX / Toggle Help");
+        row("ESC / M / F1",         "Pause & Master Audio / Mute SFX / Toggle Help");
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
@@ -1237,8 +1238,14 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
             stCol = (lead->ammo > 0) ? IM_COL32(92, 228, 255, 255) : IM_COL32(255, 195, 68, 255);
         } else if (lead->defId == "sov_typhoon") {
             bool sub = (lead->submergeDepth > 0.80f);
-            snprintf(stBuf, sizeof(stBuf), "DEPTH: %s  |  TWIN TORPEDOES", sub ? "SUBMERGED [STEALTH]" : "SURFACED [ATTACK]");
-            stCol = sub ? IM_COL32(82, 222, 255, 255) : IM_COL32(255, 128, 72, 255);
+            if (lead->sonarRevealedTimer > 0.0f) {
+                snprintf(stBuf, sizeof(stBuf), "SONAR DETECTED! (%.1fs)  |  %s",
+                         lead->sonarRevealedTimer, sub ? "SUBMERGED" : "SURFACED");
+                stCol = IM_COL32(255, 208, 62, 255);
+            } else {
+                snprintf(stBuf, sizeof(stBuf), "DEPTH: %s  |  TWIN TORPEDOES", sub ? "SUBMERGED [STEALTH]" : "SURFACED [ATTACK]");
+                stCol = sub ? IM_COL32(82, 222, 255, 255) : IM_COL32(255, 128, 72, 255);
+            }
         } else if (def->isHarvester) {
             snprintf(stBuf, sizeof(stBuf), "CARGO: $%d %s", int(lead->cargoCredits), lead->cargoHasGems ? "GEMS" : "ORE");
             stCol = lead->cargoHasGems ? IM_COL32(210, 120, 255, 255) : IM_COL32(255, 210, 68, 255);
@@ -1294,7 +1301,8 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
             !sim.IsVisibleTo(state.playerFaction, {e.pos.x, e.pos.z})) {
             continue;
         }
-        if (!e.selected && e.veterancy == 0 && e.hp >= e.maxHp * 0.98f && e.buildProgress >= 0.99f) continue;
+        if (!e.selected && e.veterancy == 0 && e.sonarRevealedTimer <= 0.0f &&
+            e.hp >= e.maxHp * 0.98f && e.buildProgress >= 0.99f) continue;
 
         const UnitDef* d = sim.Rules().Find(e.defId);
         float topY = (d ? d->height : 2.5f) + 0.9f;
@@ -1305,15 +1313,47 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
         float sy = (ndc.y * 0.5f + 0.5f) * float(h);
         if (sx < 0 || sx > float(w) || sy < 0 || sy > float(h)) continue;
 
-        float barW = ((e.category == UnitCategory::Building) ? 48.0f : 32.0f) * uiScale;
-        float barH = 5.0f * uiScale;
+        float barW = ((e.category == UnitCategory::Building) ? 54.0f : 38.0f) * uiScale;
+        float barH = (e.selected ? 6.0f : 5.0f) * uiScale;
         float frac = std::clamp(e.hp / std::max(e.maxHp, 1.0f), 0.0f, 1.0f);
-        ImU32 fillCol = (frac > 0.55f) ? IM_COL32(60, 235, 90, 240)
-                      : (frac > 0.25f) ? IM_COL32(245, 200, 40, 240)
-                                       : IM_COL32(245, 55, 45, 240);
-        dl->AddRectFilled(ImVec2(sx - barW * 0.5f, sy), ImVec2(sx + barW * 0.5f, sy + barH), IM_COL32(10, 12, 16, 215));
-        dl->AddRectFilled(ImVec2(sx - barW * 0.5f + 1, sy + 1),
-                          ImVec2(sx - barW * 0.5f + 1 + (barW - 2) * frac, sy + barH - 1), fillCol);
+        ImU32 fillCol = (frac > 0.55f) ? IM_COL32(68, 240, 102, 245)
+                      : (frac > 0.25f) ? IM_COL32(248, 206, 44, 245)
+                                       : IM_COL32(248, 60, 48, 245);
+        float bx0 = sx - barW * 0.5f;
+        float bx1 = sx + barW * 0.5f;
+        dl->AddRectFilled(ImVec2(bx0, sy), ImVec2(bx1, sy + barH), IM_COL32(8, 12, 16, 225));
+        dl->AddRectFilled(ImVec2(bx0 + 1.0f, sy + 1.0f),
+                          ImVec2(bx0 + 1.0f + (barW - 2.0f) * frac, sy + barH - 1.0f), fillCol);
+        // Classic RA2 segmented HP pips + crisp thin screen-space selection corner ticks (zero hull green wash!)
+        if (e.selected) {
+            int pips = (e.category == UnitCategory::Building) ? 10 : 6;
+            for (int p = 1; p < pips; ++p) {
+                float px = bx0 + (barW * float(p)) / float(pips);
+                dl->AddLine(ImVec2(px, sy + 1.0f), ImVec2(px, sy + barH - 1.0f), IM_COL32(8, 12, 16, 210), 1.0f);
+            }
+            dl->AddRect(ImVec2(bx0, sy), ImVec2(bx1, sy + barH), IM_COL32(180, 255, 195, 220), 0.0f, 0, 1.0f);
+            // Crisp thin classic RA2 L-ticks flanking the top HP bar
+            ImU32 tickCol = IM_COL32(115, 255, 145, 245);
+            float pad = 4.0f * uiScale;
+            float tLen = 5.5f * uiScale;
+            float lw = 1.6f * uiScale;
+            dl->AddLine(ImVec2(bx0 - pad, sy - 1.0f), ImVec2(bx0 - pad + tLen, sy - 1.0f), tickCol, lw);
+            dl->AddLine(ImVec2(bx0 - pad, sy - 1.0f), ImVec2(bx0 - pad, sy + barH + 1.0f), tickCol, lw);
+            dl->AddLine(ImVec2(bx1 + pad, sy - 1.0f), ImVec2(bx1 + pad - tLen, sy - 1.0f), tickCol, lw);
+            dl->AddLine(ImVec2(bx1 + pad, sy - 1.0f), ImVec2(bx1 + pad, sy + barH + 1.0f), tickCol, lw);
+        }
+
+        // Anti-Submarine Sonar Detection Lock-On Badge!
+        if (e.sonarRevealedTimer > 0.0f) {
+            float pulse = 0.65f + 0.35f * std::sin(sim.SimTime() * 12.0f);
+            ImU32 sc = IM_COL32(55, 232, 255, int(pulse * 255.0f));
+            dl->AddRectFilled(ImVec2(sx - 52.0f * uiScale, sy - 22.0f * uiScale),
+                              ImVec2(sx + 52.0f * uiScale, sy - 5.0f * uiScale),
+                              IM_COL32(6, 20, 28, 225), 3.0f);
+            dl->AddRect(ImVec2(sx - 52.0f * uiScale, sy - 22.0f * uiScale),
+                        ImVec2(sx + 52.0f * uiScale, sy - 5.0f * uiScale), sc, 3.0f, 0, 1.5f * uiScale);
+            dl->AddText(ImGui::GetFont(), 11.2f * uiScale, ImVec2(sx - 46.0f * uiScale, sy - 20.0f * uiScale), sc, "SONAR DETECTED");
+        }
 
         // Draw crisp RA2 Veterancy Chevron badge right beside health bar!
         if (e.veterancy >= 1) {
