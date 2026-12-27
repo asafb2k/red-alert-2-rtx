@@ -186,6 +186,7 @@ struct AppConfig {
     bool bridgeProof = false;     // --bridge-proof: 4K proof showcase of destructible bridge collapse + Force-Fire + QuickSave!
     bool harborProof = false;     // --harbor-proof: 4K proof showcase of Coastal Harbor Basin (dual bridges, Gem island, RT water!)
     bool sentryHarborProof = false; // --sentry-harbor-proof: 4K proof of Gold #35 sov_sentry_gun v1.6 on Coastal Harbor Basin!
+    bool demoTruckProof = false;    // --demotruck-proof: 4K proof of Gold #36 sov_demo_truck v2.4 + Tactical-Nuke Detonation!
 };
 
 struct PassTimingsMs {

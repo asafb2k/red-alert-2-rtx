@@ -762,7 +762,12 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                     loc = loc * glm::rotate(glm::mat4(1), -e.barrelPitchRad, {1, 0, 0});
                 }
             } else if (u.find("WHEEL") != std::string::npos) {
-                loc = loc * glm::rotate(glm::mat4(1), e.wheelRollRad, {1, 0, 0});
+                if (e.defId == "sov_demo_truck") {
+                    // +X-forward 6x6 wheels roll cleanly around local Z axle!
+                    loc = loc * glm::rotate(glm::mat4(1), -e.wheelRollRad, {0, 0, 1});
+                } else {
+                    loc = loc * glm::rotate(glm::mat4(1), e.wheelRollRad, {1, 0, 0});
+                }
             } else if (u.find("ROTOR") != std::string::npos || u.find("PROP") != std::string::npos) {
                 loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {0, 0, 1});
             } else if (u.find("CRANE") != std::string::npos && !e.isHulk && !e.lowPower) {
@@ -936,6 +941,21 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                     gpuLights_.push_back({{muzAvg.x, muzAvg.y, muzAvg.z, 15.0f},
                                           {1.0f, 0.76f, 0.28f, 18.0f * e.weaponGlow},
                                           {0.4f, 1.0f, 0.0f, 0.0f}});
+                }
+            } else if (e.defId == "sov_demo_truck") {
+                // Pulsing green Cherenkov sight-glass glow + eerie nuclear emerald RT light from CORE_0!
+                glm::vec3 coreP = e.pos + glm::vec3(0.0f, 1.95f, 0.0f);
+                for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                    if (model->nodes[ni].name == "CORE_0") { coreP = glm::vec3(nodeW[ni][3]); break; }
+                }
+                float pulse = 0.72f + 0.28f * std::sin(timeSec * 8.5f + float(e.id));
+                glm::vec3 sideVec(std::cos(e.headingRad), 0.0f, -std::sin(e.headingRad));
+                AppendRadialPuff(vfxVertices_, coreP + sideVec * 0.72f, 0.42f * pulse, glm::vec3(0.28f, 3.6f, 0.95f), 0.62f, camPos);
+                AppendRadialPuff(vfxVertices_, coreP - sideVec * 0.72f, 0.42f * pulse, glm::vec3(0.28f, 3.6f, 0.95f), 0.62f, camPos);
+                if (gpuLights_.size() < 28) {
+                    gpuLights_.push_back({{coreP.x, coreP.y + 0.35f, coreP.z, 13.0f},
+                                          {0.20f, 1.0f, 0.46f, 12.5f * pulse},
+                                          {0.45f, 1.0f, 0.0f, 0.0f}});
                 }
             } else if (e.defId == "sov_terror_drone") {
                 // Menacing crimson cyclops laser eye glint + RT glow from LIGHT_EYE_0!
@@ -1125,6 +1145,36 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         glm::vec3 hotColor = (t < 0.18f) ? glm::vec3(4.5f, 3.4f, 1.6f) : ex.color * (ex.isNuke ? 8.0f : 3.2f);
         glm::vec3 fireCol = glm::mix(hotColor, glm::vec3(0.45f, 0.14f, 0.04f), std::pow(t, 0.55f));
         AppendRadialPuff(vfxVertices_, ex.pos + glm::vec3(0.0f, 0.38f + t * coreRad * 0.7f, 0.0f), coreRad, fireCol, coreAlpha, camPos);
+
+        // Rising miniature mushroom stem/cap + expanding ground shockwave ring on Tactical-Nuke / Nuke blasts!
+        if (ex.isNuke) {
+            float ringR = ex.radius * (0.28f + 0.92f * std::sqrt(t));
+            float ringAlpha = invT * 0.78f;
+            glm::vec3 ringCol = glm::mix(glm::vec3(1.8f, 3.4f, 1.6f), ex.color * 4.5f, t);
+            const int ringSegs = 20;
+            for (int rs = 0; rs < ringSegs; ++rs) {
+                float a0 = (float(rs) / float(ringSegs)) * 6.2831853f;
+                float a1 = (float(rs + 1) / float(ringSegs)) * 6.2831853f;
+                glm::vec3 rp0 = ex.pos + glm::vec3(std::cos(a0) * ringR, 0.45f, std::sin(a0) * ringR);
+                glm::vec3 rp1 = ex.pos + glm::vec3(std::cos(a1) * ringR, 0.45f, std::sin(a1) * ringR);
+                AppendBeamShaft(vfxVertices_, rp0, rp1, ringCol, 6.5f * ringAlpha, 0.34f * (0.6f + 0.5f * invT), camPos);
+            }
+            // Mushroom stem + glowing crown cap rising high above the crater
+            float stemH = ex.radius * (0.45f + 0.95f * std::sqrt(t));
+            for (int sk = 0; sk < 4; ++sk) {
+                float frac = float(sk + 1) / 4.0f;
+                glm::vec3 sp = ex.pos + glm::vec3(0.0f, stemH * frac, 0.0f);
+                AppendRadialPuff(vfxVertices_, sp, coreRad * (0.55f - 0.10f * frac),
+                                 glm::mix(glm::vec3(2.8f, 2.2f, 0.9f), ex.color * 3.0f, frac), invT * 0.72f, camPos);
+            }
+            glm::vec3 capCenter = ex.pos + glm::vec3(0.0f, stemH + coreRad * 0.45f, 0.0f);
+            for (int ck = 0; ck < 6; ++ck) {
+                float ca = float(ck) * 1.0472f + float(ei);
+                glm::vec3 cp = capCenter + glm::vec3(std::cos(ca) * coreRad * 0.85f, std::sin(ca * 2.0f) * 0.45f, std::sin(ca) * coreRad * 0.85f);
+                AppendRadialPuff(vfxVertices_, cp, coreRad * 0.95f,
+                                 glm::mix(glm::vec3(3.2f, 2.8f, 1.4f), ex.color * 4.2f, 0.45f), invT * 0.80f, camPos);
+            }
+        }
 
         // Towering dark charcoal volumetric smoke plume billowing high above the blast!
         int smokeCount = ex.isNuke ? 7 : 6;

@@ -70,6 +70,7 @@ std::string FindCompanionTexture(const std::filesystem::path& dir, const std::st
         if (std::filesystem::exists(p) && std::filesystem::is_directory(p)) searchDirs.push_back(p);
     };
     pushIfDir(dir / "variants_tex");
+    pushIfDir(dir / "variants" / "2k");
     pushIfDir(dir / "variants");
     pushIfDir(dir / "damaged");
     pushIfDir(dir / "hulk");
@@ -383,6 +384,13 @@ bool AssetLoader::LoadGLTF(const std::string& path,
                                 mKey = mKey.substr(0, mKey.size() - 4);
                             }
                             matHcm = FindCompanionTexture(dir, mKey, "_hcm");
+                            if (matHcm.empty()) {
+                                // Handle primary cab/hull sets whose HCM sits at <asset>_hcm.png (e.g. sov_demo_truck_CAB -> sov_demo_truck_hcm.png)
+                                std::string mKeyLow = ToLowerAscii(mKey);
+                                if (mKeyLow.size() > 4 && mKeyLow.compare(mKeyLow.size() - 4, 4, "_cab") == 0) {
+                                    matHcm = FindCompanionTexture(dir, mKey.substr(0, mKey.size() - 4), "_hcm");
+                                }
+                            }
                         }
                         if (!matHcm.empty()) {
                             hcmId = texMgr.LoadTexture(matHcm, false);

@@ -45,6 +45,7 @@ struct Entity {
     float cloakShimmerTimer = 0.0f;// > 0 = blue-gold optical cloak/ambush reveal shimmer burst!
     float ironCurtainTimer = 0.0f; // > 0 = Soviet Iron Curtain invulnerability shield active!
     float siloLaunchTimer = 0.0f;  // > 0 = sov_nuke_silo doors open + MISSILE_0 vertical launch!
+    bool  demoDetonated = false;   // guards sov_demo_truck tactical-nuke single detonation!
 
     // Production Building Rally Point
     bool      hasRallyPoint = false;
@@ -189,6 +190,8 @@ public:
     void InitBridgeDestructionShowcase();
     void InitCoastalHarborShowcase();
     void InitSentryHarborShowcase();
+    void InitDemoTruckShowcase();
+    bool DetonateDemoTruck(uint32_t entityId);
     bool RunGameplaySelfTest(std::string& outReport);
 
     void SetEventLog(std::vector<BattleAudioEvent>* log) { eventLog_ = log; }

@@ -16,6 +16,7 @@ enum class SfxType {
     PrismBeam,
     Explosion,
     NukeBlast,
+    DemoDetonate,
     KirovBomb,
     ChronoWarp,
     TerrorDrone,

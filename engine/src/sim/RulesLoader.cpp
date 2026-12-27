@@ -93,6 +93,8 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
          1400, 5.5f, 1150.0f, 5.2f, 2.8f, 4.1f, 0, WeaponKind::Bullet, 18.0f, 14.0f, 0.7f, false, true, true, true, false, false, 0.0f, "sov_war_factory"},
         {"sov_terror_drone", "DRON", "Terror Drone", Faction::Soviet, UnitCategory::Vehicle,
          500, 3.2f, 120.0f, 11.5f, 1.45f, 2.15f, 0, WeaponKind::Parasite, 110.0f, 7.5f, 0.65f, false, true, false, false, false, false, 0.0f, "sov_war_factory"},
+        {"sov_demo_truck", "DTRUCK", "Demolition Truck", Faction::Soviet, UnitCategory::Vehicle,
+         1500, 6.5f, 180.0f, 7.4f, 2.5f, 3.1f, 0, WeaponKind::Demolition, 1200.0f, 5.5f, 1.0f, false, true, false, false, false, true, 0.0f, "sov_war_factory"},
         {"sov_rhino", "HTNK", "Rhino Heavy Tank", Faction::Soviet, UnitCategory::Vehicle,
          900, 4.5f, 480.0f, 6.6f, 2.6f, 4.4f, 0, WeaponKind::Cannon, 74.0f, 23.0f, 1.60f, false, true, true, false, false, false, 0.0f, "sov_war_factory"},
         {"sov_tesla_tank", "TTNK", "Tesla Tank", Faction::Soviet, UnitCategory::Vehicle,

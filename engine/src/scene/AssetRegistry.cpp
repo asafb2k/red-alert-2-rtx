@@ -738,7 +738,7 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
                     // Consistent real-world RTS tank proportions (Apocalypse largest king tank, Terror Drone sleek 2.85m!)
                     float desiredLen = (def.id == "sov_apocalypse")   ? 6.8f
                                      : (def.id == "sov_terror_drone") ? 2.85f
-                                     : (def.isHarvester ? 6.2f
+                                     : (def.isHarvester || def.id == "sov_demo_truck" ? 6.2f
                                      : ((def.id == "sov_v3") ? 6.0f : 5.3f));
                     scale = std::clamp(desiredLen / maxXZ, 0.25f, 3.0f);
                 } else if (maxXZ > 0.1f && (maxXZ < targetDiam * 0.55f || maxXZ > targetDiam * maxRatio)) {

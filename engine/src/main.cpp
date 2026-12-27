@@ -96,6 +96,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--bridge-proof") { cfg.bridgeProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--harbor-proof") { cfg.harborProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--sentry-harbor-proof") { cfg.sentryHarborProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--demotruck-proof") { cfg.demoTruckProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -356,7 +357,15 @@ int main(int argc, char** argv) {
                 RA2R_ERROR("Gameplay self-test FAILED!");
                 return 3;
             }
-            if (cfg.sentryHarborProof) {
+            if (cfg.demoTruckProof) {
+                sim.InitDemoTruckShowcase();
+                // Hero 4K framing showcasing Gold #36 sov_demo_truck v2.4 charging west across the bridge,
+                // Iron-Curtained Demo Truck behind it, and live Cherenkov tactical-nuke mushroom detonation on Allied flank!
+                scene.Camera().target   = {-3.0f, 2.2f, -2.5f};
+                scene.Camera().distance = 40.0f;
+                scene.Camera().pitchDeg = 33.5f;
+                scene.Camera().yawDeg   = 8.0f;
+            } else if (cfg.sentryHarborProof) {
                 sim.InitSentryHarborShowcase();
                 // Dramatic 4K close-mid hero framing on Gold #35 sov_sentry_gun v1.6 firing twin Vulcan tracers
                 // across the Soviet Coastal Harbor Basin South Causeway Bridgehead!
@@ -930,8 +939,9 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof);
         if (cfg.sentryHarborProof) hudState.preferredBuildTab = 1; // DEF tab showing Soviet Sentry Gun cameo!
+        if (cfg.demoTruckProof)    hudState.preferredBuildTab = 3; // VEH tab showing Soviet Demolition Truck cameo!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
                 // Showcase live 3D snapped 5.0m building placement grid on Arctic Snow proof capture!
@@ -1021,7 +1031,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.sentryHarborProof) {
+                if (cfg.demoTruckProof) {
+                    proofName = "/proof_demotruck_4k.png";
+                } else if (cfg.sentryHarborProof) {
                     proofName = "/proof_sentry_harbor_4k.png";
                 } else if (cfg.harborProof) {
                     proofName = "/proof_coastal_harbor_4k.png";

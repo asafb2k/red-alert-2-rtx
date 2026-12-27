@@ -571,6 +571,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnEntity("sov_war_miner",       Faction::Soviet, { 40.5f, -35.5f}, -0.8f);
         SpawnEntity("sov_terror_drone",    Faction::Soviet, { 28.5f, -29.0f}, -kPi * 0.5f);
         SpawnEntity("sov_terror_drone",    Faction::Soviet, { 28.5f,  29.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_demo_truck",      Faction::Soviet, { 34.5f, -24.0f}, -kPi * 0.5f);
         SpawnEntity("sov_rhino",           Faction::Soviet, { 28.5f, -24.0f}, -kPi * 0.5f);
         SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 28.5f,  24.0f}, -kPi * 0.5f);
         SpawnEntity("sov_apocalypse",      Faction::Soviet, { 34.0f,   0.0f}, -kPi * 0.5f);
@@ -623,6 +624,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     SpawnEntity("sov_war_miner",       Faction::Soviet, { 31.5f, -34.5f}, -0.8f);
     SpawnEntity("sov_terror_drone",    Faction::Soviet, { 20.5f,  -5.2f}, -kPi * 0.5f);
     SpawnEntity("sov_terror_drone",    Faction::Soviet, { 20.5f,   5.2f}, -kPi * 0.5f);
+    SpawnEntity("sov_demo_truck",      Faction::Soviet, { 27.5f,  -5.5f}, -kPi * 0.5f);
     SpawnEntity("sov_rhino",           Faction::Soviet, { 23.0f,  -2.2f}, -kPi * 0.5f);
     SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 23.0f,   2.2f}, -kPi * 0.5f);
     SpawnEntity("sov_apocalypse",      Faction::Soviet, { 33.0f,   0.0f}, -kPi * 0.5f);
@@ -1417,7 +1419,10 @@ void Simulation::OrderDeploy(const std::vector<uint32_t>& ids) {
         const UnitDef* d = rules_.Find(e->defId);
         if (!d || !d->canDeploy) continue;
 
-        if (e->defId == "all_mcv" || e->defId == "sov_mcv") {
+        if (e->defId == "sov_demo_truck") {
+            // Manual Tactical-Nuke Detonation on Deploy [D]!
+            if (DetonateDemoTruck(e->id)) toggled = true;
+        } else if (e->defId == "all_mcv" || e->defId == "sov_mcv") {
             // Deploy MCV -> Construction Yard on clear ground!
             if (map_.IsBuildable(e->pos.x, e->pos.z, 4.5f)) {
                 std::string cyId = (e->faction == Faction::Allies) ? "all_conyard" : "sov_conyard";
@@ -1727,6 +1732,10 @@ void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos,
         int enemyF = 1 - (static_cast<int>(target.faction) % 2);
         players_[enemyF].unitsDestroyed++;
 
+        // Authentic RA2 Volatile Cargo: destroyed Demolition Truck triggers full tactical-nuke blast!
+        if (target.defId == "sov_demo_truck" && !target.demoDetonated) {
+            DetonateDemoTruck(target.id);
+        }
         // Award unit veterancy to the attacker (1 kill = Veteran ^, 3 kills = Elite ***)!
         if (attackerId != 0) {
             if (Entity* atk = FindEntity(attackerId)) {
@@ -2122,6 +2131,9 @@ void Simulation::UpdateEntities(float dt) {
                 ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
                 if (audio_) audio_->PlaySfx(SfxType::PrismBeam, muzzle, 0.60f);
                 LogEvent("prism_beam", muzzle, 1.15f);
+            } else if (def->weapon == WeaponKind::Demolition) {
+                // Authentic RA2 Demolition Truck: detonates tactical-nuke warhead upon reaching target!
+                DetonateDemoTruck(e.id);
             } else if (def->weapon == WeaponKind::Parasite) {
                 // Authentic RA2 Soviet Terror Drone Leap/Burrow-Parasite & Anti-Infantry Melee!
                 beams_.push_back({muzzle, hitPos, {1.0f, 0.18f, 0.14f}, 0.10f, 7.5f, 0.0f, 0.24f, true});
@@ -2786,6 +2798,92 @@ void Simulation::InitSentryHarborShowcase() {
     RA2R_INFO("Simulation: Gold #35 sov_sentry_gun Coastal Harbor Showcase initialized (Twin Vulcan Tracers + _D/_HULK)");
 }
 
+bool Simulation::DetonateDemoTruck(uint32_t entityId) {
+    Entity* truck = nullptr;
+    for (auto& e : entities_) {
+        if (e.id == entityId) { truck = &e; break; }
+    }
+    if (!truck || truck->demoDetonated) return false;
+
+    truck->demoDetonated = true;
+    glm::vec3 epic = truck->pos;
+    Faction fac = truck->faction;
+    uint32_t selfId = truck->id;
+
+    // Immediately swap into charred sov_demo_truck_HULK.glb wreck!
+    truck->hp = 0.0f;
+    truck->isHulk = true;
+    truck->hulkTimer = 35.0f;
+    truck->selected = false;
+    truck->path.clear();
+    truck->waypoints.clear();
+    truck->targetEntityId = 0;
+
+    // Massive Tactical-Nuke AoE Blast (radius = 12.0 m, 1200 peak damage -> obliterates Prism Towers & armor!)
+    constexpr float kBlastR = 12.0f;
+    constexpr float kPeakDmg = 1200.0f;
+    std::vector<uint32_t> victimIds;
+    for (const auto& e : entities_) {
+        if (e.id == selfId || e.isHulk) continue;
+        float d = glm::length(glm::vec2(e.pos.x - epic.x, e.pos.z - epic.z));
+        if (d <= kBlastR) victimIds.push_back(e.id);
+    }
+    for (uint32_t vid : victimIds) {
+        if (Entity* v = FindEntity(vid)) {
+            float d = glm::length(glm::vec2(v->pos.x - epic.x, v->pos.z - epic.z));
+            float falloff = std::clamp(1.0f - (d / kBlastR) * 0.65f, 0.35f, 1.0f);
+            // Allied/enemy friendly-fire reduced slightly for player feel; full 750 dmg on hostiles!
+            float facMult = (v->faction == fac) ? 0.35f : 1.0f;
+            ApplyDamage(*v, kPeakDmg * falloff * facMult, v->pos + glm::vec3(0, 1.2f, 0), selfId);
+        }
+    }
+    if (BattlefieldMap::IsOnBridge(epic.x, epic.z)) {
+        DamageBridge(kPeakDmg, epic + glm::vec3(0, 1.0f, 0));
+    }
+
+    // Blinding white-emerald-amber miniature mushroom fireball + expanding shockwave ring + scorch crater!
+    map_.PaintScorchCrater(epic.x, epic.z, 6.2f, 1.0f);
+    explosions_.push_back({epic + glm::vec3(0.0f, 0.6f, 0.0f), {0.38f, 1.0f, 0.48f}, 10.5f, 0.0f, 2.2f, true});
+    explosions_.push_back({epic + glm::vec3(0.0f, 1.8f, 0.0f), {1.0f, 0.78f, 0.25f},  6.5f, 0.0f, 1.6f, false});
+    beams_.push_back({epic + glm::vec3(0.0f, 0.2f, 0.0f), epic + glm::vec3(0.0f, 18.0f, 0.0f),
+                      {0.48f, 1.0f, 0.58f}, 0.28f, 11.5f, 0.0f, 0.65f, false});
+    popups_.push_back({epic + glm::vec3(0.0f, 5.5f, 0.0f), "TACTICAL NUKE!", {0.38f, 1.0f, 0.50f}, 0.0f, 2.8f});
+    PushAlert("DEMOLITION TRUCK DETONATED", {0.42f, 1.0f, 0.48f}, SfxType::DemoDetonate, true, {epic.x, epic.z}, true);
+    if (audio_) audio_->PlaySfx(SfxType::DemoDetonate, epic, 0.90f);
+    LogEvent("nuke_impact", epic, 1.8f);
+    return true;
+}
+
+void Simulation::InitDemoTruckShowcase() {
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    // 1. Hero Gold #36 Soviet Demolition Truck v2.4 (Intact) charging west across the central steel truss bridge!
+    uint32_t dtHero = SpawnEntity("sov_demo_truck", Faction::Soviet, {0.5f, -1.8f}, -kPi * 0.5f);
+    if (Entity* e = FindEntity(dtHero)) { e->wheelRollRad = 1.4f; }
+    // 2. Iron-Curtained Soviet Demolition Truck charging invulnerably right behind it!
+    uint32_t dtIron = SpawnEntity("sov_demo_truck", Faction::Soviet, {8.2f,  2.1f}, -kPi * 0.5f);
+    if (Entity* e = FindEntity(dtIron)) { e->ironCurtainTimer = 15.0f; e->wheelRollRad = 2.6f; }
+    // 3. Battle-scarred _D Demolition Truck on east bridgehead approach!
+    uint32_t dtDmg = SpawnEntity("sov_demo_truck", Faction::Soviet, {15.5f, -2.0f}, -kPi * 0.5f);
+    if (Entity* e = FindEntity(dtDmg)) { e->hp = e->maxHp * 0.38f; }
+
+    // 4. Live Cherenkov Tactical-Nuke Detonation erupting on the Allied west bridgehead flank!
+    //    (Leaves charred sov_demo_truck_HULK.glb + scorched crater + miniature emerald-amber mushroom fireball + shockwave ring!)
+    uint32_t dtBlast = SpawnEntity("sov_demo_truck", Faction::Soviet, {-13.5f, -7.8f}, -kPi * 0.65f);
+    DetonateDemoTruck(dtBlast);
+    // Advance explosion age slightly (0.35s) so the miniature mushroom cap & expanding emerald-gold shockwave ring are in peak bloom!
+    for (auto& ex : explosions_) ex.age = 0.35f;
+
+    // Allied Prism Tower firing in vain at the Iron-Curtained Demo Truck!
+    glm::vec3 ptS(-16.0f, BattlefieldMap::HeightAt(-16.0f, 8.8f) + 7.2f, 8.8f);
+    beams_.push_back({ptS, {8.2f, 2.2f, 2.1f}, {1.0f, 0.90f, 0.48f}, 0.20f, 10.5f, 0.0f, 3.0f, false});
+
+    for (auto& e : entities_) e.fireTimer = 10.0f;
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #36 sov_demo_truck Showcase initialized (6x6 Charge + Iron Curtain + Live Tactical-Nuke Detonation)");
+}
+
 bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     InitSkirmish(Faction::Allies);
     bool allOk = true;
@@ -3357,17 +3455,17 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     log += spdOk ? "[PASS] Game Speed 0.5x/1x/2x & Photo/Cinematic Camera Modes\n"
                  : "[FAIL] Game Speed Scaling\n";
 
-    // 33. Test Full Procedural 48kHz Stereo Audio Palette Coverage (All 23 SfxTypes Offline MixFrames)!
+    // 33. Test Full Procedural 48kHz Stereo Audio Palette Coverage (All 24 SfxTypes Offline MixFrames)!
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (23/23 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (24/24 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
-    bool ready4k = !entities_.empty() && rules_.AllDefs().size() >= 37;
+    bool ready4k = !entities_.empty() && rules_.AllDefs().size() >= 38;
     allOk = allOk && ready4k;
-    log += ready4k ? "[PASS] Clean Zero-Error 4K Frame State & 37-Element Roster Verified\n"
+    log += ready4k ? "[PASS] Clean Zero-Error 4K Frame State & 38-Element Roster Verified\n"
                    : "[FAIL] 4K Frame State Readiness\n";
 
     // 35. Test Multi-Map Lobby Switch (River Crossing <-> Coastal Harbor Basin) + QuickSave Map Parity!
@@ -3467,6 +3565,62 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && navalOk;
     log += navalOk ? "[PASS] Coastal Harbor MoveDomain::Naval Deep-Water Pathfinding\n"
                    : "[FAIL] Coastal Harbor MoveDomain::Naval Deep-Water Pathfinding\n";
+
+    // 39. Test Gold #36 sov_demo_truck (DTRUCK) 6x6 Drive + Tactical-Nuke Detonation AoE + _HULK + Manual [D]!
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    uint32_t dtId = SpawnEntity("sov_demo_truck", Faction::Soviet, {16.0f, -48.0f}, -kPi * 0.5f);
+    uint32_t allTgt1 = SpawnEntity("all_grizzly", Faction::Allies, { 2.0f, -48.0f}, kPi * 0.5f);
+    uint32_t allTgt2 = SpawnEntity("all_gi",      Faction::Allies, { 0.0f, -46.0f}, kPi * 0.5f);
+    if (Entity* t1 = FindEntity(allTgt1)) t1->fireTimer = 10.0f;
+    if (Entity* t2 = FindEntity(allTgt2)) t2->fireTimer = 10.0f;
+    OrderAttack({dtId}, allTgt1);
+    bool rolled6x6 = false;
+    bool detonatedOnTarget = false;
+    for (int step = 0; step < 60; ++step) {
+        Tick(0.05f);
+        for (const auto& e : entities_) {
+            if (e.id == dtId) {
+                if (e.wheelRollRad > 1.0f) rolled6x6 = true;
+                if (e.demoDetonated && e.isHulk) detonatedOnTarget = true;
+            }
+        }
+        if (detonatedOnTarget) break;
+    }
+    bool aoeObliterated = (FindEntity(allTgt1) == nullptr) && (FindEntity(allTgt2) == nullptr);
+    // Also verify manual Deploy [D] detonation!
+    uint32_t dtManual = SpawnEntity("sov_demo_truck", Faction::Soviet, {22.0f, -48.0f}, -kPi * 0.5f);
+    OrderDeploy({dtManual});
+    bool manualDetOk = false;
+    for (const auto& e : entities_) if (e.id == dtManual && e.demoDetonated && e.isHulk) manualDetOk = true;
+    bool demoOk = rolled6x6 && detonatedOnTarget && aoeObliterated && manualDetOk;
+    allOk = allOk && demoOk;
+    log += demoOk ? "[PASS] Gold #36 sov_demo_truck (DTRUCK) 6x6 Drive + Tactical-Nuke Detonation AoE + _HULK\n"
+                  : "[FAIL] Gold #36 sov_demo_truck Drive / Detonation / _HULK\n";
+
+    // 40. Test Iron-Curtained Demo Truck Invulnerable Charge Straight Into Allied Prism Tower!
+    // (Both staged on dry open West Bank clearing z=-48m, zero river obstacle!)
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    uint32_t dtIC = SpawnEntity("sov_demo_truck", Faction::Soviet, {-16.0f, -48.0f}, -kPi * 0.5f);
+    uint32_t ptEnemy = SpawnEntity("all_prism_tower", Faction::Allies, {-30.0f, -48.0f}, 0.0f);
+    TriggerSuperweapon(SuperweaponKind::IronCurtain, {-16.0f, -48.0f});
+    Entity* icPtr = FindEntity(dtIC);
+    float icHp0 = icPtr ? icPtr->hp : 180.0f;
+    if (icPtr) ApplyDamage(*icPtr, 500.0f, icPtr->pos); // Prism Tower blast blocked 100%!
+    bool blocked500 = (icPtr && icPtr->ironCurtainTimer > 10.0f && std::fabs(icPtr->hp - icHp0) < 0.01f);
+    OrderAttack({dtIC}, ptEnemy);
+    bool icReachedAndBlew = false;
+    for (int step = 0; step < 60; ++step) {
+        Tick(0.05f);
+        for (const auto& e : entities_) {
+            if (e.id == dtIC && e.demoDetonated && e.isHulk) icReachedAndBlew = true;
+        }
+        if (icReachedAndBlew) break;
+    }
+    bool prismWrecked = (FindEntity(ptEnemy) == nullptr);
+    bool icChargeOk = blocked500 && icReachedAndBlew && prismWrecked;
+    allOk = allOk && icChargeOk;
+    log += icChargeOk ? "[PASS] Iron-Curtained Demo Truck Invulnerable Charge\n"
+                      : "[FAIL] Iron-Curtained Demo Truck Charge\n";
 
     outReport = log;
     return allOk;
