@@ -925,7 +925,24 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 } else {
                     loc = loc * glm::rotate(glm::mat4(1), e.rotorSpinRad, {0, 0, 1});
                 }
-            } else if (u.find("CRANE") != std::string::npos && e.defId != "sov_mcv" && !e.isHulk && !e.lowPower) {
+            } else if (u.find("ROTATOR") != std::string::npos && e.defId == "all_gap_generator") {
+                // Gold #42 Allied Gap Generator: smooth 4.0s/rev ROTATOR_0 spin while powered (freezes cleanly on Low Power!)
+                loc = loc * glm::rotate(glm::mat4(1), e.gapRotatorRad, {0, 1, 0});
+            } else if (e.defId == "all_service_depot" && !e.isHulk && !e.lowPower &&
+                       (u == "CRANE_0" || u == "ARM_BASE" || u == "ARM_LOWER" || u == "ARM_UPPER" || u == "ARM_WRIST")) {
+                // Gold #41 Allied Service Depot: articulated robotic welding arm slews & dips actively while repairing!
+                if (u == "CRANE_0") {
+                    float yaw = e.depotRepairActive ? (std::sin(timeSec * 2.6f + float(e.id)) * 0.42f)
+                                                    : (std::sin(timeSec * 0.55f + float(e.id)) * 0.12f);
+                    loc = loc * glm::rotate(glm::mat4(1), yaw, {0, 1, 0});
+                } else if (u == "ARM_UPPER") {
+                    float dip = e.depotRepairActive ? (-0.18f + std::sin(timeSec * 4.2f) * 0.08f) : 0.0f;
+                    loc = loc * glm::rotate(glm::mat4(1), dip, {1, 0, 0});
+                } else if (u == "ARM_WRIST") {
+                    float wag = e.depotRepairActive ? (std::sin(timeSec * 8.0f) * 0.22f) : 0.0f;
+                    loc = loc * glm::rotate(glm::mat4(1), wag, {0, 1, 0});
+                }
+            } else if (u.find("CRANE") != std::string::npos && e.defId != "sov_mcv" && e.defId != "all_service_depot" && !e.isHulk && !e.lowPower) {
                 loc = loc * glm::rotate(glm::mat4(1), std::sin(timeSec * 0.45f + float(e.id)) * 0.35f, {0, 1, 0});
             } else if ((u.find("RADAR") != std::string::npos || u.find("DISH") != std::string::npos ||
                         u.find("CHRONO") != std::string::npos || (u.find("RING") != std::string::npos && e.defId != "sov_mcv")) &&
@@ -1115,6 +1132,65 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 gpuLights_.push_back({{beaconP.x, beaconP.y + 0.4f, beaconP.z, 24.0f},
                                       {0.35f, 0.78f, 1.0f, 18.0f * blink},
                                       {0.6f, 1.0f, 0.0f, 0.0f}});
+            } else if (e.defId == "all_service_depot" && e.depotRepairActive) {
+                // Gold #41 Allied Service Depot: blazing golden-white robotic welding sparks + warm RT arc light on REPAIR_PAD!
+                glm::vec3 weldP = e.pos + glm::vec3(1.78f, 1.55f, 1.02f);
+                for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                    if (model->nodes[ni].name == "ARM_WRIST") { weldP = glm::vec3(nodeW[ni][3]); break; }
+                }
+                float flk = 0.65f + 0.35f * std::sin(timeSec * 48.0f + float(e.id));
+                AppendRadialPuff(vfxVertices_, weldP, 0.58f * flk, glm::vec3(3.8f, 2.9f, 1.2f), 0.92f, camPos);
+                uint32_t wSeed = static_cast<uint32_t>(timeSec * 24.0f) + e.id * 59u;
+                for (int sk = 0; sk < 6; ++sk) {
+                    float ang = float((wSeed + sk * 61u) % 360u) * 0.017453f;
+                    float el  = 0.15f + 0.55f * Hash1(wSeed + uint32_t(sk * 17));
+                    glm::vec3 tip = weldP + glm::vec3(std::cos(ang) * 1.45f, el * 1.15f - 0.55f, std::sin(ang) * 1.45f);
+                    AppendBeamShaft(vfxVertices_, weldP, tip, glm::vec3(1.0f, 0.86f, 0.34f), 6.2f * flk, 0.042f, camPos);
+                }
+                if (gpuLights_.size() < 28) {
+                    gpuLights_.push_back({{weldP.x, weldP.y + 0.5f, weldP.z, 18.0f},
+                                          {1.0f, 0.82f, 0.36f, 26.0f * flk},
+                                          {0.45f, 1.0f, 0.0f, 0.0f}});
+                }
+            } else if (e.defId == "all_gap_generator") {
+                // Gold #42 Allied Gap Generator: cobalt emitter crown pulse + crisp translucent 35m tactical Gap Shroud perimeter ring!
+                glm::vec3 crownP = e.pos + glm::vec3(0.0f, 10.45f, 0.0f);
+                for (size_t ni = 0; ni < model->nodes.size(); ++ni) {
+                    if (model->nodes[ni].name == "FX_GAP_0") { crownP = glm::vec3(nodeW[ni][3]); break; }
+                }
+                float pulse = 0.78f + 0.22f * std::sin(timeSec * 4.5f + float(e.id));
+                AppendRadialPuff(vfxVertices_, crownP, 0.85f * pulse, glm::vec3(0.32f, 1.45f, 3.2f), 0.52f * pulse, camPos);
+                if (gpuLights_.size() < 28) {
+                    gpuLights_.push_back({{crownP.x, crownP.y + 0.2f, crownP.z, 26.0f},
+                                          {0.20f, 0.62f, 1.0f, 20.0f * pulse},
+                                          {0.65f, 1.0f, 0.0f, 0.0f}});
+                }
+                // Crisp subtle translucent cobalt tactical Gap Shroud perimeter ring (R=35m, zero PBR washout on units inside!)
+                const float rOuter = Simulation::GAP_SHROUD_RADIUS;
+                const int segs = 48;
+                glm::vec3 shroudCol(0.18f, 0.68f, 1.0f);
+                for (int s = 0; s < segs; ++s) {
+                    if ((s % 2) == 1) continue; // crisp dashed tactical perimeter!
+                    float a0 = (float(s) / float(segs)) * 6.2831853f + timeSec * 0.06f;
+                    float a1 = (float(s + 1) / float(segs)) * 6.2831853f + timeSec * 0.06f;
+                    float x0 = e.pos.x + std::cos(a0) * rOuter, z0 = e.pos.z + std::sin(a0) * rOuter;
+                    float x1 = e.pos.x + std::cos(a1) * rOuter, z1 = e.pos.z + std::sin(a1) * rOuter;
+                    float y0 = std::max(BattlefieldMap::HeightAt(x0, z0), BattlefieldMap::WATER_LEVEL) + 0.26f;
+                    float y1 = std::max(BattlefieldMap::HeightAt(x1, z1), BattlefieldMap::WATER_LEVEL) + 0.26f;
+                    AppendBeamShaft(vfxVertices_, {x0, y0, z0}, {x1, y1, z1}, shroudCol, 2.4f * pulse, 0.14f, camPos);
+                }
+                // Subtle shimmering inner radar-jammer harmonic ring (R=7.2m around tower base)
+                for (int s = 0; s < 24; ++s) {
+                    float a0 = (float(s) / 24.0f) * 6.2831853f - timeSec * 0.35f;
+                    float a1 = (float(s + 1) / 24.0f) * 6.2831853f - timeSec * 0.35f;
+                    float rH = 6.2f + std::fmod(timeSec * 2.2f, 4.5f);
+                    float hf = std::clamp(1.0f - (rH - 6.2f) / 4.5f, 0.0f, 1.0f);
+                    float x0 = e.pos.x + std::cos(a0) * rH, z0 = e.pos.z + std::sin(a0) * rH;
+                    float x1 = e.pos.x + std::cos(a1) * rH, z1 = e.pos.z + std::sin(a1) * rH;
+                    float y0 = std::max(BattlefieldMap::HeightAt(x0, z0), BattlefieldMap::WATER_LEVEL) + 0.22f;
+                    float y1 = std::max(BattlefieldMap::HeightAt(x1, z1), BattlefieldMap::WATER_LEVEL) + 0.22f;
+                    AppendBeamShaft(vfxVertices_, {x0, y0, z0}, {x1, y1, z1}, shroudCol, 1.9f * hf, 0.08f, camPos);
+                }
             } else if (e.defId == "all_chronosphere") {
                 float p = 0.85f + 0.25f * std::sin(timeSec * 5.0f);
                 gpuLights_.push_back({{e.pos.x, e.pos.y + 6.5f, e.pos.z, 26.0f},

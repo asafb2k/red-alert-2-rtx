@@ -129,6 +129,11 @@ struct Entity {
     float    surfaceAttackTimer = 0.0f;  // stays surfaced while engaging / firing torpedoes
     float    sonarRevealedTimer = 0.0f;  // > 0 = revealed by enemy active Sonar Ping (targetable while submerged!)
     float    sonarPingTimer = 1.5f;      // periodic active sonar pulse timer for naval/shoreline detectors
+
+    // Gold #41 Service Depot (GADEPT) & Gold #42 Gap Generator (GAGAP) live animation state
+    bool     depotRepairActive = false;  // true while welding/purging a friendly vehicle on REPAIR_PAD
+    float    depotRepairSfxTimer = 0.0f; // periodic welding arc sound timer
+    float    gapRotatorRad = 0.0f;       // smooth ROTATOR_0 spin angle while powered (freezes on Low Power!)
 };
 
 struct ActiveSonarRing {
@@ -278,6 +283,10 @@ public:
     void InitTyphoonProofShowcase();
     void InitSonarProofShowcase();
     void InitMcvProofShowcase();
+    void InitDepotGapProofShowcase();
+    static constexpr float GAP_SHROUD_RADIUS = 35.0f;
+    glm::vec2 ServiceDepotPadPos(const Entity& depot) const;
+    bool IsHiddenByGapGenerator(Faction viewerFaction, glm::vec2 worldXZ) const;
     int  EmitSonarPing(Faction emitterFaction, glm::vec2 centerXZ, float radius = 26.0f);
     const std::vector<ActiveSonarRing>& SonarRings() const { return sonarRings_; }
     UnitStance CycleStance(const std::vector<uint32_t>& ids);

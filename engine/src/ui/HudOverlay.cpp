@@ -699,7 +699,17 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
                         IM_COL32(255, 220, 80, 255), "LOW POWER - RADAR OFFLINE");
         }
 
-        // Camera viewport frustum box on radar
+        // Camera viewport frustum box on radar + powered friendly Gap Generator 35m shroud domes!
+        for (const auto& ge : sim.Entities()) {
+            if (ge.isHulk || ge.lowPower || ge.buildProgress < 0.99f || ge.defId != "all_gap_generator") continue;
+            if (ge.faction != state.playerFaction) continue;
+            float gx = (ge.pos.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            float gz = (ge.pos.z + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+            float gr = (Simulation::GAP_SHROUD_RADIUS / BattlefieldMap::WORLD_SIZE) * mapSz;
+            ImVec2 gp(mapOrigin.x + gx * mapSz, mapOrigin.y + gz * mapSz);
+            dl->AddCircleFilled(gp, gr, IM_COL32(28, 120, 245, 36), 32);
+            dl->AddCircle(gp, gr, IM_COL32(72, 188, 255, 195), 32, 1.4f * scale);
+        }
         float cx = (scene.Camera().target.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
         float cz = (scene.Camera().target.z + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
         ImVec2 cp(mapOrigin.x + cx * mapSz, mapOrigin.y + cz * mapSz);
@@ -1252,6 +1262,14 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
         } else if (def->isHarvester) {
             snprintf(stBuf, sizeof(stBuf), "CARGO: $%d %s", int(lead->cargoCredits), lead->cargoHasGems ? "GEMS" : "ORE");
             stCol = lead->cargoHasGems ? IM_COL32(210, 120, 255, 255) : IM_COL32(255, 210, 68, 255);
+        } else if (lead->defId == "all_service_depot") {
+            snprintf(stBuf, sizeof(stBuf), "%s  |  PURGES TERROR DRONES",
+                     lead->depotRepairActive ? "REPAIR PAD: WELDING ACTIVE" : "REPAIR PAD: READY");
+            stCol = lead->depotRepairActive ? IM_COL32(255, 212, 68, 255) : IM_COL32(92, 238, 148, 255);
+        } else if (lead->defId == "all_gap_generator") {
+            snprintf(stBuf, sizeof(stBuf), "GAP SHROUD (R=35m): %s",
+                     lead->lowPower ? "LOW POWER - OFFLINE" : "ACTIVE [STEALTH DOME]");
+            stCol = lead->lowPower ? IM_COL32(255, 72, 62, 255) : IM_COL32(82, 205, 255, 255);
         } else if (def->category == UnitCategory::Building || def->category == UnitCategory::Defense) {
             snprintf(stBuf, sizeof(stBuf), "POWER %+d MW  |  %s", def->powerDelta, lead->lowPower ? "LOW POWER" : "ONLINE");
             stCol = lead->lowPower ? IM_COL32(255, 72, 62, 255) : IM_COL32(92, 238, 128, 255);

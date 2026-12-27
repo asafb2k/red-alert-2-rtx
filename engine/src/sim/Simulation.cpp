@@ -2401,6 +2401,66 @@ void Simulation::UpdateEntities(float dt) {
         }
 
         // 3. Movement along A* path + Shift+Right-Click Waypoint Queue + local separation + track ruts
+        if (e.defId == "all_gap_generator") {
+            // Gold #42 Allied Gap Generator: smooth 4.0s/rev ROTATOR_0 spin while powered (freezes on Low Power!)
+            if (!e.isHulk && !e.lowPower && e.buildProgress >= 0.99f) {
+                e.gapRotatorRad = std::fmod(e.gapRotatorRad + dt * 1.5707963f, 6.2831853f);
+            }
+        }
+        if (e.defId == "all_service_depot" && !e.isHulk && !e.selling && e.buildProgress >= 0.99f) {
+            // Gold #41 Allied Service Depot: active Vehicle Repair Pad + instant Soviet Terror Drone Removal!
+            e.depotRepairActive = false;
+            e.depotRepairSfxTimer = std::max(0.0f, e.depotRepairSfxTimer - dt);
+            glm::vec2 padXZ = ServiceDepotPadPos(e);
+            Entity* padVeh = nullptr;
+            float bestPadD = 8.5f;
+            for (auto* cand : active) {
+                if (cand->isHulk || cand->faction != e.faction || cand->category != UnitCategory::Vehicle) continue;
+                if (cand->hp >= cand->maxHp - 0.5f && !cand->infectedByDrone) continue;
+                float d = glm::length(glm::vec2(cand->pos.x, cand->pos.z) - padXZ);
+                if (d < bestPadD) {
+                    bestPadD = d;
+                    padVeh = cand;
+                }
+            }
+            if (padVeh) {
+                // Smoothly center idle damaged/infected vehicle onto the circular REPAIR_PAD!
+                if (padVeh->path.empty() && bestPadD > 0.35f && bestPadD < 6.5f) {
+                    glm::vec2 toPad = padXZ - glm::vec2(padVeh->pos.x, padVeh->pos.z);
+                    float step = std::min(bestPadD, dt * 3.8f);
+                    glm::vec2 dir = toPad / bestPadD;
+                    padVeh->pos.x += dir.x * step;
+                    padVeh->pos.z += dir.y * step;
+                    padVeh->pos.y = BattlefieldMap::HeightAt(padVeh->pos.x, padVeh->pos.z);
+                }
+                if (padVeh->infectedByDrone) {
+                    // Instant authentic RA2 Terror Drone Purge on Service Depot Repair Pad!
+                    padVeh->infectedByDrone = false;
+                    padVeh->parasiteTickTimer = 0.0f;
+                    e.depotRepairActive = true;
+                    explosions_.push_back({padVeh->pos + glm::vec3(0.0f, 1.4f, 0.0f), {1.0f, 0.78f, 0.24f}, 2.4f, 0.0f, 0.85f, false});
+                    popups_.push_back({padVeh->pos + glm::vec3(0.0f, 3.8f, 0.0f), "TERROR DRONE REMOVED!", {0.32f, 0.96f, 1.0f}, 0.0f, 2.8f});
+                    if (e.faction == playerFaction_) {
+                        PushAlert("TERROR DRONE REMOVED!", {0.32f, 0.96f, 1.0f}, SfxType::BuildComplete, true, padXZ, false);
+                    }
+                    if (audio_) audio_->PlaySfx(SfxType::Explosion, padVeh->pos, 0.55f);
+                }
+                auto& econ = players_[static_cast<int>(e.faction) % 2];
+                if (padVeh->hp < padVeh->maxHp && econ.credits > 0) {
+                    float heal = std::min(padVeh->maxHp - padVeh->hp, 65.0f * dt);
+                    int cost = std::max(1, static_cast<int>(std::round(heal * 0.25f)));
+                    if (econ.credits >= cost) {
+                        econ.credits -= cost;
+                        padVeh->hp = std::min(padVeh->maxHp, padVeh->hp + heal);
+                        e.depotRepairActive = true;
+                        if (e.depotRepairSfxTimer <= 0.0f) {
+                            e.depotRepairSfxTimer = 0.65f;
+                            if (audio_) audio_->PlaySfx(SfxType::UiClick, {padXZ.x, e.pos.y + 1.2f, padXZ.y}, 0.45f);
+                        }
+                    }
+                }
+            }
+        }
         if (e.sonarRevealedTimer > 0.0f) {
             e.sonarRevealedTimer = std::max(0.0f, e.sonarRevealedTimer - dt);
         }
@@ -2635,6 +2695,8 @@ void Simulation::UpdateEntities(float dt) {
                 float d = glm::length(glm::vec2(cand->pos.x - e.pos.x, cand->pos.z - e.pos.z));
                 // Submerged Typhoon Attack Sub is cloaked from surface acquisition unless sonar-revealed or within 9m close sonar!
                 if (cand->defId == "sov_typhoon" && cand->submergeDepth > 0.85f && cand->sonarRevealedTimer <= 0.0f && d > 9.0f) continue;
+                // Gold #42 Allied Gap Generator Shroud Dome (R=35m) hides friendly targets inside from distant enemy auto-target (>10m)!
+                if (IsHiddenByGapGenerator(e.faction, {cand->pos.x, cand->pos.z}) && d > 10.0f) continue;
                 if (d < bestD) {
                     bestD = d;
                     tgt = cand;
@@ -3133,7 +3195,38 @@ uint8_t Simulation::FogCell(Faction f, int gx, int gz) const {
     return fogGrid_[static_cast<int>(f) % 2][gz * FOG_RES + gx];
 }
 
+glm::vec2 Simulation::ServiceDepotPadPos(const Entity& depot) const {
+    // Local REPAIR_PAD socket in all_service_depot.glb sits at (+1.78, +1.02)
+    float c = std::cos(depot.headingRad);
+    float s = std::sin(depot.headingRad);
+    return {
+        depot.pos.x + 1.78f * c + 1.02f * s,
+        depot.pos.z - 1.78f * s + 1.02f * c
+    };
+}
+
+bool Simulation::IsHiddenByGapGenerator(Faction viewerFaction, glm::vec2 worldXZ) const {
+    if (viewerFaction == Faction::Neutral) return false;
+    bool insideEnemyGap = false;
+    for (const auto& g : entities_) {
+        if (g.isHulk || g.lowPower || g.buildProgress < 0.99f || g.defId != "all_gap_generator") continue;
+        if (g.faction == viewerFaction) continue;
+        if (glm::length(glm::vec2(g.pos.x, g.pos.z) - worldXZ) <= GAP_SHROUD_RADIUS) {
+            insideEnemyGap = true;
+            break;
+        }
+    }
+    if (!insideEnemyGap) return false;
+    // Close-range visual contact (< 10m) pierces the Gap Generator shroud just like classic RA2!
+    for (const auto& u : entities_) {
+        if (u.isHulk || u.faction != viewerFaction) continue;
+        if (glm::length(glm::vec2(u.pos.x, u.pos.z) - worldXZ) <= 10.0f) return false;
+    }
+    return true;
+}
+
 bool Simulation::IsVisibleTo(Faction f, glm::vec2 worldXZ) const {
+    if (IsHiddenByGapGenerator(f, worldXZ)) return false;
     float nx = (worldXZ.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
     float nz = (worldXZ.y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
     int gx = std::clamp(int(nx * FOG_RES), 0, FOG_RES - 1);
@@ -4031,6 +4124,61 @@ void Simulation::InitMcvProofShowcase() {
     beams_.push_back({tcN, {2.5f, 2.0f, -5.5f}, {0.22f, 0.80f, 1.0f}, 0.14f, 8.8f, 0.0f, 3.5f, true});
     UpdateFogOfWar();
     RA2R_INFO("Simulation: Gold #40 sov_mcv v2.5 (SMCV) Deploy & ConYard Unfold Proof Showcase initialized");
+}
+
+void Simulation::InitDepotGapProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+    players_[0].credits = 12500;
+
+    // Clear the sunlit western Allied base plaza so Gold #41 Service Depot & Gold #42 Gap Generator own the foreground cleanly!
+    entities_.erase(std::remove_if(entities_.begin(), entities_.end(), [](const Entity& e) {
+        if (e.faction == Faction::Allies && e.pos.x >= -46.0f && e.pos.x <= -16.0f &&
+            e.pos.z >= -16.0f && e.pos.z <= 22.0f) {
+            return true;
+        }
+        return false;
+    }), entities_.end());
+
+    // Extra Power Plant so Allied base stays solidly GREEN POWER with Gap Generator (-100 MW) & Service Depot (-25 MW)!
+    SpawnEntity("all_power_plant", Faction::Allies, {-58.0f, -26.0f}, 0.0f);
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO Gold Stamp #41 Allied Service Depot v1.4 (GADEPT, 9.32/10) actively welding a damaged Grizzly Tank on REPAIR_PAD!
+    uint32_t depotId = SpawnEntity("all_service_depot", Faction::Allies, {-33.5f, 3.0f}, 0.0f);
+    if (Entity* dep = FindEntity(depotId)) {
+        dep->selected = true;
+        dep->depotRepairActive = true;
+        glm::vec2 pad = ServiceDepotPadPos(*dep);
+        uint32_t gPad = SpawnEntity("all_grizzly", Faction::Allies, pad, kPi * 0.35f);
+        if (Entity* gv = FindEntity(gPad)) {
+            gv->hp = gv->maxHp * 0.44f; // _D damaged Grizzly being actively welded back to 100% on the circular pad!
+            popups_.push_back({gv->pos + glm::vec3(0.0f, 3.8f, 0.0f), "TERROR DRONE REMOVED!", {0.32f, 0.96f, 1.0f}, 0.0f, 3.5f});
+        }
+    }
+
+    // 2. HERO Gold Stamp #42 Allied Gap Generator v1.2 (GAGAP, 9.15/10) spinning ROTATOR_0 inside its 35m Cobalt Shroud Dome!
+    uint32_t gapId = SpawnEntity("all_gap_generator", Faction::Allies, {-22.0f, -4.5f}, 0.0f);
+    if (Entity* gg = FindEntity(gapId)) {
+        gg->gapRotatorRad = 0.85f;
+        popups_.push_back({gg->pos + glm::vec3(0.0f, 12.6f, 0.0f), "GAP SHROUD ACTIVE (R=35m)", {0.36f, 0.86f, 1.0f}, 0.0f, 3.5f});
+    }
+
+    // 3. Allied escort armor (Prism Tank + Mirage Tank + Allied MCV) sheltered cleanly inside the Gap Shroud dome!
+    SpawnEntity("all_prism_tank", Faction::Allies, {-24.5f,  7.5f}, kPi * 0.45f);
+    SpawnEntity("all_mirage",     Faction::Allies, {-20.0f,  3.5f}, kPi * 0.50f);
+    SpawnEntity("all_mcv",        Faction::Allies, {-43.5f, -6.5f}, kPi * 0.40f);
+
+    // Subtle background Allied Prism Tower reflection beam to the east
+    glm::vec3 ptN(-16.0f, BattlefieldMap::HeightAt(-16.0f, -8.8f) + 7.6f, -8.8f);
+    beams_.push_back({ptN, {-2.0f, 2.0f, -3.5f}, {1.0f, 0.90f, 0.48f}, 0.12f, 8.2f, 0.0f, 3.5f, false});
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #41 Service Depot + Gold #42 Gap Generator Proof Showcase initialized");
 }
 
 void Simulation::InitTyphoonProofShowcase() {
@@ -5437,11 +5585,11 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     log += liveSwitchOk ? "[PASS] Live Map Switch (RiverCrossing <-> CoastalHarbor) & Terrain Sync\n"
                         : "[FAIL] Live Map Switch / Terrain Sync\n";
 
-    // 45. Test Canonical 5.0m/cell Scale Bounds Sanity Audit across all 41 RA2 Elements!
-    bool all41Positive = (rules_.AllDefs().size() >= 41);
+    // 45. Test Canonical 5.0m/cell Scale Bounds Sanity Audit across all 43 RA2 Elements!
+    bool all43Positive = (rules_.AllDefs().size() >= 43);
     for (const auto& def : rules_.AllDefs()) {
         float t = RulesLoader::CanonicalTargetMeters(def);
-        if (!std::isfinite(t) || t < 1.5f || t > 30.0f) all41Positive = false;
+        if (!std::isfinite(t) || t < 1.5f || t > 30.0f) all43Positive = false;
     }
     auto targetOf = [&](const char* id) -> float {
         const UnitDef* d = rules_.Find(id);
@@ -5460,12 +5608,14 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
         (targetOf("sov_typhoon") < targetOf("sov_dreadnought")) &&
         (targetOf("sov_dreadnought") < targetOf("sov_kirov")) &&
         (std::fabs(targetOf("all_pillbox") - 5.0f) < 0.01f) &&
+        (std::fabs(targetOf("all_gap_generator") - 5.0f) < 0.01f) &&
+        (std::fabs(targetOf("all_service_depot") - 15.0f) < 0.01f) &&
         (std::fabs(targetOf("sov_tesla_reactor") - 15.0f) < 0.01f) &&
         (std::fabs(targetOf("all_conyard") - 20.0f) < 0.01f) &&
         (std::fabs(targetOf("sov_war_factory") - 25.0f) < 0.01f);
-    bool scaleAuditOk = all41Positive && hierarchyOk;
+    bool scaleAuditOk = all43Positive && hierarchyOk;
     allOk = allOk && scaleAuditOk;
-    log += scaleAuditOk ? "[PASS] Canonical Scale Bounds Sanity Audit across 41 Elements\n"
+    log += scaleAuditOk ? "[PASS] Canonical Scale Bounds Sanity Audit across 43 Elements\n"
                         : "[FAIL] Canonical Scale Bounds Audit\n";
 
     // 46. Test Ore/Gem Realistic Waist-Height Scale Bounds & Harbor Channel Clearing!
@@ -6092,6 +6242,80 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && packRedeployOk;
     log += packRedeployOk ? "[PASS] Dual-Faction ConYard Pack-Up (conyard -> MCV) & Re-Deploy Cycle\n"
                           : "[FAIL] Dual-Faction ConYard Pack-Up & Re-Deploy\n";
+
+    // 75. Test Gold #41 all_service_depot (GADEPT) Vehicle Repair Pad + Credit Drain!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    players_[0].credits = 5000;
+    uint32_t sdId = SpawnEntity("all_service_depot", Faction::Allies, {-34.0f, 0.0f}, 0.0f);
+    glm::vec2 sdPad = ServiceDepotPadPos(*FindEntity(sdId));
+    uint32_t dmgG = SpawnEntity("all_grizzly", Faction::Allies, sdPad + glm::vec2(1.5f, 0.0f), 0.0f);
+    if (Entity* g = FindEntity(dmgG)) g->hp = g->maxHp * 0.40f;
+    float gHp0 = FindEntity(dmgG)->hp;
+    int sdCred0 = players_[0].credits;
+    bool sawWelding = false;
+    for (int step = 0; step < 30; ++step) {
+        Tick(0.05f);
+        if (FindEntity(sdId) && FindEntity(sdId)->depotRepairActive) sawWelding = true;
+    }
+    bool depotHealOk = sawWelding && FindEntity(dmgG) && (FindEntity(dmgG)->hp > gHp0 + 50.0f) && (players_[0].credits < sdCred0);
+    allOk = allOk && depotHealOk;
+    log += depotHealOk ? "[PASS] Gold #41 all_service_depot (GADEPT) Vehicle Repair Pad + Credit Drain\n"
+                       : "[FAIL] Gold #41 all_service_depot Vehicle Repair Pad\n";
+
+    // 76. Test Service Depot Instant Soviet Terror Drone Removal (+ EVA Alert)!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t sd2 = SpawnEntity("all_service_depot", Faction::Allies, {-34.0f, 0.0f}, 0.0f);
+    glm::vec2 pad2 = ServiceDepotPadPos(*FindEntity(sd2));
+    uint32_t infG = SpawnEntity("all_grizzly", Faction::Allies, pad2, 0.0f);
+    if (Entity* g = FindEntity(infG)) { g->infectedByDrone = true; g->parasiteTickTimer = 5.0f; }
+    Tick(0.05f);
+    bool dronePurged = FindEntity(infG) && !FindEntity(infG)->infectedByDrone;
+    allOk = allOk && dronePurged;
+    log += dronePurged ? "[PASS] Service Depot Instant Soviet Terror Drone Removal (+ EVA Alert)\n"
+                       : "[FAIL] Service Depot Terror Drone Removal\n";
+
+    // 77. Test Gold #42 all_gap_generator (GAGAP) ROTATOR_0 Spin + 35m Gap Shroud Stealth!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    SpawnEntity("all_power_plant", Faction::Allies, {-45.0f, 0.0f}, 0.0f);
+    uint32_t ggId = SpawnEntity("all_gap_generator", Faction::Allies, {-30.0f, 0.0f}, 0.0f);
+    uint32_t hidTank = SpawnEntity("all_grizzly", Faction::Allies, {-26.0f, 0.0f}, kPi * 0.5f);
+    SetStance({hidTank}, UnitStance::HoldFire);
+    uint32_t enemyRhino = SpawnEntity("sov_rhino", Faction::Soviet, {-10.0f, 0.0f}, -kPi * 0.5f); // 16m away (in 23m Rhino range, >10m!)
+    (void)enemyRhino;
+    float hidHp0 = FindEntity(hidTank)->hp;
+    for (int step = 0; step < 25; ++step) Tick(0.05f);
+    bool rotSpun = FindEntity(ggId) && (FindEntity(ggId)->gapRotatorRad > 1.2f);
+    bool shroudedFromEnemy = IsHiddenByGapGenerator(Faction::Soviet, {-26.0f, 0.0f}) &&
+                             !IsVisibleTo(Faction::Soviet, {-26.0f, 0.0f}) &&
+                             FindEntity(hidTank) && (FindEntity(hidTank)->hp >= hidHp0 - 0.1f);
+    bool gapStealthOk = rotSpun && shroudedFromEnemy;
+    allOk = allOk && gapStealthOk;
+    log += gapStealthOk ? "[PASS] Gold #42 all_gap_generator (GAGAP) ROTATOR_0 Spin + 35m Gap Shroud Stealth\n"
+                        : "[FAIL] Gold #42 all_gap_generator ROTATOR_0 / Shroud Stealth\n";
+
+    // 78. Test Gap Generator Low-Power Shroud Drop & Power Recovery!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t ggLp = SpawnEntity("all_gap_generator", Faction::Allies, {-30.0f, 0.0f}, 0.0f); // -100 MW, 0 power plants -> LOW POWER!
+    Tick(0.05f);
+    float rotBefore = FindEntity(ggLp)->gapRotatorRad;
+    for (int step = 0; step < 10; ++step) Tick(0.05f);
+    bool offlineOnLowPower = FindEntity(ggLp)->lowPower &&
+                             !IsHiddenByGapGenerator(Faction::Soviet, {-26.0f, 0.0f}) &&
+                             (std::fabs(FindEntity(ggLp)->gapRotatorRad - rotBefore) < 0.01f);
+    // Restore power -> Gap Generator resumes spinning & shroud comes back online!
+    SpawnEntity("all_power_plant", Faction::Allies, {-45.0f, 0.0f}, 0.0f);
+    for (int step = 0; step < 10; ++step) Tick(0.05f);
+    bool recoveredPower = !FindEntity(ggLp)->lowPower &&
+                          IsHiddenByGapGenerator(Faction::Soviet, {-26.0f, 0.0f}) &&
+                          (FindEntity(ggLp)->gapRotatorRad > rotBefore + 0.3f);
+    bool gapLowPowerOk = offlineOnLowPower && recoveredPower;
+    allOk = allOk && gapLowPowerOk;
+    log += gapLowPowerOk ? "[PASS] Gap Generator Low-Power Shroud Drop & Power Recovery\n"
+                         : "[FAIL] Gap Generator Low-Power Drop / Recovery\n";
 
     outReport = log;
     return allOk;

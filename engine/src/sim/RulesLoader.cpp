@@ -27,6 +27,8 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
          2000, 6.5f, 1100.0f, 0.0f, 8.4f, 10.7f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_refinery"},
         {"all_air_command", "GAAIRC", "Air Command HQ", Faction::Allies, UnitCategory::Building,
          1000, 5.5f, 900.0f, 0.0f, 7.8f, 11.8f, -50, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_refinery"},
+        {"all_service_depot", "GADEPT", "Service Depot", Faction::Allies, UnitCategory::Building,
+         800, 5.5f, 850.0f, 0.0f, 6.6f, 6.0f, -25, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_war_factory"},
         {"all_chronosphere", "GACSPH", "Chronosphere", Faction::Allies, UnitCategory::Building,
          2500, 10.0f, 1000.0f, 0.0f, 6.8f, 8.7f, -100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, true, false, 0.0f, "all_war_factory"},
         {"all_weather_control", "GAWEAT", "Weather Control", Faction::Allies, UnitCategory::Building,
@@ -41,6 +43,8 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
          1500, 5.5f, 650.0f, 0.0f, 2.6f, 7.8f, -75, WeaponKind::PrismBeam, 120.0f, 30.0f, 2.1f, false, true, false, false, false, false, 0.0f, "all_war_factory"},
         {"all_grand_cannon", "GTGCAN", "Grand Cannon", Faction::Allies, UnitCategory::Defense,
          2000, 6.5f, 950.0f, 0.0f, 4.8f, 5.4f, -100, WeaponKind::Cannon, 165.0f, 40.0f, 2.6f, false, true, true, false, false, false, 0.0f, "all_war_factory"},
+        {"all_gap_generator", "GAGAP", "Gap Generator", Faction::Allies, UnitCategory::Defense,
+         1000, 6.0f, 600.0f, 0.0f, 2.5f, 12.1f, -100, WeaponKind::None, 0, 0, 1.0f, false, false, false, false, false, false, 0.0f, "all_air_command"},
 
         // ---- ALLIED INFANTRY ----
         {"all_gi", "E1", "GI", Faction::Allies, UnitCategory::Infantry,

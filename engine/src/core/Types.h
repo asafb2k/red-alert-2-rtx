@@ -199,6 +199,7 @@ struct AppConfig {
     bool typhoonProof = false;      // --typhoon-proof: 4K proof of Gold #39 sov_typhoon v1.3 Stealth Dive/Surface & Torpedoes!
     bool sonarProof = false;        // --sonar-proof: 4K proof of Pure-PBR 3D Corner Brackets & Anti-Sub Sonar Ping Reveal!
     bool mcvProof = false;          // --mcv-proof: 4K proof of Gold #40 sov_mcv v2.5 Drive, Deploy -> sov_conyard Unfold & Pack-Up!
+    bool depotGapProof = false;     // --depot-gap-proof: 4K proof of Gold #41 all_service_depot Repair Pad + Gold #42 all_gap_generator Shroud!
 };
 
 struct PassTimingsMs {
