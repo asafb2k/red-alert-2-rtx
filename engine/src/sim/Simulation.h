@@ -45,6 +45,12 @@ enum class AirSortieState {
     Landing   = 4
 };
 
+enum class UnitStance {
+    Aggressive = 0, // actively pursues nearby threats
+    Guard      = 1, // engages in range and leashes back to guard origin
+    HoldFire   = 2  // suppresses auto-fire (perfect for Mirage Tank ambushes!)
+};
+
 struct Entity {
     uint32_t id = 0;
     std::string defId;
@@ -62,7 +68,9 @@ struct Entity {
 
     float hp = 100.0f;
     float maxHp = 100.0f;
-    float buildProgress = 1.0f; // < 1.0 drives construction clip-plane reveal
+    float buildProgress = 1.0f;  // < 1.0 drives construction clip-plane reveal
+    float unfoldProgress = 1.0f; // < 1.0 drives 0.85s RA2 building unfold from slab!
+    UnitStance stance = UnitStance::Aggressive;
     bool  isHulk = false;
     float hulkTimer = 0.0f;
     bool  deployed = false;
@@ -251,6 +259,9 @@ public:
     void InitArcticFjordProofShowcase();
     void InitTechCaptureProofShowcase();
     void InitRtxWipeProofShowcase();
+    void InitPolishProofShowcase();
+    UnitStance CycleStance(const std::vector<uint32_t>& ids);
+    void SetStance(const std::vector<uint32_t>& ids, UnitStance stance);
     static bool IsHeavyCrusher(const std::string& defId);
     float StormWetness() const { return std::clamp(stormWeatherTimer_ / 4.0f, 0.0f, 1.0f); }
     void SetStormWeatherTimer(float sec) { stormWeatherTimer_ = std::max(0.0f, sec); }

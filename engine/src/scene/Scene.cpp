@@ -792,6 +792,13 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 : glm::vec4(0.14f, 0.13f, 0.12f, 0.95f);
         }
 
+        float unfoldEase = 1.0f;
+        if (e.unfoldProgress < 0.995f && (def->category == UnitCategory::Building || def->category == UnitCategory::Defense)) {
+            float u = std::clamp(e.unfoldProgress, 0.0f, 1.0f);
+            float inv = 1.0f - u;
+            unfoldEase = 1.0f - inv * inv * inv; // crisp RA2 hydraulic ease-out expansion from slab!
+        }
+
         float clipY = (e.buildProgress < 0.995f) ? (e.pos.y + e.buildProgress * def->height) : -1000.0f;
 
         uint32_t extraFlags = 0;
@@ -800,10 +807,12 @@ void Scene::SyncFromSimulation(const Simulation& sim,
 
         glm::vec3 worldPos = e.pos;
         float effScale = isMirageTree ? 0.78f : ae->autoScale;
+        float scaleXZ = effScale * (0.86f + 0.14f * unfoldEase);
+        float scaleY  = effScale * (0.16f + 0.84f * unfoldEase);
         if (ae->isRealGlb || isMirageTree) {
-            // Use active variant's true grounded minY when swapping to _D / _HULK / Pine Tree Disguise
+            // Use active variant's true grounded minY when swapping to _D / _HULK / Pine Tree Disguise or Unfolding!
             float variantOffY = (def->category == UnitCategory::Aircraft) ? 0.0f : -model->boundsMin.y;
-            worldPos.y += variantOffY * effScale;
+            worldPos.y += variantOffY * scaleY;
         }
         if (def->moveDomain == MoveDomain::Naval) {
             worldPos.y += e.isHulk ? -0.55f : (std::sin(timeSec * 1.15f + float(e.id)) * 0.08f);
@@ -826,8 +835,33 @@ void Scene::SyncFromSimulation(const Simulation& sim,
                 rootW = glm::rotate(rootW, rollBob,  {1, 0, 0});
             }
         }
-        if ((ae->isRealGlb || isMirageTree) && std::fabs(effScale - 1.0f) > 0.005f) {
-            rootW = glm::scale(rootW, glm::vec3(effScale));
+        if ((ae->isRealGlb || isMirageTree) && (std::fabs(scaleXZ - 1.0f) > 0.005f || std::fabs(scaleY - 1.0f) > 0.005f)) {
+            rootW = glm::scale(rootW, glm::vec3(scaleXZ, scaleY, scaleXZ));
+        } else if (unfoldEase < 0.995f) {
+            rootW = glm::scale(rootW, glm::vec3(0.86f + 0.14f * unfoldEase, 0.16f + 0.84f * unfoldEase, 0.86f + 0.14f * unfoldEase));
+        }
+
+        // Authentic RA2 Building Unfold Construction Dust Ring & Assembly Glow!
+        if (e.unfoldProgress < 0.995f && (def->category == UnitCategory::Building || def->category == UnitCategory::Defense)) {
+            float u = e.unfoldProgress;
+            float ringR = std::max(def->radius * 0.92f, 3.0f) * (0.72f + 0.45f * u);
+            float dustA = std::sin(std::clamp(u, 0.05f, 0.95f) * 3.14159f) * 0.58f;
+            for (int dk = 0; dk < 10; ++dk) {
+                float a = float(dk) * 0.6283185f + float(e.id);
+                glm::vec3 dp = e.pos + glm::vec3(std::cos(a) * ringR, 0.45f + u * 1.1f, std::sin(a) * ringR);
+                AppendRadialPuff(vfxVertices_, dp, 1.15f + u * 0.85f, glm::vec3(0.58f, 0.54f, 0.46f), dustA, camPos);
+            }
+            glm::vec3 scanCol = (e.faction == Faction::Allies) ? glm::vec3(0.32f, 0.86f, 1.0f) : glm::vec3(1.0f, 0.42f, 0.28f);
+            float scanY = e.pos.y + std::max(0.5f, def->height * unfoldEase);
+            for (int sk = 0; sk < 4; ++sk) {
+                float a0 = float(sk) * 1.570796f + 0.7854f;
+                float a1 = a0 + 1.570796f;
+                float sr = std::max(def->radius * 0.95f, 3.0f);
+                AppendBeamShaft(vfxVertices_,
+                                {e.pos.x + std::cos(a0) * sr, scanY, e.pos.z + std::sin(a0) * sr},
+                                {e.pos.x + std::cos(a1) * sr, scanY, e.pos.z + std::sin(a1) * sr},
+                                scanCol, 3.8f * (1.0f - u * 0.65f), 0.09f, camPos);
+            }
         }
         if (e.isHulk && ae->hulkModelIdx < 0) {
             rootW = glm::rotate(rootW, 0.18f, {0, 0, 1}); // tilt fallback wreck only (real _HULK is pre-collapsed!)

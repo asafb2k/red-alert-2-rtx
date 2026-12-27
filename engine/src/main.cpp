@@ -104,6 +104,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--arctic-proof") { cfg.arcticProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "arctic"; cfg.biome = "snow"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--tech-proof") { cfg.techProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--wipe-proof") { cfg.wipeProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.splitWipe = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--polish-proof") { cfg.polishProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -383,7 +384,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.wipeProof) {
+            if (cfg.polishProof) {
+                sim.InitPolishProofShowcase();
+                // Sleek 4K showcase framing Live F4 Vulkan 1.3 Hardware-RT Profiler, mid-unfold RA2 buildings with dust & scanlines,
+                // and Allied Mirage + Grizzly Ambush Squad in clickable [C] HOLD FIRE stance!
+                scene.Camera().target   = {-20.5f, 3.2f, 16.5f};
+                scene.Camera().distance = 44.0f;
+                scene.Camera().pitchDeg = 33.0f;
+                scene.Camera().yawDeg   = -18.0f;
+            } else if (cfg.wipeProof) {
                 sim.InitRtxWipeProofShowcase();
                 // Dramatic 38-Gold-Stamp 4K 50/50 RTX OFF | RTX ON Split-Screen Showcase right across Coastal Harbor Basin:
                 // Dreadnoughts in sunlit RT water, Kirov overhead, Prism & Tesla beams reflecting across bay, Oil Derricks & wet shoreline!
@@ -666,7 +675,10 @@ int main(int argc, char** argv) {
             std::function<void(VkCommandBuffer)> overlayFn = nullptr;
             if (showHud && hud.IsInitialized()) {
                 overlayFn = [&](VkCommandBuffer cmd) {
-                    hud.Render(cmd, cfg.width, cfg.height, hudState, sim, scene, audio, lastT, accelMgr.LastTlasTriangles());
+                    ra2r::EngineStats es{accelMgr.BlasCount(), accelMgr.LastTlasInstances(),
+                                         accelMgr.TotalBlasTriangles(), accelMgr.LastTlasTriangles(),
+                                         accelMgr.TotalBlasOriginalBytes(), accelMgr.TotalBlasCompactedBytes(), lastT};
+                    hud.Render(cmd, cfg.width, cfg.height, hudState, sim, scene, audio, es);
                 };
             }
 
@@ -1020,9 +1032,10 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof);
+        hudState.showProfiler = cfg.polishProof;
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
-        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof) hudState.preferredBuildTab = 3; // VEH tab showing armor/air cameos!
+        if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof) hudState.preferredBuildTab = 3; // VEH tab showing armor/air cameos!
         if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof) hudState.preferredBuildTab = 4; // NAV tab showing Dreadnought $2000 cameo!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
@@ -1074,7 +1087,10 @@ int main(int argc, char** argv) {
             std::function<void(VkCommandBuffer)> overlayFn = nullptr;
             if (useHud && (cfg.forceHud || !cfg.captureClean) && hud.IsInitialized()) {
                 overlayFn = [&](VkCommandBuffer cmd) {
-                    hud.Render(cmd, cfg.width, cfg.height, hudState, sim, scene, audio, lastT, accelMgr.LastTlasTriangles());
+                    ra2r::EngineStats es{accelMgr.BlasCount(), accelMgr.LastTlasInstances(),
+                                         accelMgr.TotalBlasTriangles(), accelMgr.LastTlasTriangles(),
+                                         accelMgr.TotalBlasOriginalBytes(), accelMgr.TotalBlasCompactedBytes(), lastT};
+                    hud.Render(cmd, cfg.width, cfg.height, hudState, sim, scene, audio, es);
                 };
             }
 
@@ -1113,7 +1129,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.wipeProof) {
+                if (cfg.polishProof) {
+                    proofName = "/proof_profiler_unfold_4k.png";
+                } else if (cfg.wipeProof) {
                     proofName = "/proof_rtx_wipe_4k.png";
                 } else if (cfg.techProof) {
                     proofName = "/proof_tech_capture_4k.png";
@@ -1268,6 +1286,7 @@ int main(int argc, char** argv) {
         else if (key == GLFW_KEY_F1) { c->hudState->showHelpOverlay = !c->hudState->showHelpOverlay; }
         else if (key == GLFW_KEY_F2) { c->hudState->cinematicCam = !c->hudState->cinematicCam; }
         else if (key == GLFW_KEY_F3) { c->hudState->photoMode = !c->hudState->photoMode; }
+        else if (key == GLFW_KEY_F4) { c->hudState->showProfiler = !c->hudState->showProfiler; }
         else if (key == GLFW_KEY_MINUS || (!c->hudState->splitEnabled && key == GLFW_KEY_LEFT_BRACKET)) {
             c->hudState->gameSpeed = (c->hudState->gameSpeed > 1.5f) ? 1.0f : 0.5f;
         }
@@ -1340,6 +1359,9 @@ int main(int argc, char** argv) {
         }
         else if (key == GLFW_KEY_T) {
             c->sim->SelectAllSameType(c->hudState->playerFaction);
+        }
+        else if (key == GLFW_KEY_C && !c->sim->SelectedIds().empty()) {
+            c->sim->CycleStance(c->sim->SelectedIds());
         }
         else if (key == GLFW_KEY_F9)  { c->hudState->requestDemoChrono = true; }
         else if (key == GLFW_KEY_F10) { c->hudState->requestDemoIron   = true; }
@@ -1674,8 +1696,10 @@ int main(int argc, char** argv) {
         std::function<void(VkCommandBuffer)> overlayFn = nullptr;
         if (useHud && !cfg.captureClean && hud.IsInitialized()) {
             overlayFn = [&](VkCommandBuffer cmd) {
-                hud.Render(cmd, renderer.Width(), renderer.Height(), hudState, sim, scene, audio,
-                           lastTimings, accelMgr.LastTlasTriangles());
+                ra2r::EngineStats es{accelMgr.BlasCount(), accelMgr.LastTlasInstances(),
+                                     accelMgr.TotalBlasTriangles(), accelMgr.LastTlasTriangles(),
+                                     accelMgr.TotalBlasOriginalBytes(), accelMgr.TotalBlasCompactedBytes(), lastTimings};
+                hud.Render(cmd, renderer.Width(), renderer.Height(), hudState, sim, scene, audio, es);
             };
         }
 

@@ -296,8 +296,8 @@ void main() {
 
     if ((inst.flags & INST_FLAG_SELECTED) != 0u) {
         vec3 V = normalize(ubo.cameraPosTime.xyz - inWorldPos);
-        float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-        emissive += vec3(0.25, 0.95, 0.35) * rim * 0.9;
+        float rim = pow(1.0 - max(dot(N, V), 0.0), 4.2);
+        emissive += vec3(0.18, 0.88, 0.32) * rim * 0.48;
     }
 
     // Specular anti-aliasing from normal derivatives

@@ -195,6 +195,7 @@ struct AppConfig {
     bool arcticProof = false;       // --arctic-proof: 4K proof of 3rd map Arctic Snow Fjord, Bonus Crates & Squad Formations!
     bool techProof = false;         // --tech-proof: 4K proof of Neutral Tech Oil Pad Capture (+$25/s), X Scatter vs Kirov & Veteran Hotkeys!
     bool wipeProof = false;         // --wipe-proof: Fresh 38-Gold-Stamp 4K RTX OFF | RTX ON Split-Screen Coastal Harbor Showcase!
+    bool polishProof = false;       // --polish-proof: 4K proof of Building Unfold, Unit Stances & Live F4 Vulkan RT Profiler!
 };
 
 struct PassTimingsMs {

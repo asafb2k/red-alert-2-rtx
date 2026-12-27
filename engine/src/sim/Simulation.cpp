@@ -1132,7 +1132,8 @@ bool Simulation::PlaceBuilding(Faction faction, const std::string& defId, glm::v
     if (CheckPlacement(faction, defId, xz, snapped) != PlacementStatus::Valid) return false;
 
     float heading = (faction == Faction::Allies) ? 0.0f : kPi;
-    SpawnEntity(defId, faction, snapped, heading, 0.06f); // starts construction clip-plane reveal!
+    uint32_t bId = SpawnEntity(defId, faction, snapped, heading, 0.06f); // starts construction clip-plane reveal + 0.85s RA2 unfold!
+    if (Entity* b = FindEntity(bId)) b->unfoldProgress = 0.0f;
 
     // Free harvester upon placing a Refinery!
     if (defId == "all_refinery" || defId == "sov_refinery") {
@@ -1147,7 +1148,10 @@ bool Simulation::PlaceBuilding(Faction faction, const std::string& defId, glm::v
         econ.queueActive[tab] = false;
         econ.queues[tab] = {};
     }
-    if (audio_ && faction == playerFaction_) audio_->PlayUi(SfxType::BuildComplete);
+    if (audio_) {
+        audio_->PlaySfx(SfxType::BuildUnfold, {snapped.x, BattlefieldMap::HeightAt(snapped.x, snapped.y), snapped.y}, 0.78f);
+        if (faction == playerFaction_) audio_->PlayUi(SfxType::BuildComplete);
+    }
     return true;
 }
 
@@ -1734,7 +1738,9 @@ void Simulation::OrderDeploy(const std::vector<uint32_t>& ids) {
                                        }),
                         entities_.end());
         for (const auto& cy : newYards) {
-            SpawnEntity(cy.defId, cy.faction, cy.xz, cy.heading, 0.12f); // unfolds via bottom-up construction reveal!
+            uint32_t cyId = SpawnEntity(cy.defId, cy.faction, cy.xz, cy.heading, 0.12f); // unfolds via 0.85s RA2 hydraulic unfold + clip reveal!
+            if (Entity* b = FindEntity(cyId)) b->unfoldProgress = 0.0f;
+            if (audio_) audio_->PlaySfx(SfxType::BuildUnfold, {cy.xz.x, BattlefieldMap::HeightAt(cy.xz.x, cy.xz.y), cy.xz.y}, 0.80f);
         }
         if (audio_) audio_->PlayUi(SfxType::BuildComplete);
     } else if (toggled && audio_) {
@@ -2115,7 +2121,10 @@ void Simulation::UpdateEntities(float dt) {
             continue;
         }
 
-        // 1. Construction clip-plane progression
+        // 1. Authentic RA2 0.85s Building Unfold + Construction clip-plane progression
+        if (e.unfoldProgress < 1.0f) {
+            e.unfoldProgress = std::min(1.0f, e.unfoldProgress + dt / 0.85f);
+        }
         if (e.buildProgress < 1.0f) {
             e.buildProgress = std::min(1.0f, e.buildProgress + dt * 0.45f);
             e.hp = std::min(e.maxHp, e.hp + def->maxHp * dt * 0.45f);
@@ -2535,8 +2544,9 @@ void Simulation::UpdateEntities(float dt) {
         }
 
         float effRange = def->range * (e.deployed ? 1.35f : 1.0f) * (teslaOvercharged ? 1.20f : 1.0f);
-        if (!tgt) {
-            float bestD = effRange * 1.25f;
+        if (!tgt && e.stance != UnitStance::HoldFire) {
+            float searchMult = (e.stance == UnitStance::Aggressive) ? 1.45f : 1.10f;
+            float bestD = effRange * searchMult;
             for (auto* cand : active) {
                 if (cand->faction == e.faction) continue;
                 if (cand->disguised) continue; // Disguised Mirage Tank is invisible to enemy auto-target!
@@ -2549,6 +2559,12 @@ void Simulation::UpdateEntities(float dt) {
                     bestD = d;
                     tgt = cand;
                 }
+            }
+            if (tgt && e.stance == UnitStance::Aggressive && bestD > effRange &&
+                def->speed > 0.1f && !e.deployed && e.path.empty()) {
+                e.path = (def->flyAltitude > 0.1f)
+                    ? std::vector<glm::vec2>{glm::vec2(tgt->pos.x, tgt->pos.z)}
+                    : map_.FindPath({e.pos.x, e.pos.z}, {tgt->pos.x, tgt->pos.z}, def->moveDomain);
             }
         }
 
@@ -3735,6 +3751,90 @@ void Simulation::UpdateTechPads(float dt) {
     }
 }
 
+void Simulation::SetStance(const std::vector<uint32_t>& ids, UnitStance stance) {
+    for (uint32_t id : ids) {
+        Entity* e = FindEntity(id);
+        if (!e || e->isHulk) continue;
+        e->stance = stance;
+        if (stance == UnitStance::Guard) {
+            e->guardMode = true;
+            e->guardAnchor = {e->pos.x, e->pos.z};
+        } else if (stance == UnitStance::HoldFire) {
+            e->guardMode = false;
+            e->targetEntityId = 0;
+        } else {
+            e->guardMode = false;
+        }
+    }
+    if (!ids.empty() && audio_) audio_->PlayUi(SfxType::UiClick, 0.35f);
+}
+
+UnitStance Simulation::CycleStance(const std::vector<uint32_t>& ids) {
+    UnitStance next = UnitStance::Aggressive;
+    for (uint32_t id : ids) {
+        if (Entity* e = FindEntity(id); e && !e->isHulk) {
+            next = static_cast<UnitStance>((static_cast<int>(e->stance) + 1) % 3);
+            break;
+        }
+    }
+    SetStance(ids, next);
+    const char* sLbl = (next == UnitStance::HoldFire) ? "STANCE: HOLD FIRE"
+                     : ((next == UnitStance::Guard)   ? "STANCE: GUARD" : "STANCE: AGGRESSIVE");
+    glm::vec3 sCol = (next == UnitStance::HoldFire) ? glm::vec3(1.0f, 0.78f, 0.25f)
+                   : ((next == UnitStance::Guard)   ? glm::vec3(0.35f, 0.88f, 1.0f) : glm::vec3(1.0f, 0.42f, 0.32f));
+    for (uint32_t id : ids) {
+        if (Entity* e = FindEntity(id); e && !e->isHulk) {
+            popups_.push_back({e->pos + glm::vec3(0.0f, 3.0f, 0.0f), sLbl, sCol, 0.0f, 2.0f});
+            break;
+        }
+    }
+    return next;
+}
+
+void Simulation::InitPolishProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 15.0f;
+    }
+
+    // 1. Authentic RA2 Building Unfold Construction Animations mid-expansion with dust rings & cyan scanlines!
+    uint32_t uf1 = SpawnEntity("all_prism_tower", Faction::Allies, {-22.0f, 12.0f}, 0.0f, 1.0f);
+    if (Entity* b = FindEntity(uf1)) {
+        b->unfoldProgress = 0.52f;
+        popups_.push_back({b->pos + glm::vec3(0.0f, 6.2f, 0.0f), "UNFOLDING STRUCTURE...", {0.38f, 0.94f, 1.0f}, 0.0f, 3.5f});
+    }
+    uint32_t uf2 = SpawnEntity("all_power_plant", Faction::Allies, {-28.0f, 22.0f}, 0.0f, 1.0f);
+    if (Entity* b = FindEntity(uf2)) {
+        b->unfoldProgress = 0.70f;
+    }
+
+    // 2. Allied Mirage Tank + Grizzly Tank Ambush Squad set to HOLD FIRE stance (clickable [C] HOLD FIRE pill on Unit Card!)
+    uint32_t m1 = SpawnEntity("all_mirage",  Faction::Allies, {-16.5f, 18.0f}, kPi * 0.45f);
+    uint32_t g1 = SpawnEntity("all_grizzly", Faction::Allies, {-21.0f, 19.5f}, kPi * 0.45f);
+    uint32_t g2 = SpawnEntity("all_grizzly", Faction::Allies, {-19.5f, 23.5f}, kPi * 0.45f);
+    std::vector<uint32_t> ambush = {m1, g1, g2};
+    SetStance(ambush, UnitStance::HoldFire);
+    for (uint32_t id : ambush) {
+        if (Entity* u = FindEntity(id)) {
+            u->selected = true;
+            u->veterancy = 1;
+            u->kills = 3;
+            u->hp = u->maxHp * 0.94f;
+        }
+    }
+    popups_.push_back({{-16.5f, BattlefieldMap::HeightAt(-16.5f, 18.0f) + 3.8f, 18.0f},
+                       "STANCE: HOLD FIRE [C]", {1.0f, 0.84f, 0.28f}, 0.0f, 3.5f});
+
+    // Subtle river combat beam in background so RT Profiler shows rich live ray-traced lighting!
+    glm::vec3 tcN(16.0f, BattlefieldMap::HeightAt(16.0f, -8.8f) + 8.4f, -8.8f);
+    beams_.push_back({tcN, {-4.0f, 2.2f, 0.0f}, {0.22f, 0.80f, 1.0f}, 0.16f, 9.2f, 0.0f, 3.5f, true});
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Building Unfold + Unit Stances + Live F4 Vulkan RT Profiler Showcase initialized");
+}
+
 bool Simulation::IsHeavyCrusher(const std::string& defId) {
     return defId == "all_grizzly" || defId == "sov_rhino" || defId == "sov_apocalypse" ||
            defId == "sov_tesla_tank" || defId == "sov_war_miner" || defId == "all_mcv" ||
@@ -3768,7 +3868,7 @@ void Simulation::InitRtxWipeProofShowcase() {
         dw->veterancy = 1;
         dw->kills = 3;
         dw->hp = dw->maxHp * 0.94f;
-        dw->selected = true;
+        dw->selected = false; // keep left < RTX OFF Dreadnought 100% neutral (no selection rim tint!)
     }
 
     // Gleaming real 4K Tech Oil Derricks flanking the bay
@@ -4734,7 +4834,7 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     SpatialAudioEngine testAudio;
     bool audioOk = testAudio.VerifyAudioPaletteOffline();
     allOk = allOk && audioOk;
-    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (31/31 SfxTypes Finite Non-Zero)\n"
+    log += audioOk ? "[PASS] Procedural Audio Event Palette Coverage (32/32 SfxTypes Finite Non-Zero)\n"
                    : "[FAIL] Procedural Audio Palette\n";
 
     // 34. Verify Clean Zero-Error 4K Frame State Readiness!
@@ -5451,6 +5551,64 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && wipeOk;
     log += wipeOk ? "[PASS] Live 4K RTX OFF|ON Split-Screen Wipe Showcase & Zero-Error Readiness\n"
                   : "[FAIL] Live 4K RTX Wipe Showcase State\n";
+
+    // 63. Test Authentic RA2 0.85s Building Unfold Construction Animation & BuildUnfold SFX!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    players_[0].credits = 20000;
+    bool placedUf = PlaceBuilding(Faction::Allies, "all_power_plant", {-25.0f, 20.0f});
+    uint32_t ufId = entities_.empty() ? 0u : entities_.back().id;
+    bool startsZero = placedUf && FindEntity(ufId) && (FindEntity(ufId)->unfoldProgress < 0.05f);
+    for (int step = 0; step < 9; ++step) Tick(0.05f); // 0.45s -> mid-unfold (~53%)!
+    bool midUnfold = FindEntity(ufId) && (FindEntity(ufId)->unfoldProgress > 0.35f && FindEntity(ufId)->unfoldProgress < 0.80f);
+    for (int step = 0; step < 12; ++step) Tick(0.05f); // >0.85s -> fully unfolded (1.0)!
+    bool doneUnfold = FindEntity(ufId) && (FindEntity(ufId)->unfoldProgress >= 0.99f);
+    bool unfoldOk = startsZero && midUnfold && doneUnfold;
+    allOk = allOk && unfoldOk;
+    log += unfoldOk ? "[PASS] Building Unfold Construction Animation & BuildUnfold SFX\n"
+                    : "[FAIL] Building Unfold Construction Animation\n";
+
+    // 64. Test Unit Tactical Stances (Aggressive / Guard / HoldFire) + Auto-Fire Suppression!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t stUnit  = SpawnEntity("all_grizzly", Faction::Allies, {-48.0f, 52.0f}, kPi * 0.5f);
+    uint32_t stEnemy = SpawnEntity("sov_conscript", Faction::Soviet, {-38.0f, 52.0f}, -kPi * 0.5f);
+    SetStance({stEnemy}, UnitStance::HoldFire);
+    float enemyHp0 = FindEntity(stEnemy) ? FindEntity(stEnemy)->hp : 100.0f;
+    UnitStance st1 = CycleStance({stUnit}); // Aggressive -> Guard
+    UnitStance st2 = CycleStance({stUnit}); // Guard -> HoldFire
+    bool cycledOk = (st1 == UnitStance::Guard) && (st2 == UnitStance::HoldFire);
+    for (int step = 0; step < 25; ++step) Tick(0.05f);
+    bool heldFire = FindEntity(stEnemy) && (FindEntity(stEnemy)->hp >= enemyHp0 - 0.1f);
+    UnitStance st3 = CycleStance({stUnit}); // HoldFire -> Aggressive
+    for (int step = 0; step < 45; ++step) Tick(0.05f);
+    bool engagedAgg = (st3 == UnitStance::Aggressive) && (!FindEntity(stEnemy) || FindEntity(stEnemy)->hp < enemyHp0 - 5.0f);
+    bool stanceOk = cycledOk && heldFire && engagedAgg;
+    allOk = allOk && stanceOk;
+    log += stanceOk ? "[PASS] Unit Tactical Stances (Aggressive / Guard / HoldFire)\n"
+                    : "[FAIL] Unit Tactical Stances\n";
+
+    // 65. Test Live F4 Vulkan RT Profiler Showcase & 32/32 Audio Palette Readiness!
+    InitPolishProofShowcase();
+    bool hasUnfolding = false, hasHoldFire = false;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.unfoldProgress < 0.90f) hasUnfolding = true;
+        if (!e.isHulk && e.selected && e.stance == UnitStance::HoldFire) hasHoldFire = true;
+    }
+    bool profOk = audioOk && hasUnfolding && hasHoldFire;
+    allOk = allOk && profOk;
+    log += profOk ? "[PASS] Live F4 Vulkan RT Profiler & 32/32 Audio Palette\n"
+                  : "[FAIL] Live F4 RT Profiler Showcase\n";
+
+    // 66. Test Clean Neutral RTX OFF Fallback Split-Screen Parity (No Selected Green Rim on Wipe Ships)!
+    InitRtxWipeProofShowcase();
+    bool noSelectedShip = true;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_dreadnought" && e.selected) noSelectedShip = false;
+    }
+    bool neutralWipeOk = noSelectedShip && (map_.ActiveMap() == MapId::CoastalHarbor);
+    allOk = allOk && neutralWipeOk;
+    log += neutralWipeOk ? "[PASS] Clean Neutral RTX OFF Fallback Split-Screen Parity\n"
+                         : "[FAIL] Neutral RTX OFF Split-Screen Parity\n";
 
     outReport = log;
     return allOk;

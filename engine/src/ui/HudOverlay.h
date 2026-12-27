@@ -31,6 +31,7 @@ struct HudInputState {
     float gameSpeed = 1.0f;        // 0.5x Slow-Mo | 1.0x Normal | 2.0x Fast
     bool photoMode = false;        // F3: Clean Zero-HUD 4K Photo Mode
     bool cinematicCam = false;     // F2: Free-Orbit Low Cinematic Camera
+    bool showProfiler = false;     // F4: Live Vulkan 1.3 Hardware-RT Profiler HUD
     BiomePreset biome = BiomePreset::Temperate;
     SkirmishSettings lobbySettings{};
 
@@ -78,8 +79,7 @@ public:
                 Simulation& sim,
                 Scene& scene,
                 SpatialAudioEngine& audio,
-                const PassTimingsMs& timings,
-                uint64_t tlasTriangles);
+                const EngineStats& stats);
 
     bool WantCaptureMouse() const;
     bool WantCaptureKeyboard() const;
@@ -94,7 +94,8 @@ private:
     void DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& state, Simulation& sim, Scene& scene);
     void DrawTopRtxBar(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio,
                        const PassTimingsMs& timings, uint64_t tlasTriangles);
-    void DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputState& state, const Simulation& sim);
+    void DrawRtProfilerOverlay(uint32_t w, uint32_t h, const EngineStats& stats, const Simulation& sim);
+    void DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputState& state, Simulation& sim);
     void DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& state, const Simulation& sim, const Scene& scene);
 
     VulkanContext* ctx_ = nullptr;
@@ -104,6 +105,9 @@ private:
     int activeBuildTab_ = 0;
     float displayedCredits_ = 10000.0f;
     float radarSweepAngle_ = 0.0f;
+    float fpsHistory_[64]{};
+    int   fpsHistCount_ = 0;
+    int   fpsHistCursor_ = 0;
 
     std::unordered_map<std::string, void*> cameoDescSets_; // ImTextureID per defId
 };

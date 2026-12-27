@@ -426,14 +426,14 @@ void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         row("Scroll / Middle-Drag", "Zoom & Free 3D Orbit Camera");
         row("LMB Drag / Dbl-Click", "Box Select / Select All Visible Same Type");
         row("RMB / Shift+RMB",      "Move, Attack, Set Factory Rally / Queue Waypoints");
-        row("A / G / S / D",        "Attack-Move / Guard / Stop / Deploy (G.I. & MCV)");
+        row("A / G / S / D / C",    "Attack-Move / Guard / Stop / Deploy / Cycle Stance");
         row("X / P / T",            "Scatter Squad / Select All Combat / Select Same Type");
         row("Ctrl+1..9 / 1..9",     "Assign / Recall Control Group (Dbl-Tap Centers)");
         row("Ctrl+F5..F8 / F5..F8", "Save / Jump to Camera Bookmark (Slots 1-4)");
         row("Ctrl+Click",           "Force-Fire on Ground or Destructible Bridge");
         row("Space / H / Home",     "Jump to Last EVA Alert / Jump to Home ConYard");
         row("F11 / F12",            "Atomic JSON QuickSave / QuickLoad Skirmish");
-        row("F2 / F3 / - +",        "Cinematic Orbit / Clean Photo Mode / Speed 0.5x-2x");
+        row("F2 / F3 / F4 / - +",   "Cinematic Orbit / Photo Mode / RT Profiler / Speed");
         row("Shift+LMB / RMB Cameo","Queue +5 Units / Right-Click Cancel & Refund");
         row("F6 / F7-F10",          "Toggle Fog-of-War Shroud / Superweapon Payloads");
         row("R / V / Shift+1..4",   "Toggle Hardware RTX / Split-Wipe / Time of Day");
@@ -486,6 +486,8 @@ void HudOverlay::DrawTopRtxBar(uint32_t /*w*/, uint32_t h, HudInputState& state,
         if (ImGui::SmallButton(state.cinematicCam ? "CAM:ORB [F2]" : "CAM:RTS [F2]")) state.cinematicCam = !state.cinematicCam;
         ImGui::SameLine();
         if (ImGui::SmallButton("PHOTO [F3]")) state.photoMode = !state.photoMode;
+        ImGui::SameLine();
+        if (ImGui::SmallButton(state.showProfiler ? "PROF: ON [F4]" : "PROF [F4]")) state.showProfiler = !state.showProfiler;
         ImGui::SameLine();
         if (ImGui::SmallButton(audio.IsMuted() ? "SFX: MUTE" : "SFX: ON")) audio.ToggleMute();
         ImGui::SameLine();
@@ -1044,7 +1046,109 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
     }
 }
 
-void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputState& state, const Simulation& sim) {
+void HudOverlay::DrawRtProfilerOverlay(uint32_t w, uint32_t h, const EngineStats& stats, const Simulation& sim) {
+    float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
+    float pw = 360.0f * scale;
+    float ph = 248.0f * scale;
+    ImGui::SetNextWindowPos(ImVec2(14.0f * scale, 52.0f * scale), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(pw, ph), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.84f);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar;
+    if (ImGui::Begin("##VulkanRtProfiler", nullptr, flags)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 wp = ImGui::GetWindowPos();
+        ImVec2 ws = ImGui::GetWindowSize();
+        dl->AddRectFilled(wp, ImVec2(wp.x + 3.5f * scale, wp.y + ws.y), IM_COL32(55, 215, 255, 255));
+        dl->AddRect(wp, ImVec2(wp.x + ws.x, wp.y + ws.y), IM_COL32(65, 185, 235, 195), 4.0f, 0, 1.4f);
+
+        const auto& tm = stats.timings;
+        double fps = (tm.totalGpuMs > 0.01) ? (1000.0 / tm.totalGpuMs) : 0.0;
+        if (fps > 0.1) {
+            fpsHistory_[fpsHistCursor_] = float(fps);
+            fpsHistCursor_ = (fpsHistCursor_ + 1) % 64;
+            if (fpsHistCount_ < 64) fpsHistCount_++;
+        }
+
+        float x0 = wp.x + 12.0f * scale;
+        float y = wp.y + 8.0f * scale;
+        float innerW = ws.x - 24.0f * scale;
+
+        dl->AddText(ImGui::GetFont(), 13.5f * scale, ImVec2(x0, y), IM_COL32(75, 222, 255, 255),
+                    "VULKAN 1.3 HARDWARE-RT PROFILER  [F4]");
+        y += 18.0f * scale;
+        char hdr[96];
+        snprintf(hdr, sizeof(hdr), "%ux%u Native | %.1f FPS (%.2f ms)", w, h, fps, tm.totalGpuMs);
+        dl->AddText(ImGui::GetFont(), 12.0f * scale, ImVec2(x0, y), IM_COL32(235, 244, 255, 255), hdr);
+        y += 18.0f * scale;
+
+        // Per-Pass GPU Breakdown Horizontal Bars
+        struct PassRow { const char* lbl; double ms; ImU32 col; };
+        const PassRow rows[5] = {
+            {"Pass 0  TLAS Build",        tm.tlasBuildMs,         IM_COL32(140, 195, 255, 245)},
+            {"Pass 1  G-Buf+Water+VFX",   tm.gbufferMs,           IM_COL32(85,  228, 165, 245)},
+            {"Pass 2  RT Lighting (RQ)",  tm.rtLightingMs,        IM_COL32(255, 195,  55, 255)},
+            {"Pass 3  SVGF Denoise",      tm.denoiseMs,           IM_COL32(195, 130, 255, 245)},
+            {"Pass 4  Sky+Bloom+AgX",     tm.vfxBloomCompositeMs, IM_COL32(255, 120,  95, 245)}
+        };
+        float maxMs = std::max(10.0f, float(tm.totalGpuMs) * 1.05f);
+        for (int i = 0; i < 5; ++i) {
+            float frac = std::clamp(float(rows[i].ms) / maxMs, 0.01f, 1.0f);
+            float barX = x0 + 162.0f * scale;
+            float barW = innerW - 216.0f * scale;
+            float barH = 10.0f * scale;
+            dl->AddText(ImGui::GetFont(), 11.0f * scale, ImVec2(x0, y - 1.0f * scale), IM_COL32(205, 218, 232, 240), rows[i].lbl);
+            dl->AddRectFilled(ImVec2(barX, y + 1.0f * scale), ImVec2(barX + barW, y + 1.0f * scale + barH), IM_COL32(18, 24, 34, 235), 2.0f);
+            dl->AddRectFilled(ImVec2(barX, y + 1.0f * scale), ImVec2(barX + barW * frac, y + 1.0f * scale + barH), rows[i].col, 2.0f);
+            char mbuf[24];
+            snprintf(mbuf, sizeof(mbuf), "%5.2fms", rows[i].ms);
+            dl->AddText(ImGui::GetFont(), 11.0f * scale, ImVec2(barX + barW + 6.0f * scale, y - 1.0f * scale), rows[i].col, mbuf);
+            y += 15.0f * scale;
+        }
+
+        y += 4.0f * scale;
+        dl->AddLine(ImVec2(x0, y), ImVec2(x0 + innerW, y), IM_COL32(70, 95, 125, 160), 1.0f);
+        y += 6.0f * scale;
+
+        // Hardware BLAS & Live TLAS Geometry Counters
+        double origMB = double(stats.blasOriginalBytes) / (1024.0 * 1024.0);
+        double compMB = double(stats.blasCompactedBytes) / (1024.0 * 1024.0);
+        double savPct = (origMB > 0.01) ? (1.0 - compMB / origMB) * 100.0 : 0.0;
+        char bBuf[96], tBuf[96];
+        snprintf(bBuf, sizeof(bBuf), "BLAS: %u compacted | %.1f MB (%.1f%% saved)", stats.blasCount, compMB, savPct);
+        snprintf(tBuf, sizeof(tBuf), "TLAS: %u inst | %.2fM tris | %zu entities",
+                 stats.tlasInstances, double(stats.totalTlasTriangles) / 1e6, sim.Entities().size());
+        dl->AddText(ImGui::GetFont(), 11.2f * scale, ImVec2(x0, y), IM_COL32(145, 228, 255, 245), bBuf);
+        y += 15.0f * scale;
+        dl->AddText(ImGui::GetFont(), 11.2f * scale, ImVec2(x0, y), IM_COL32(255, 218, 110, 245), tBuf);
+        y += 18.0f * scale;
+
+        // Rolling 64-Frame FPS Bar Sparkline Graph
+        float gH = 44.0f * scale;
+        dl->AddRectFilled(ImVec2(x0, y), ImVec2(x0 + innerW, y + gH), IM_COL32(10, 14, 22, 230), 3.0f);
+        dl->AddRect(ImVec2(x0, y), ImVec2(x0 + innerW, y + gH), IM_COL32(60, 88, 118, 185), 3.0f);
+        // 60 FPS reference line
+        float y60 = y + gH * (1.0f - 60.0f / 120.0f);
+        dl->AddLine(ImVec2(x0 + 2.0f, y60), ImVec2(x0 + innerW - 2.0f, y60), IM_COL32(90, 220, 130, 110), 1.0f);
+        dl->AddText(ImGui::GetFont(), 9.5f * scale, ImVec2(x0 + 4.0f * scale, y60 - 10.5f * scale), IM_COL32(120, 230, 155, 190), "60 FPS");
+        if (fpsHistCount_ > 0) {
+            float barStep = (innerW - 6.0f) / 64.0f;
+            int start = (fpsHistCount_ < 64) ? 0 : fpsHistCursor_;
+            for (int k = 0; k < fpsHistCount_; ++k) {
+                float fVal = fpsHistory_[(start + k) % 64];
+                float hFrac = std::clamp(fVal / 120.0f, 0.04f, 1.0f);
+                ImU32 c = (fVal >= 60.0f) ? IM_COL32(55, 228, 128, 220)
+                        : ((fVal >= 35.0f) ? IM_COL32(250, 195, 55, 220) : IM_COL32(245, 68, 58, 220));
+                float bx = x0 + 3.0f + float(k) * barStep;
+                dl->AddRectFilled(ImVec2(bx, y + gH - hFrac * (gH - 4.0f) - 2.0f),
+                                  ImVec2(bx + std::max(1.5f, barStep - 1.0f), y + gH - 2.0f), c);
+            }
+        }
+    }
+    ImGui::End();
+}
+
+void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputState& state, Simulation& sim) {
     auto selIds = sim.SelectedIds();
     if (selIds.empty()) return;
 
@@ -1148,12 +1252,28 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
         }
         dl->AddText(ImGui::GetFont(), 11.8f * scale, ImVec2(tx, barY + barH + 5.0f * scale), stCol, stBuf);
 
-        // Contextual Command Hint Footer
+        // Contextual Command Hint Footer + Clickable Tactical Stance Pill ([C] AGGRESSIVE | GUARD | HOLD FIRE)!
+        if (def->category != UnitCategory::Building && def->weapon != WeaponKind::None) {
+            const char* stLbl = (lead->stance == UnitStance::HoldFire) ? "[C] HOLD FIRE"
+                              : ((lead->stance == UnitStance::Guard)   ? "[C] GUARD" : "[C] AGGRESSIVE");
+            ImVec4 stBtnCol = (lead->stance == UnitStance::HoldFire) ? ImVec4(0.72f, 0.48f, 0.14f, 0.92f)
+                            : ((lead->stance == UnitStance::Guard)   ? ImVec4(0.14f, 0.48f, 0.72f, 0.92f)
+                                                                     : ImVec4(0.72f, 0.20f, 0.18f, 0.92f));
+            ImGui::SetCursorScreenPos(ImVec2(wp.x + ws.x - 118.0f * scale, ty + 2.0f * scale));
+            ImGui::PushStyleColor(ImGuiCol_Button, stBtnCol);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(stBtnCol.x + 0.14f, stBtnCol.y + 0.14f, stBtnCol.z + 0.14f, 1.0f));
+            ImGui::SetWindowFontScale(scale * 0.78f);
+            if (ImGui::Button(stLbl, ImVec2(106.0f * scale, 22.0f * scale))) {
+                sim.CycleStance(selIds);
+            }
+            ImGui::PopStyleColor(2);
+            ImGui::SetWindowFontScale(1.0f);
+        }
         const char* hint = def->canDeploy
-            ? "[A] Attack-Move  [G] Guard  [S] Stop  [D] Deploy"
+            ? "[A] Atk-Move  [G] Guard  [C] Stance  [D] Deploy"
             : ((def->category == UnitCategory::Building)
                ? "[RMB] Set Rally Point  |  REPAIR / SELL"
-               : "[A] Attack-Move  [G] Guard  [S] Stop  [Ctrl+1..9]");
+               : "[A] Atk-Move  [X] Scatter  [C] Stance  [Ctrl+1..9]");
         dl->AddText(ImGui::GetFont(), 10.6f * scale, ImVec2(tx, barY + barH + 22.0f * scale), IM_COL32(175, 192, 212, 220), hint);
     }
     ImGui::End();
@@ -1536,8 +1656,7 @@ void HudOverlay::Render(VkCommandBuffer cmd,
                         Simulation& sim,
                         Scene& scene,
                         SpatialAudioEngine& audio,
-                        const PassTimingsMs& timings,
-                        uint64_t tlasTriangles) {
+                        const EngineStats& stats) {
     if (!initialized_) return;
 
     ImGui_ImplVulkan_NewFrame();
@@ -1557,7 +1676,10 @@ void HudOverlay::Render(VkCommandBuffer cmd,
     } else if (!state.photoMode && (state.mode == GameMode::Skirmish || state.mode == GameMode::Showcase)) {
         DrawWorldOverlays(width, height, state, sim, scene);
         if (state.showTopBar) {
-            DrawTopRtxBar(width, height, state, audio, timings, tlasTriangles);
+            DrawTopRtxBar(width, height, state, audio, stats.timings, stats.totalTlasTriangles);
+        }
+        if (state.showProfiler) {
+            DrawRtProfilerOverlay(width, height, stats, sim);
         }
         if (state.mode == GameMode::Skirmish) {
             DrawTacticalSidebar(width, height, state, sim, scene);
