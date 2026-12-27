@@ -400,6 +400,17 @@ public:
     void InitCratesMicroProofShowcase();
     void InitPrismChainProofShowcase();
     void InitCloningVatsProofShowcase();
+    void InitNuclearReactorProofShowcase();
+    struct RadiationZone {
+        glm::vec2 centerXZ = glm::vec2(0.0f);
+        float radius = 14.0f;
+        float age = 0.0f;
+        float duration = 12.0f;
+        float tickAccum = 0.0f;
+        float vfxAccum = 0.0f;
+    };
+    const std::vector<RadiationZone>& RadiationZones() const { return radiationZones_; }
+    void TriggerNuclearMeltdown(const glm::vec3& epicenter);
     struct BattleReelV3ShotState {
         int shotIndex = 0;
         MapId mapId = MapId::RiverCrossing;
@@ -494,6 +505,7 @@ private:
     std::vector<EvaAlert> alerts_;
     std::vector<RadarPing> radarPings_;
     std::vector<ActiveSonarRing> sonarRings_;
+    std::vector<RadiationZone> radiationZones_;
     std::vector<BonusCrate> crates_;
     uint32_t nextCrateId_ = 1;
     float crateRespawnTimer_ = 26.0f;

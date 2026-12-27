@@ -506,6 +506,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     alerts_.clear();
     radarPings_.clear();
     sonarRings_.clear();
+    radiationZones_.clear();
     crates_.clear();
     nextCrateId_ = 1;
     crateRespawnTimer_ = 26.0f;
@@ -2438,6 +2439,10 @@ void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos,
         if (target.defId == "sov_demo_truck" && !target.demoDetonated) {
             DetonateDemoTruck(target.id);
         }
+        // Authentic RA2 Nuclear Reactor Meltdown: combat destruction (NOT selling!) triggers massive Cherenkov blast + 12s Radiation Fallout!
+        if (target.defId == "sov_nuclear_reactor" && !target.selling) {
+            TriggerNuclearMeltdown(target.pos);
+        }
         // Award authentic RA2 unit veterancy (>=2 kills = Veteran ^ +25% HP/Dmg/Spd, >=5 kills = Elite *** +50% + 8 HP/s self-heal)!
         if (attackerId != 0) {
             if (Entity* atk = FindEntity(attackerId)) {
@@ -3729,6 +3734,72 @@ void Simulation::UpdateEffects(float dt) {
     sonarRings_.erase(std::remove_if(sonarRings_.begin(), sonarRings_.end(),
                                      [](const ActiveSonarRing& sr) { return sr.age >= sr.duration; }),
                       sonarRings_.end());
+
+    // Authentic RA2 Nuclear Reactor Radiation Fallout Zones (12s duration, 14m radius continuous DoT + Cherenkov pulse!)
+    for (auto& rz : radiationZones_) {
+        rz.age += dt;
+        rz.tickAccum += dt;
+        rz.vfxAccum += dt;
+        if (rz.vfxAccum >= 1.1f && rz.age < rz.duration) {
+            rz.vfxAccum = 0.0f;
+            float gy = BattlefieldMap::TerrainHeightAt(rz.centerXZ.x, rz.centerXZ.y);
+            explosions_.push_back({{rz.centerXZ.x, gy + 0.6f, rz.centerXZ.y}, {0.26f, 1.0f, 0.36f}, rz.radius * 0.55f, 0.0f, 1.15f, false});
+        }
+        while (rz.tickAccum >= 0.25f && rz.age <= rz.duration + 0.01f) {
+            rz.tickAccum -= 0.25f;
+            std::vector<uint32_t> victimIds;
+            for (const auto& e : entities_) {
+                if (e.isHulk || e.selling) continue;
+                if (e.category != UnitCategory::Infantry && e.category != UnitCategory::Vehicle) continue;
+                if (e.category == UnitCategory::Vehicle && e.maxHp > 500.0f) continue; // heavy armor resists fallout
+                float d = glm::length(glm::vec2(e.pos.x, e.pos.z) - rz.centerXZ);
+                if (d <= rz.radius) victimIds.push_back(e.id);
+            }
+            for (uint32_t vid : victimIds) {
+                if (Entity* v = FindEntity(vid)) {
+                    if (!v->isHulk) {
+                        float dotDmg = (v->category == UnitCategory::Infantry) ? 18.0f : 8.0f;
+                        ApplyDamage(*v, dotDmg, v->pos, 0);
+                    }
+                }
+            }
+        }
+    }
+    radiationZones_.erase(std::remove_if(radiationZones_.begin(), radiationZones_.end(),
+                                         [](const RadiationZone& rz) { return rz.age >= rz.duration; }),
+                          radiationZones_.end());
+}
+
+void Simulation::TriggerNuclearMeltdown(const glm::vec3& epicenter) {
+    // Blinding Cherenkov-green + thermonuclear flashball & shockwave!
+    explosions_.push_back({epicenter + glm::vec3(0.0f, 2.2f, 0.0f), {0.32f, 1.0f, 0.42f}, 14.0f, 0.0f, 2.6f, true});
+    explosions_.push_back({epicenter + glm::vec3(0.0f, 1.4f, 0.0f), {0.85f, 1.0f, 0.55f}, 10.5f, 0.0f, 1.8f, false});
+    map_.PaintScorchCrater(epicenter.x, epicenter.z, 10.0f, 1.0f);
+
+    // Heavy area splash damage (450 peak dmg within 14m radius to BOTH friends & foes!)
+    constexpr float kMeltdownRadius = 14.0f;
+    constexpr float kMeltdownDmg    = 450.0f;
+    std::vector<std::pair<uint32_t, float>> targets;
+    for (const auto& e : entities_) {
+        if (e.isHulk) continue;
+        float d = glm::length(glm::vec2(e.pos.x - epicenter.x, e.pos.z - epicenter.z));
+        if (d <= kMeltdownRadius) {
+            float falloff = 1.0f - 0.55f * (d / kMeltdownRadius);
+            targets.push_back({e.id, kMeltdownDmg * falloff});
+        }
+    }
+    for (const auto& kv : targets) {
+        if (Entity* e = FindEntity(kv.first)) {
+            if (!e->isHulk) ApplyDamage(*e, kv.second, e->pos, 0);
+        }
+    }
+
+    // Spawn lingering 12s green-glowing Radiation Fallout Zone (14m radius)!
+    radiationZones_.push_back({{epicenter.x, epicenter.z}, kMeltdownRadius, 0.0f, 12.0f, 0.0f, 0.0f});
+    popups_.push_back({epicenter + glm::vec3(0.0f, 6.5f, 0.0f), "NUCLEAR MELTDOWN!", {0.35f, 1.0f, 0.45f}, 0.0f, 3.4f});
+    PushAlert("NUCLEAR REACTOR MELTDOWN DETECTED!", {0.35f, 1.0f, 0.45f}, SfxType::NukeBlast, true, {epicenter.x, epicenter.z}, true);
+    if (audio_) audio_->PlaySfx(SfxType::NukeBlast, epicenter, 1.0f);
+    LogEvent("nuke_impact", epicenter, 1.75f);
 }
 
 uint8_t Simulation::FogCell(Faction f, int gx, int gz) const {
@@ -4997,6 +5068,36 @@ Simulation::BattleReelV3ShotState Simulation::EvalBattleReelV3Shot(float tFrac) 
         s.camDist = glm::mix(52.0f, 44.0f, u); s.camPitch = 31.0f; s.camYaw = glm::mix(-10.0f, 12.0f, u);
     }
     return s;
+}
+
+void Simulation::InitNuclearReactorProofShowcase() {
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO: Towering Gold Stamp #47 Soviet Nuclear Reactor v2.3 (NANRCT, 9.23/10, 4x4 = 20x20m, +2000 MW) in sunlit Soviet base!
+    uint32_t nrId = SpawnEntity("sov_nuclear_reactor", Faction::Soviet, {25.0f, -9.0f}, -kPi * 0.5f);
+    if (Entity* nr = FindEntity(nrId)) {
+        nr->selected = true;
+    }
+
+    // 2. Live Cherenkov-green Radiation Fallout & Nuclear Meltdown glow right beside the reactor perimeter!
+    glm::vec3 falloutPos{10.5f, BattlefieldMap::TerrainHeightAt(10.5f, -14.0f), -14.0f};
+    explosions_.push_back({falloutPos + glm::vec3(0.0f, 1.8f, 0.0f), {0.30f, 1.0f, 0.42f}, 11.5f, 0.55f, 4.0f, true});
+    explosions_.push_back({falloutPos + glm::vec3(0.0f, 0.8f, 0.0f), {0.72f, 1.0f, 0.45f}, 7.0f,  0.30f, 4.0f, false});
+    radiationZones_.push_back({{falloutPos.x, falloutPos.z}, 14.0f, 0.0f, 12.0f, 0.0f, 0.0f});
+    map_.PaintScorchCrater(falloutPos.x, falloutPos.z, 7.5f, 0.95f);
+    popups_.push_back({falloutPos + glm::vec3(0.0f, 6.0f, 0.0f), "RADIATION FALLOUT!", {0.35f, 1.0f, 0.45f}, 0.0f, 4.0f});
+    PushAlert("NUCLEAR REACTOR MELTDOWN DETECTED!", {0.35f, 1.0f, 0.45f}, SfxType::NukeBlast, false, {falloutPos.x, falloutPos.z});
+
+    UpdatePowerAndQueues(0.05f);
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Gold #47 Soviet Nuclear Reactor (NANRCT, +2000 MW) & Meltdown Fallout Proof Showcase initialized");
 }
 
 void Simulation::InitCloningVatsProofShowcase() {
@@ -8648,6 +8749,61 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && cv148Ok;
     log += cv148Ok ? "[PASS] Cloning Vats Infantry Grinder Refunds 50% Credits (+$250) & Consumes Unit (148/148)\n"
                    : "[FAIL] Cloning Vats Infantry Grinder Refund\n";
+
+    // 149. Test Gold #47 Soviet Nuclear Reactor (NANRCT, $1000, +2000 MW, 4x4 = 20m) Sidebar & Power Output!
+    InitSkirmish(Faction::Soviet, MapId::RiverCrossing);
+    const UnitDef* nrDef = rules_.Find("sov_nuclear_reactor");
+    Tick(0.05f);
+    int pwrBeforeNr = players_[1].powerGenerated;
+    SpawnEntity("sov_nuclear_reactor", Faction::Soviet, {25.0f, -9.0f}, kPi);
+    Tick(0.05f);
+    bool nr149Ok = nrDef && (nrDef->ra2Id == "NANRCT") && (nrDef->category == UnitCategory::Building) &&
+                   (nrDef->cost == 1000) && (nrDef->powerDelta == 2000) &&
+                   (std::fabs(RulesLoader::CanonicalTargetMeters(*nrDef) - 20.0f) < 0.01f) &&
+                   (players_[1].powerGenerated == pwrBeforeNr + 2000);
+    allOk = allOk && nr149Ok;
+    log += nr149Ok ? "[PASS] Gold #47 Soviet Nuclear Reactor (NANRCT, $1000, +2000 MW, 20m 4x4) Power & Scale\n"
+                   : "[FAIL] Soviet Nuclear Reactor Power / Scale\n";
+
+    // 150. Test Nuclear Reactor Combat Destruction Triggers Meltdown Splash (14m) + Radiation Fallout Zone!
+    entities_.clear();
+    radiationZones_.clear();
+    uint32_t nrMelt = SpawnEntity("sov_nuclear_reactor", Faction::Soviet, {25.0f, -9.0f}, kPi);
+    uint32_t nearTank = SpawnEntity("sov_rhino", Faction::Soviet, {33.0f, -9.0f}, kPi); // 8m <= 14m -> takes splash!
+    float nearHp0 = FindEntity(nearTank)->hp;
+    if (Entity* nr = FindEntity(nrMelt)) {
+        ApplyDamage(*nr, 5000.0f, nr->pos, 0);
+    }
+    bool splashHit = !FindEntity(nearTank) || (FindEntity(nearTank)->hp < nearHp0 - 100.0f);
+    bool zoneSpawned = (radiationZones_.size() == 1) && (radiationZones_[0].radius >= 13.9f) && (radiationZones_[0].duration >= 11.9f);
+    bool nr150Ok = splashHit && zoneSpawned;
+    allOk = allOk && nr150Ok;
+    log += nr150Ok ? "[PASS] Nuclear Reactor Combat Destruction Triggers Meltdown Splash & Radiation Fallout Zone\n"
+                   : "[FAIL] Nuclear Reactor Meltdown Splash / Fallout Spawn\n";
+
+    // 151. Test Radiation Fallout Zone Deals Continuous DoT Inside 14m Radius & Expires Cleanly After 12s!
+    uint32_t radInf = SpawnEntity("sov_conscript", Faction::Soviet, {29.0f, -9.0f}, kPi); // 4m inside fallout!
+    float radHp0 = FindEntity(radInf)->hp;
+    for (int step = 0; step < 24; ++step) Tick(0.05f); // 1.2s -> ~4 DoT ticks -> takes heavy radiation damage!
+    bool dotDamaged = !FindEntity(radInf) || (FindEntity(radInf)->hp < radHp0 - 30.0f);
+    for (int step = 0; step < 250; ++step) Tick(0.05f); // +12.5s -> total 13.7s > 12.0s -> fallout zone expires!
+    bool zoneExpired = radiationZones_.empty();
+    bool nr151Ok = dotDamaged && zoneExpired;
+    allOk = allOk && nr151Ok;
+    log += nr151Ok ? "[PASS] Radiation Fallout Zone Deals Continuous DoT (14m) & Expires Cleanly After 12s\n"
+                   : "[FAIL] Radiation Fallout DoT / Expiry\n";
+
+    // 152. Test Selling Nuclear Reactor ([L]) Refunds $500 Cleanly WITHOUT Triggering Meltdown!
+    entities_.clear();
+    radiationZones_.clear();
+    players_[1].credits = 1000;
+    uint32_t nrSell = SpawnEntity("sov_nuclear_reactor", Faction::Soviet, {25.0f, -9.0f}, kPi);
+    SellBuilding(nrSell);
+    for (int step = 0; step < 30; ++step) Tick(0.05f); // 1.5s reverse-unfold completes!
+    bool nr152Ok = (players_[1].credits == 1500) && radiationZones_.empty() && !FindEntity(nrSell);
+    allOk = allOk && nr152Ok;
+    log += nr152Ok ? "[PASS] Selling Nuclear Reactor ([L]) Refunds $500 Cleanly Without Meltdown (152/152)\n"
+                   : "[FAIL] Selling Nuclear Reactor Safe Refund\n";
 
     outReport = log;
     return allOk;

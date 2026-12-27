@@ -125,6 +125,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--crates-micro-proof") { cfg.cratesMicroProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--prism-chain-proof") { cfg.prismChainProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--cloning-vats-proof") { cfg.cloningVatsProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--nuclear-reactor-proof") { cfg.nuclearReactorProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "soviet"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--battle-reel-v3") { cfg.battleReelV3 = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
@@ -407,7 +408,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.cloningVatsProof) {
+            if (cfg.nuclearReactorProof) {
+                sim.InitNuclearReactorProofShowcase();
+                // Dramatic 4K Hero Proof of Gold #47 Soviet Nuclear Reactor v2.3 (NANRCT, 9.23/10, 4x4 = 20m, +2000 MW) + Meltdown Fallout!
+                scene.Camera().target   = {22.5f, 3.8f, -10.5f};
+                scene.Camera().distance = 36.0f;
+                scene.Camera().pitchDeg = 28.0f;
+                scene.Camera().yawDeg   = -26.0f;
+                scene.Camera().fovDeg   = 38.0f;
+            } else if (cfg.cloningVatsProof) {
                 sim.InitCloningVatsProofShowcase();
                 // Dramatic 4K Hero Proof of Gold #46 Soviet Cloning Vats v1.5f (NACLON, 9.23/10) + Emerging Clones!
                 scene.Camera().target   = {24.5f, 3.0f, -7.5f};
@@ -1310,11 +1319,11 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof && !cfg.desertEngineerProof && !cfg.superweaponClashProof && !cfg.desertTurquoiseProof && !cfg.teslaTrooperProof && !cfg.sovDepotProof && !cfg.mirageRtSettingsProof && !cfg.harrierSpyProof && !cfg.cratesMicroProof && !cfg.prismChainProof && !cfg.cloningVatsProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof && !cfg.desertEngineerProof && !cfg.superweaponClashProof && !cfg.desertTurquoiseProof && !cfg.teslaTrooperProof && !cfg.sovDepotProof && !cfg.mirageRtSettingsProof && !cfg.harrierSpyProof && !cfg.cratesMicroProof && !cfg.prismChainProof && !cfg.cloningVatsProof && !cfg.nuclearReactorProof);
         hudState.showProfiler = cfg.polishProof;
         hudState.showScoreboard = cfg.garrisonProof;
         hudState.showRtSettings = cfg.mirageRtSettingsProof || cfg.harrierSpyProof;
-        if (cfg.depotGapProof || cfg.repairSellProof || cfg.sovDepotProof || cfg.cloningVatsProof) hudState.preferredBuildTab = 0; // BLDG tab showing Gold #46 Cloning Vats $2500!
+        if (cfg.depotGapProof || cfg.repairSellProof || cfg.sovDepotProof || cfg.cloningVatsProof || cfg.nuclearReactorProof) hudState.preferredBuildTab = 0; // BLDG tab showing Gold #47 Nuclear Reactor $1000!
         if (cfg.sentryHarborProof || cfg.flakProof || cfg.prismChainProof) hudState.preferredBuildTab = 1; // DEF tab showing Allied Prism Tower $1500!
         if (cfg.garrisonProof || cfg.desertEngineerProof || cfg.superweaponClashProof || cfg.desertTurquoiseProof || cfg.teslaTrooperProof || cfg.harrierSpyProof) hudState.preferredBuildTab = 2; // INF tab showing Allied Spy $1000 tuxedo/fedora cameo!
         if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof || cfg.skirmishLoopProof || cfg.veterancyProof || cfg.centurionProof || cfg.baseAttackProof || cfg.mirageRtSettingsProof || cfg.cratesMicroProof) hudState.preferredBuildTab = 3; // VEH tab showing Allied Mirage Tank $1000!
@@ -1412,7 +1421,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.cloningVatsProof) {
+                if (cfg.nuclearReactorProof) {
+                    proofName = "/proof_nuclear_reactor_4k.png";
+                } else if (cfg.cloningVatsProof) {
                     proofName = "/proof_cloning_vats_4k.png";
                 } else if (cfg.prismChainProof) {
                     proofName = "/proof_prism_chain_4k.png";

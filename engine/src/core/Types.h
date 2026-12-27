@@ -219,6 +219,7 @@ struct AppConfig {
     bool cratesMicroProof = false;     // --crates-micro-proof: 140/140 4K proof (Battlefield Crates + [A] Attack-Move + [X] Scatter)!
     bool prismChainProof = false;      // --prism-chain-proof: 144/144 4K proof (3-Tower Prism Chain x3 + Post-Match Debrief)!
     bool cloningVatsProof = false;     // --cloning-vats-proof: 148/148 4K proof (Gold #46 sov_cloning_vats NACLON + Bonus Clone)!
+    bool nuclearReactorProof = false;  // --nuclear-reactor-proof: 152/152 4K proof (Gold #47 sov_nuclear_reactor NANRCT + Meltdown Fallout)!
 };
 
 struct RtQualitySettings {
