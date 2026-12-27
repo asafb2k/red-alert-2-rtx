@@ -402,7 +402,7 @@ void Scene::PopulateFrameUBO(float timeSec, uint32_t frameIdx, uint32_t width, u
 
     if (battlefieldMode_) {
         const auto& bf = registry_.Battlefield();
-        frameUBO_.terrainTexIds = {bf.splatDecalTex, 0u, 0u, 0u};
+        frameUBO_.terrainTexIds = {bf.splatDecalTex, static_cast<uint32_t>(activeMap_), 0u, 0u};
         frameUBO_.terrainBounds = {-BattlefieldMap::HALF_SIZE, -BattlefieldMap::HALF_SIZE,
                                    1.0f / BattlefieldMap::WORLD_SIZE, 1.0f / BattlefieldMap::WORLD_SIZE};
         for (int i = 0; i < 7; ++i) frameUBO_.terrainLayers[i] = bf.terrainLayers[i];
@@ -585,27 +585,38 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         }
     };
 
-    // 1. Displaced 256x256 Terrain, 128x128 River Water, Concrete Bridge, and Instanced Environment Props!
-    pushInst(bf.terrainMesh,    bf.terrainMat,    INST_FLAG_TERRAIN | INST_FLAG_CAST_SHADOW, 0, -1000.0f, glm::vec4(0), glm::mat4(1), false);
-    pushInst(bf.waterMesh,      bf.waterMat,      INST_FLAG_WATER,                           1, -1000.0f, glm::vec4(0), glm::mat4(1), true);
-    if (!bf.hasRealBridgeProp) {
-        pushInst(bf.bridgeMesh,     bf.bridgeMat,     INST_FLAG_CAST_SHADOW,                 2, -1000.0f, glm::vec4(0), glm::mat4(1), false);
-        pushInst(bf.bridgeRailMesh, bf.bridgeRailMat, INST_FLAG_CAST_SHADOW,                 3, -1000.0f, glm::vec4(0), glm::mat4(1), false);
+    // 1. Displaced 256x256 Terrain (Active Map), 128x128 Animated RT Water, Bridge Piers & Environment Props!
+    MapId curMap = sim.Map().ActiveMap();
+    if (curMap != activeMap_) {
+        activeMap_ = curMap;
+        ResetTemporalHistory();
+    }
+    int mi = std::clamp(static_cast<int>(curMap), 0, 1);
+
+    pushInst(bf.terrainMesh[mi], bf.terrainMat, INST_FLAG_TERRAIN | INST_FLAG_CAST_SHADOW, 0, -1000.0f, glm::vec4(0), glm::mat4(1), false);
+    pushInst(bf.waterMesh,       bf.waterMat,   INST_FLAG_WATER,                           1, -1000.0f, glm::vec4(0), glm::mat4(1), true);
+    if (curMap == MapId::CoastalHarbor && bf.harborBridgePierMesh != 0) {
+        pushInst(bf.harborBridgePierMesh, bf.bridgeMat, INST_FLAG_CAST_SHADOW, 2, -1000.0f, glm::vec4(0), glm::mat4(1), false);
+    } else if (!bf.hasRealBridgeProp) {
+        pushInst(bf.bridgeMesh,     bf.bridgeMat,     INST_FLAG_CAST_SHADOW,   2, -1000.0f, glm::vec4(0), glm::mat4(1), false);
+        pushInst(bf.bridgeRailMesh, bf.bridgeRailMat, INST_FLAG_CAST_SHADOW,   3, -1000.0f, glm::vec4(0), glm::mat4(1), false);
     }
 
     uint32_t propObjId = 5000;
-    for (const auto& ep : bf.envProps) {
+    for (const auto& ep : bf.envProps[mi]) {
         const LoadedModel* pm = registry_.GetModel(ep.modelIndex);
         if (!pm) continue;
         if (ep.isBridge && sim.IsBridgeDestroyed()) {
-            // Render dramatic blasted open bridge gap: two broken canted dark girder stubs plunging into the river!
+            // Render dramatic blasted open bridge gap: two broken canted dark girder stubs plunging into the water!
+            glm::vec3 origPos(ep.transform[3][0], 0.0f, ep.transform[3][2]);
             const float sides[2] = {-1.0f, 1.0f};
             for (int si = 0; si < 2; ++si) {
                 float sgn = sides[si];
-                glm::mat4 stub = glm::translate(glm::mat4(1.0f), {sgn * 11.2f, -0.45f, 0.0f});
-                stub = glm::rotate(stub, sgn * 0.34f, {0.0f, 0.0f, 1.0f}); // pitched down into river!
+                glm::mat4 stub = glm::translate(glm::mat4(1.0f), {origPos.x + sgn * 10.5f, -0.45f, origPos.z});
+                stub = glm::rotate(stub, sgn * 0.34f, {0.0f, 0.0f, 1.0f}); // pitched down into river/bay!
                 stub = glm::scale(stub, {0.34f, 0.92f, 1.0f});
-                glm::mat4 baseM = stub * ep.transform;
+                glm::mat4 localM = glm::translate(glm::mat4(1.0f), {-origPos.x, 0.0f, -origPos.z}) * ep.transform;
+                glm::mat4 baseM = stub * localM;
                 for (const auto& node : pm->nodes) {
                     glm::mat4 wm = baseM * (node.hasMatrix ? node.localMatrix
                         : (glm::translate(glm::mat4(1.0f), node.translation) * glm::toMat4(node.rotation) * glm::scale(glm::mat4(1.0f), node.scale)));

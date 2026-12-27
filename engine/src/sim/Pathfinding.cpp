@@ -38,23 +38,47 @@ float RiverCenterX(float z) {
     return 4.5f * std::sin(z * 0.055f);
 }
 
+float HarborBayCenterX(float z) {
+    return 2.0f * std::sin(z * 0.038f);
+}
+
+float Smooth01(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 } // namespace
 
-bool BattlefieldMap::IsOnBridge(float x, float z) {
+bool BattlefieldMap::IsOnBridgeFor(MapId mapId, float x, float z) {
+    if (mapId == MapId::CoastalHarbor) {
+        // Dual flanking causeway bridges spanning the broad harbor bay at z = -24m & z = +24m!
+        bool onSpanZ = (std::fabs(z + 24.0f) < 5.2f) || (std::fabs(z - 24.0f) < 5.2f);
+        return onSpanZ && (std::fabs(x) < 24.8f);
+    }
     // Wide reinforced concrete tactical bridge spanning the river at z in [-5.5, +5.5]
     float rx = RiverCenterX(z);
     return (std::fabs(z) < 5.5f && std::fabs(x - rx) < 13.5f);
 }
 
-bool BattlefieldMap::IsInRiver(float x, float z) {
-    if (IsOnBridge(x, z)) return false;
+bool BattlefieldMap::IsInRiverFor(MapId mapId, float x, float z) {
+    if (IsOnBridgeFor(mapId, x, z)) return false;
+    if (mapId == MapId::CoastalHarbor) {
+        return TerrainHeightAtFor(mapId, x, z) < WATER_LEVEL + 0.05f;
+    }
     float rx = RiverCenterX(z);
     // Shallow northern & southern rocky crossing fords at z around +/- 42
     if (std::fabs(std::fabs(z) - 42.0f) < 5.5f) return false;
     return std::fabs(x - rx) < 8.5f;
 }
 
-bool BattlefieldMap::IsRoadOrPad(float x, float z) {
+bool BattlefieldMap::IsRoadOrPadFor(MapId mapId, float x, float z) {
+    if (mapId == MapId::CoastalHarbor) {
+        // Dual flanking coastal causeway highways at z = +/-24m + west/east coastal base pads
+        if ((std::fabs(z + 24.0f) < 4.5f || std::fabs(z - 24.0f) < 4.5f) && std::fabs(x) < 62.0f) return true;
+        if (x > -62.0f && x < -29.0f && std::fabs(z) < 33.5f) return true;
+        if (x >  29.0f && x <  62.0f && std::fabs(z) < 33.5f) return true;
+        return false;
+    }
     // Central East-West tactical highway + expanded Allied/Soviet concrete base aprons (fits all 4 Superweapons + Wave 0-2!)
     if (std::fabs(z) < 4.5f && std::fabs(x) < 62.0f) return true;
     // Allied west base concrete pad
@@ -64,7 +88,56 @@ bool BattlefieldMap::IsRoadOrPad(float x, float z) {
     return false;
 }
 
-float BattlefieldMap::TerrainHeightAt(float x, float z) {
+bool BattlefieldMap::IsOnBridge(float x, float z) { return IsOnBridgeFor(activeMap_, x, z); }
+bool BattlefieldMap::IsInRiver(float x, float z)  { return IsInRiverFor(activeMap_, x, z); }
+bool BattlefieldMap::IsRoadOrPad(float x, float z){ return IsRoadOrPadFor(activeMap_, x, z); }
+
+float BattlefieldMap::TerrainHeightAtFor(MapId mapId, float x, float z) {
+    if (mapId == MapId::CoastalHarbor) {
+        // Broad navigable central sea bay channel (46-54m wide!) pre-calibrated for Wave 5 Naval ships,
+        // flanked by sandy coastal beaches, dual causeway bridges at z=+/-24m, and Central Rich Gem Island (0,0)!
+        float bayCx = HarborBayCenterX(z);
+        float bankNoise = (Fbm2(x * 0.095f + 2.7f, z * 0.095f - 4.3f) - 0.5f) * 2.6f;
+        // Opens even wider in North/South deep naval basins (|z| > 30m)
+        float openHarbor = Smooth01((std::fabs(z) - 27.0f) / 14.0f);
+        float bayHalfW = 22.8f + openHarbor * 5.2f;
+        float distBay = std::fabs(x - bayCx) + bankNoise;
+
+        // Flatten Allied West & Soviet East coastal plateaus (|x| in 28..60)
+        float dWest = std::sqrt((x + 45.0f) * (x + 45.0f) + z * z * 0.85f);
+        float dEast = std::sqrt((x - 45.0f) * (x - 45.0f) + z * z * 0.85f);
+        float baseFlat = std::min(Smooth01((dWest - 26.0f) / 12.0f), Smooth01((dEast - 26.0f) / 12.0f));
+
+        float edgeDist = std::max(std::fabs(x), std::fabs(z));
+        float rimMountain = std::max(0.0f, (edgeDist - 58.0f) * 0.28f) * (0.65f + 0.70f * Fbm2(x * 0.05f, z * 0.05f));
+        // Keep northern & southern open sea entrances open (no rim mountains inside the harbor mouth!)
+        float harborMouthClear = Smooth01((std::fabs(x) - 24.0f) / 10.0f);
+        rimMountain *= harborMouthClear;
+        float rolling = (Fbm2(x * 0.042f + 7.3f, z * 0.042f + 13.1f) - 0.45f) * 3.8f * baseFlat;
+
+        float landY = 0.90f + rolling + rimMountain;
+        // Smooth coastal beach drop into deep navigable sea basin (y = -3.65m -> 3.30m deep water!)
+        float seaBlend = Smooth01((distBay - (bayHalfW - 6.5f)) / 8.5f);
+        float y = -3.65f + (landY - (-3.65f)) * seaBlend;
+
+        // Central Rich Gem Island centered at (0, 0) (r <= 8.2m plateau at y = +1.18m, sandy beach out to 12.8m!)
+        float rIsl = std::sqrt(x * x * 1.04f + z * z * 0.96f) + bankNoise * 0.65f;
+        if (rIsl < 13.2f) {
+            float islT = 1.0f - Smooth01((rIsl - 7.8f) / 5.2f);
+            float islY = -3.65f + (1.18f - (-3.65f)) * islT;
+            y = std::max(y, islY);
+        }
+
+        // North & South coastal stone causeway spits linking the Central Gem Island to both flanking bridges (z=+/-24m)
+        if (std::fabs(z) < 25.0f && std::fabs(x) < 5.2f) {
+            float spitX = 1.0f - Smooth01((std::fabs(x) - 2.6f) / 2.6f);
+            float spitZ = 1.0f - Smooth01((std::fabs(z) - 23.0f) / 2.0f);
+            float spitY = -3.65f + (0.68f - (-3.65f)) * spitX * spitZ;
+            y = std::max(y, spitY);
+        }
+        return y;
+    }
+
     float rx = RiverCenterX(z);
     // Subtle organic riverbank width meander so shorelines curve naturally
     float bankNoise = (Fbm2(x * 0.11f + 3.1f, z * 0.11f - 5.7f) - 0.5f) * 2.2f;
@@ -108,8 +181,32 @@ float BattlefieldMap::TerrainHeightAt(float x, float z) {
     return 0.85f + riverCarve + roadApproach + rolling + rimMountain;
 }
 
+float BattlefieldMap::TerrainHeightAt(float x, float z) {
+    return TerrainHeightAtFor(activeMap_, x, z);
+}
+
 float BattlefieldMap::HeightAt(float x, float z) {
     float terrY = TerrainHeightAt(x, z);
+    if (activeMap_ == MapId::CoastalHarbor) {
+        // Dual flanking causeway bridges at z = -24.0m and z = +24.0m (deck flush at y = 1.25m!)
+        float dzBridge = std::min(std::fabs(z + 24.0f), std::fabs(z - 24.0f));
+        float ax = std::fabs(x);
+        if (dzBridge < 5.6f && ax < 26.8f) {
+            float blendX = 1.0f - std::clamp((ax - 23.5f) / 3.3f, 0.0f, 1.0f);
+            float blendZ = 1.0f - std::clamp((dzBridge - 4.4f) / 1.2f, 0.0f, 1.0f);
+            float w = blendX * blendZ;
+            if (w > 0.001f) {
+                return terrY * (1.0f - w) + 1.25f * w;
+            }
+        }
+        // Smooth ramp connecting Central Gem Island spits (|x| < 3.6) up to North/South bridge decks (z = +/-18..20)
+        if (ax < 3.8f && std::fabs(z) > 15.0f && std::fabs(z) < 20.5f) {
+            float ramp = Smooth01((std::fabs(z) - 15.0f) / 5.0f) * (1.0f - Smooth01((ax - 2.4f) / 1.4f));
+            return terrY * (1.0f - ramp) + 1.25f * ramp;
+        }
+        return terrY;
+    }
+
     float rx = RiverCenterX(z);
     float distRiver = std::fabs(x - rx);
 
@@ -137,18 +234,29 @@ glm::vec2 BattlefieldMap::CellToWorld(int cx, int cz) {
     return {x, z};
 }
 
-void BattlefieldMap::Init() {
+void BattlefieldMap::Init(MapId mapId) {
+    activeMap_ = mapId;
     bridgeDestroyed_ = false;
     passable_.assign(GRID_W * GRID_H, 1);
     oreAmount_.assign(GRID_W * GRID_H, 0.0f);
     oreIsGem_.assign(GRID_W * GRID_H, 0);
     splatRGBA_.assign(SPLAT_RES * SPLAT_RES * 4, 0);
 
+    bool isHarbor = (mapId == MapId::CoastalHarbor);
+
     // 1. Build navigation grid & ore/gem fields
-    // Ore fields: outside the expanded concrete base pads (z = +/-39)
-    // High-value Violet Gem islands near river bends: (-17, -26) and (+17, +26)
-    const glm::vec2 oreCenters[4] = {{-34.0f, -39.0f}, {-32.0f, 39.0f}, {34.0f, -39.0f}, {32.0f, 39.0f}};
-    const glm::vec2 gemCenters[2] = {{-16.0f, -26.0f}, {16.0f, 26.0f}};
+    std::vector<glm::vec2> oreCenters;
+    std::vector<glm::vec2> gemCenters;
+    float gemRadius = 6.0f;
+    if (isHarbor) {
+        oreCenters = {{-44.0f, -44.0f}, {-44.0f, 44.0f}, {44.0f, -44.0f}, {44.0f, 44.0f}};
+        gemCenters = {{0.0f, 0.0f}}; // Central Rich Gem Island!
+        gemRadius = 7.4f;
+    } else {
+        oreCenters = {{-34.0f, -39.0f}, {-32.0f, 39.0f}, {34.0f, -39.0f}, {32.0f, 39.0f}};
+        gemCenters = {{-16.0f, -26.0f}, {16.0f, 26.0f}};
+        gemRadius = 6.0f;
+    }
 
     for (int cz = 0; cz < GRID_H; ++cz) {
         for (int cx = 0; cx < GRID_W; ++cx) {
@@ -166,8 +274,8 @@ void BattlefieldMap::Init() {
                     }
                 }
                 for (const auto& gc : gemCenters) {
-                    if (glm::length(wp - gc) < 6.0f) {
-                        oreAmount_[cz * GRID_W + cx] = 1000.0f;
+                    if (glm::length(wp - gc) < gemRadius) {
+                        oreAmount_[cz * GRID_W + cx] = 1200.0f;
                         oreIsGem_[cz * GRID_W + cx] = 1;
                     }
                 }
@@ -183,17 +291,20 @@ void BattlefieldMap::Init() {
             size_t idx = (py * SPLAT_RES + px) * 4;
 
             // R: 0.42 = weathered base concrete pad, 0.95 = urban asphalt highway
-            float padVal = 0.0f;
             auto padWeight = [](float x, float z, float cx, float cz, float hx, float hz) {
                 float dx = std::max(0.0f, std::fabs(x - cx) - hx);
                 float dz = std::max(0.0f, std::fabs(z - cz) - hz);
                 return std::clamp(1.0f - std::sqrt(dx * dx + dz * dz) / 1.4f, 0.0f, 1.0f);
             };
-            padVal = std::max(padWeight(wx, wz, -40.5f, 0.0f, 21.0f, 31.0f),
-                              padWeight(wx, wz,  40.5f, 0.0f, 21.0f, 31.0f));
+            float padVal = isHarbor
+                ? std::max(padWeight(wx, wz, -45.5f, 0.0f, 16.5f, 32.0f),
+                           padWeight(wx, wz,  45.5f, 0.0f, 16.5f, 32.0f))
+                : std::max(padWeight(wx, wz, -40.5f, 0.0f, 21.0f, 31.0f),
+                           padWeight(wx, wz,  40.5f, 0.0f, 21.0f, 31.0f));
             float roadVal = padVal * 0.44f;
-            if (std::fabs(wz) < 4.5f && std::fabs(wx) < 62.0f) {
-                float hwy = std::clamp((4.5f - std::fabs(wz)) / 0.85f, 0.0f, 1.0f);
+            float roadDz = isHarbor ? std::min(std::fabs(wz + 24.0f), std::fabs(wz - 24.0f)) : std::fabs(wz);
+            if (roadDz < 4.5f && std::fabs(wx) < 62.0f && TerrainHeightAt(wx, wz) > WATER_LEVEL + 0.18f) {
+                float hwy = std::clamp((4.5f - roadDz) / 0.85f, 0.0f, 1.0f);
                 if (hwy > 0.2f) roadVal = std::max(roadVal, 0.68f + 0.30f * hwy);
             }
 
@@ -210,9 +321,9 @@ void BattlefieldMap::Init() {
                 }
                 for (const auto& gc : gemCenters) {
                     float d = glm::length(glm::vec2(wx, wz) - gc);
-                    if (d < 6.0f) {
-                        float m = std::clamp((6.0f - d) / 2.2f, 0.0f, 1.0f);
-                        if (m > 0.25f) oreVal = std::max(oreVal, 0.72f + 0.26f * m);
+                    if (d < gemRadius) {
+                        float m = std::clamp((gemRadius - d) / 2.4f, 0.0f, 1.0f);
+                        if (m > 0.22f) oreVal = std::max(oreVal, 0.72f + 0.26f * m);
                     }
                 }
             }
@@ -236,9 +347,16 @@ void BattlefieldMap::SetBridgeDestroyed(bool destroyed) {
     for (int cz = 0; cz < GRID_H; ++cz) {
         for (int cx = 0; cx < GRID_W; ++cx) {
             glm::vec2 wp = CellToWorld(cx, cz);
-            float rx = RiverCenterX(wp.y);
-            if (std::fabs(wp.y) < 5.8f && std::fabs(wp.x - rx) < 9.5f) {
-                passable_[cz * GRID_W + cx] = destroyed ? 0 : 1;
+            if (activeMap_ == MapId::CoastalHarbor) {
+                float dzB = std::min(std::fabs(wp.y + 24.0f), std::fabs(wp.y - 24.0f));
+                if (dzB < 5.4f && std::fabs(wp.x) > 4.2f && std::fabs(wp.x) < 21.5f) {
+                    passable_[cz * GRID_W + cx] = destroyed ? 0 : 1;
+                }
+            } else {
+                float rx = RiverCenterX(wp.y);
+                if (std::fabs(wp.y) < 5.8f && std::fabs(wp.x - rx) < 9.5f) {
+                    passable_[cz * GRID_W + cx] = destroyed ? 0 : 1;
+                }
             }
         }
     }

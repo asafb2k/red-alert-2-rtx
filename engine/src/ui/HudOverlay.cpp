@@ -135,8 +135,8 @@ void HudOverlay::ApplyRa2Style(Faction faction) {
 
 void HudOverlay::DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state) {
     float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
-    ImVec2 panelSize(state.showSkirmishLobby ? 620.0f * scale : 520.0f * scale,
-                     state.showSkirmishLobby ? 560.0f * scale : 460.0f * scale);
+    ImVec2 panelSize(state.showSkirmishLobby ? 630.0f * scale : 520.0f * scale,
+                     state.showSkirmishLobby ? 630.0f * scale : 460.0f * scale);
     ImGui::SetNextWindowPos(ImVec2(float(w) * 0.5f - panelSize.x * 0.5f, float(h) * 0.5f - panelSize.y * 0.5f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(panelSize, ImGuiCond_Always);
 
@@ -202,6 +202,18 @@ void HudOverlay::DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state) {
             if (!isAll) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.84f, 0.14f, 0.14f, 1.0f));
             if (ImGui::Button("SOVIET UNION", ImVec2(halfW, 34.0f * scale))) cfg.playerFaction = Faction::Soviet;
             if (!isAll) ImGui::PopStyleColor();
+
+            ImGui::Spacing();
+            // 1B. Battlefield Map Selector (River Crossing vs Coastal Harbor Basin)
+            ImGui::Text("Battlefield Map:");
+            bool isRiver = (cfg.mapId == MapId::RiverCrossing);
+            if (isRiver) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.56f, 0.34f, 1.0f));
+            if (ImGui::Button("RIVER CROSSING  (BRIDGE VALLEY)", ImVec2(halfW, 32.0f * scale))) cfg.mapId = MapId::RiverCrossing;
+            if (isRiver) ImGui::PopStyleColor();
+            ImGui::SameLine();
+            if (!isRiver) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.48f, 0.78f, 1.0f));
+            if (ImGui::Button("COASTAL HARBOR BASIN  (NAVAL)", ImVec2(halfW, 32.0f * scale))) cfg.mapId = MapId::CoastalHarbor;
+            if (!isRiver) ImGui::PopStyleColor();
 
             ImGui::Spacing();
             // 2. Biome / Map Preset (switches live 4K CC0 ground + atmosphere immediately!)
@@ -559,18 +571,27 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
                 }
             }
         }
-        // Ore & Gem resource blips on radar
-        const glm::vec2 oreC[4] = {{-34, -39}, {-32, 39}, {34, -39}, {32, 39}};
-        for (const auto& oc : oreC) {
+        // Ore & Gem resource blips on radar (map-aware: RiverCrossing vs CoastalHarbor Gem Island!)
+        bool isHarborMap = (sim.Map().ActiveMap() == MapId::CoastalHarbor);
+        const glm::vec2 riverOre[4]  = {{-34, -39}, {-32, 39}, {34, -39}, {32, 39}};
+        const glm::vec2 harborOre[4] = {{-44, -44}, {-44, 44}, {44, -44}, {44, 44}};
+        const glm::vec2* orePtr = isHarborMap ? harborOre : riverOre;
+        for (int oi = 0; oi < 4; ++oi) {
+            const auto& oc = orePtr[oi];
             float nx = (oc.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
             float nz = (oc.y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
             dl->AddCircleFilled(ImVec2(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz), 6.5f * scale, IM_COL32(225, 175, 40, 175));
         }
-        const glm::vec2 gemC[2] = {{-16, -26}, {16, 26}};
-        for (const auto& gc : gemC) {
-            float nx = (gc.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
-            float nz = (gc.y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
-            dl->AddCircleFilled(ImVec2(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz), 4.5f * scale, IM_COL32(195, 75, 255, 210));
+        if (isHarborMap) {
+            // Central Rich Gem Island (0, 0)
+            dl->AddCircleFilled(ImVec2(mapOrigin.x + 0.5f * mapSz, mapOrigin.y + 0.5f * mapSz), 6.2f * scale, IM_COL32(195, 75, 255, 225));
+        } else {
+            const glm::vec2 gemC[2] = {{-16, -26}, {16, 26}};
+            for (const auto& gc : gemC) {
+                float nx = (gc.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+                float nz = (gc.y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+                dl->AddCircleFilled(ImVec2(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz), 4.5f * scale, IM_COL32(195, 75, 255, 210));
+            }
         }
         // Subtle radar sweep beam
         ImVec2 radCenter(mapOrigin.x + mapSz * 0.5f, mapOrigin.y + mapSz * 0.5f);

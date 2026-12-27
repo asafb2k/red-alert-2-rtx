@@ -329,23 +329,12 @@ void AssetRegistry::BuildBattlefieldGeometry(AccelStructManager& accelMgr,
         bf_.bridgeRailMat = addMat(m);
     }
 
-    // 1. Displaced 256x256 Battlefield Terrain Heightfield (131,072 triangles!)
+    // 1. Displaced 256x256 Battlefield Terrain Heightfields for BOTH Maps (RiverCrossing & CoastalHarbor, 131,072 tris each!)
     {
         const uint32_t G = 256;
         const float half = BattlefieldMap::HALF_SIZE;
-        std::vector<Vertex> verts((G + 1) * (G + 1));
         std::vector<uint32_t> idxs;
         idxs.reserve(G * G * 6);
-        for (uint32_t iz = 0; iz <= G; ++iz) {
-            float vz = float(iz) / float(G);
-            float z = -half + vz * (2.0f * half);
-            for (uint32_t ix = 0; ix <= G; ++ix) {
-                float ux = float(ix) / float(G);
-                float x = -half + ux * (2.0f * half);
-                float y = BattlefieldMap::TerrainHeightAt(x, z);
-                verts[iz * (G + 1) + ix] = {{x, y, z}, ux, {0, 1, 0}, vz, {1, 0, 0, 1}};
-            }
-        }
         for (uint32_t iz = 0; iz < G; ++iz) {
             for (uint32_t ix = 0; ix < G; ++ix) {
                 uint32_t a = iz * (G + 1) + ix;
@@ -356,8 +345,23 @@ void AssetRegistry::BuildBattlefieldGeometry(AccelStructManager& accelMgr,
                 idxs.push_back(b); idxs.push_back(c); idxs.push_back(d);
             }
         }
-        AssetLoader::ComputeNormalsAndTangents(verts, idxs, true, true);
-        bf_.terrainMesh = accelMgr.CreateMesh("bf_terrain_256", verts, idxs, true);
+        const MapId mapIds[2] = {MapId::RiverCrossing, MapId::CoastalHarbor};
+        const char* mapNames[2] = {"bf_terrain_river_256", "bf_terrain_harbor_256"};
+        for (int mi = 0; mi < 2; ++mi) {
+            std::vector<Vertex> verts((G + 1) * (G + 1));
+            for (uint32_t iz = 0; iz <= G; ++iz) {
+                float vz = float(iz) / float(G);
+                float z = -half + vz * (2.0f * half);
+                for (uint32_t ix = 0; ix <= G; ++ix) {
+                    float ux = float(ix) / float(G);
+                    float x = -half + ux * (2.0f * half);
+                    float y = BattlefieldMap::TerrainHeightAtFor(mapIds[mi], x, z);
+                    verts[iz * (G + 1) + ix] = {{x, y, z}, ux, {0, 1, 0}, vz, {1, 0, 0, 1}};
+                }
+            }
+            AssetLoader::ComputeNormalsAndTangents(verts, idxs, true, true);
+            bf_.terrainMesh[mi] = accelMgr.CreateMesh(mapNames[mi], verts, idxs, true);
+        }
     }
 
     // 2. High-Res 128x128 Animated River Water Surface (32,768 triangles!)
@@ -410,6 +414,17 @@ void AssetRegistry::BuildBattlefieldGeometry(AccelStructManager& accelMgr,
             AppendCyl(railV, railI, {px, 1.25f,  4.65f}, 0.14f, 0.10f, 2.6f, 16, 4);
         }
         bf_.bridgeRailMesh = accelMgr.CreateMesh("bf_bridge_rails", railV, railI, true);
+
+        // Submerged concrete caisson piers for Coastal Harbor Basin dual causeway bridges (z = +/-24m)
+        // Plunge deep into harbor sea floor -> real RT reflections + subtle depth-based pier foam rings!
+        std::vector<Vertex> pierV; std::vector<uint32_t> pierI;
+        for (float bz : {-24.0f, 24.0f}) {
+            for (float px : {-17.5f, -9.2f, 0.0f, 9.2f, 17.5f}) {
+                AppendBox(pierV, pierI, {px, -1.45f, bz - 3.3f}, {1.05f, 2.55f, 1.05f}, 4);
+                AppendBox(pierV, pierI, {px, -1.45f, bz + 3.3f}, {1.05f, 2.55f, 1.05f}, 4);
+            }
+        }
+        bf_.harborBridgePierMesh = accelMgr.CreateMesh("bf_harbor_piers", pierV, pierI, true);
     }
 }
 
@@ -781,8 +796,8 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
 
     PopulateEnvironmentProps(accelMgr, texMgr, materials, assetsRoot);
 
-    RA2R_INFO("AssetRegistry: registered %zu RA2 elements (%u real GLB exports loaded, %zu env prop instances)",
-              entries_.size(), realGlbCount_, bf_.envProps.size());
+    RA2R_INFO("AssetRegistry: registered %zu RA2 elements (%u real GLB exports loaded, %zu river / %zu harbor env props)",
+              entries_.size(), realGlbCount_, bf_.envProps[0].size(), bf_.envProps[1].size());
     return true;
 }
 
@@ -790,11 +805,12 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
                                              TextureManager& texMgr,
                                              std::vector<GpuMaterial>& materials,
                                              const std::string& assetsRoot) {
-    bf_.envProps.clear();
+    bf_.envProps[0].clear();
+    bf_.envProps[1].clear();
     bf_.hasRealBridgeProp = false;
     std::string envDir = assetsRoot + "/env_temperate_river_tile/export/";
 
-    // 1. Central Steel Truss Bridge (real prop_steel_truss_bridge_lod0.glb if exported!)
+    // 1. Central Steel Truss Bridge (RiverCrossing) & Dual Flanking Causeway Bridges (CoastalHarbor)
     {
         std::string bridgeGlb = FindFirstExisting({
             envDir + "prop_steel_truss_bridge_lod0.glb",
@@ -825,7 +841,20 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
                           lm.boundsMin.y, lm.boundsMax.y, deckY, bridgeY, scaleX, scaleY, scaleZ);
                 int idx = static_cast<int>(models_.size());
                 models_.push_back(std::move(lm));
-                bf_.envProps.push_back({idx, m, glm::vec4(0.0f), 0u, true});
+                bf_.envProps[0].push_back({idx, m, glm::vec4(0.0f), 0u, true});
+
+                // Coastal Harbor Basin: Dual Flanking Twin-Span Steel Truss Causeway Bridges at z = -24m & z = +24m!
+                // Overlap spans cleanly over the x=0 central concrete pier so there is ZERO deck gap!
+                float hScaleX = 25.8f / sz.x;
+                float hScaleZ = std::max(1.0f, 10.2f / sz.z);
+                for (float bz : {-24.0f, 24.0f}) {
+                    for (float bx : {-11.6f, 11.6f}) {
+                        glm::mat4 hm = glm::translate(glm::mat4(1.0f), {bx, bridgeY, bz});
+                        hm = glm::scale(hm, {hScaleX, scaleY, hScaleZ});
+                        hm = glm::translate(hm, {-center.x, 0.0f, -center.z});
+                        bf_.envProps[1].push_back({idx, hm, glm::vec4(0.0f), 0u, true});
+                    }
+                }
                 bf_.hasRealBridgeProp = true;
                 realGlbCount_++;
             }
@@ -859,75 +888,100 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
     int oreModel  = loadRealProp("prop_ore_crystal_cluster");
     int gemModel  = loadRealProp("prop_gem_crystal_cluster");
 
-    // Scatter 68 instanced real Pine & Oak trees along hills, cliffs & scenic riverbanks
-    uint32_t seed = 4201u;
-    auto nextR = [&]() {
-        seed = seed * 1664525u + 1013904223u;
-        return float(seed & 0x00FFFFFFu) / 16777216.0f;
-    };
+    // Scatter 68 instanced real Pine & Oak trees on BOTH maps (strictly respecting each map's water/roads!)
+    const MapId mapIds[2] = {MapId::RiverCrossing, MapId::CoastalHarbor};
+    for (int mi = 0; mi < 2; ++mi) {
+        MapId mid = mapIds[mi];
+        uint32_t seed = (mi == 0) ? 4201u : 8843u;
+        auto nextR = [&]() {
+            seed = seed * 1664525u + 1013904223u;
+            return float(seed & 0x00FFFFFFu) / 16777216.0f;
+        };
 
-    int treesPlaced = 0;
-    if (pineModel >= 0 || oakModel >= 0) {
-        for (int attempt = 0; attempt < 360 && treesPlaced < 68; ++attempt) {
-            float x = -66.0f + nextR() * 132.0f;
-            float z = -66.0f + nextR() * 132.0f;
-            if (BattlefieldMap::IsInRiver(x, z) || BattlefieldMap::IsOnBridge(x, z) || BattlefieldMap::IsRoadOrPad(x, z)) continue;
-            // Keep central combat lanes & ore fields clear
-            if (std::fabs(z) < 11.5f && std::fabs(x) < 28.0f) continue;
-            float y = BattlefieldMap::TerrainHeightAt(x, z);
-            if (y < BattlefieldMap::WATER_LEVEL + 0.55f) continue;
+        int treesPlaced = 0;
+        if (pineModel >= 0 || oakModel >= 0) {
+            for (int attempt = 0; attempt < 420 && treesPlaced < 68; ++attempt) {
+                float x = -66.0f + nextR() * 132.0f;
+                float z = -66.0f + nextR() * 132.0f;
+                if (BattlefieldMap::IsInRiverFor(mid, x, z) ||
+                    BattlefieldMap::IsOnBridgeFor(mid, x, z) ||
+                    BattlefieldMap::IsRoadOrPadFor(mid, x, z)) continue;
+                if (mid == MapId::RiverCrossing && std::fabs(z) < 11.5f && std::fabs(x) < 28.0f) continue;
+                if (mid == MapId::CoastalHarbor && std::fabs(x) < 15.0f && std::fabs(z) < 22.0f) continue; // keep Gem Island & causeway spits 100% clear!
+                float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
+                if (y < BattlefieldMap::WATER_LEVEL + 0.55f) continue;
 
-            bool isPine = (y > 2.2f) || (nextR() < 0.58f);
-            int mdlIdx = (isPine && pineModel >= 0) ? pineModel : (oakModel >= 0 ? oakModel : pineModel);
-            float sc = 0.78f + nextR() * 0.58f;
-            float yaw = nextR() * 2.0f * kPi;
-            float minY = models_[mdlIdx].boundsMin.y;
-            glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.12f, z});
-            m = glm::rotate(m, yaw, {0, 1, 0});
-            m = glm::scale(m, {sc, sc, sc});
-            bf_.envProps.push_back({mdlIdx, m, glm::vec4(0.0f), 0u});
-            treesPlaced++;
-        }
-    }
-
-    // Place 3D Golden Ore crystal clusters on the 4 ore fields (clear of expanded base + superweapon pads!)
-    if (oreModel >= 0) {
-        float minY = models_[oreModel].boundsMin.y;
-        const glm::vec2 oreCenters[4] = {{-34.0f, -39.0f}, {-32.0f, 39.0f}, {34.0f, -39.0f}, {32.0f, 39.0f}};
-        for (const auto& oc : oreCenters) {
-            for (int k = 0; k < 7; ++k) {
-                float a = nextR() * 2.0f * kPi;
-                float r = 1.2f + nextR() * 6.5f;
-                float x = oc.x + std::cos(a) * r;
-                float z = oc.y + std::sin(a) * r;
-                float y = BattlefieldMap::TerrainHeightAt(x, z);
-                if (y < BattlefieldMap::WATER_LEVEL + 0.25f) continue;
-                float sc = 0.75f + nextR() * 0.65f;
-                glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.06f, z});
-                m = glm::rotate(m, nextR() * 2.0f * kPi, {0, 1, 0});
+                bool isPine = (y > 2.2f) || (nextR() < 0.58f);
+                int mdlIdx = (isPine && pineModel >= 0) ? pineModel : (oakModel >= 0 ? oakModel : pineModel);
+                float sc = 0.78f + nextR() * 0.58f;
+                float yaw = nextR() * 2.0f * kPi;
+                float minY = models_[mdlIdx].boundsMin.y;
+                glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.12f, z});
+                m = glm::rotate(m, yaw, {0, 1, 0});
                 m = glm::scale(m, {sc, sc, sc});
-                bf_.envProps.push_back({oreModel, m, glm::vec4(0.0f), 0u});
+                bf_.envProps[mi].push_back({mdlIdx, m, glm::vec4(0.0f), 0u});
+                treesPlaced++;
             }
         }
-    }
 
-    // Place 3D Violet Gem crystal clusters on the 2 mineral-stained gem pockets
-    if (gemModel >= 0) {
-        float minY = models_[gemModel].boundsMin.y;
-        const glm::vec2 gemCenters[2] = {{-16.0f, -26.0f}, {16.0f, 26.0f}};
-        for (const auto& gc : gemCenters) {
-            for (int k = 0; k < 9; ++k) {
-                float a = nextR() * 2.0f * kPi;
-                float r = (k == 0) ? 0.0f : (1.1f + nextR() * 4.2f);
-                float x = gc.x + std::cos(a) * r;
-                float z = gc.y + std::sin(a) * r;
-                float y = BattlefieldMap::TerrainHeightAt(x, z);
-                if (y < BattlefieldMap::WATER_LEVEL + 0.25f) continue;
-                float sc = 0.90f + nextR() * 0.85f;
-                glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.06f, z});
-                m = glm::rotate(m, nextR() * 2.0f * kPi, {0, 1, 0});
-                m = glm::scale(m, {sc, sc, sc});
-                bf_.envProps.push_back({gemModel, m, glm::vec4(0.0f), INST_FLAG_GLASS});
+        // Place 3D Golden Ore crystal clusters on the 4 ore fields
+        if (oreModel >= 0) {
+            float minY = models_[oreModel].boundsMin.y;
+            const glm::vec2 riverOre[4]  = {{-34.0f, -39.0f}, {-32.0f, 39.0f}, {34.0f, -39.0f}, {32.0f, 39.0f}};
+            const glm::vec2 harborOre[4] = {{-44.0f, -44.0f}, {-44.0f, 44.0f}, {44.0f, -44.0f}, {44.0f, 44.0f}};
+            const glm::vec2* orePtr = (mid == MapId::CoastalHarbor) ? harborOre : riverOre;
+            for (int oi = 0; oi < 4; ++oi) {
+                const auto& oc = orePtr[oi];
+                for (int k = 0; k < 7; ++k) {
+                    float a = nextR() * 2.0f * kPi;
+                    float r = 1.2f + nextR() * 6.5f;
+                    float x = oc.x + std::cos(a) * r;
+                    float z = oc.y + std::sin(a) * r;
+                    float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
+                    if (y < BattlefieldMap::WATER_LEVEL + 0.25f) continue;
+                    float sc = 0.75f + nextR() * 0.65f;
+                    glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.06f, z});
+                    m = glm::rotate(m, nextR() * 2.0f * kPi, {0, 1, 0});
+                    m = glm::scale(m, {sc, sc, sc});
+                    bf_.envProps[mi].push_back({oreModel, m, glm::vec4(0.0f), 0u});
+                }
+            }
+        }
+
+        // Place 3D Violet Gem crystal clusters (RiverCrossing: 2 riverbank pockets | CoastalHarbor: lush Central Rich Gem Island!)
+        if (gemModel >= 0) {
+            float minY = models_[gemModel].boundsMin.y;
+            if (mid == MapId::CoastalHarbor) {
+                for (int k = 0; k < 16; ++k) {
+                    float a = (float(k) / 16.0f) * 2.0f * kPi + nextR() * 0.35f;
+                    float r = (k == 0) ? 0.0f : (1.6f + nextR() * 4.8f);
+                    float x = std::cos(a) * r;
+                    float z = std::sin(a) * r;
+                    float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
+                    if (y < BattlefieldMap::WATER_LEVEL + 0.35f) continue;
+                    float sc = 0.95f + nextR() * 0.95f;
+                    glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.06f, z});
+                    m = glm::rotate(m, nextR() * 2.0f * kPi, {0, 1, 0});
+                    m = glm::scale(m, {sc, sc, sc});
+                    bf_.envProps[mi].push_back({gemModel, m, glm::vec4(0.0f), INST_FLAG_GLASS});
+                }
+            } else {
+                const glm::vec2 gemCenters[2] = {{-16.0f, -26.0f}, {16.0f, 26.0f}};
+                for (const auto& gc : gemCenters) {
+                    for (int k = 0; k < 9; ++k) {
+                        float a = nextR() * 2.0f * kPi;
+                        float r = (k == 0) ? 0.0f : (1.1f + nextR() * 4.2f);
+                        float x = gc.x + std::cos(a) * r;
+                        float z = gc.y + std::sin(a) * r;
+                        float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
+                        if (y < BattlefieldMap::WATER_LEVEL + 0.25f) continue;
+                        float sc = 0.90f + nextR() * 0.85f;
+                        glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.06f, z});
+                        m = glm::rotate(m, nextR() * 2.0f * kPi, {0, 1, 0});
+                        m = glm::scale(m, {sc, sc, sc});
+                        bf_.envProps[mi].push_back({gemModel, m, glm::vec4(0.0f), INST_FLAG_GLASS});
+                    }
+                }
             }
         }
     }

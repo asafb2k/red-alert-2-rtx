@@ -34,10 +34,11 @@ struct EnvPropInstance {
 };
 
 struct BattlefieldRenderAssets {
-    uint32_t terrainMesh = 0;
+    uint32_t terrainMesh[2]{0, 0}; // 0=RiverCrossing, 1=CoastalHarbor
     uint32_t waterMesh = 0;
     uint32_t bridgeMesh = 0;
     uint32_t bridgeRailMesh = 0;
+    uint32_t harborBridgePierMesh = 0; // submerged concrete piers for CoastalHarbor dual causeway bridges
     bool hasRealBridgeProp = false;
 
     uint32_t terrainMat = 0;
@@ -52,7 +53,7 @@ struct BattlefieldRenderAssets {
     // 4 Multi-Biome Primary/Secondary Ground 4K CC0 PBR Sets: 0=Temperate, 1=ArcticSnow, 2=DesertBasin, 3=UrbanTwilight
     glm::uvec4 biomeGroundLayers[4][2]{};
 
-    std::vector<EnvPropInstance> envProps;
+    std::vector<EnvPropInstance> envProps[2]; // 0=RiverCrossing, 1=CoastalHarbor
 };
 
 class AssetRegistry {

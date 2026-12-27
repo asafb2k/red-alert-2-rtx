@@ -257,33 +257,53 @@ vec3 evalSky(vec3 dir, bool includeSunDisk) {
     return sky;
 }
 
-// Smooth multi-octave liquid water normal (8 irrational wave trains, zero grid artifacts!)
-vec3 evalWaterNormal(vec2 xz, float t, float strength) {
+// Smooth multi-octave liquid water normal: macro swells + dual-octave animated capillary ripples
+// (distance-attenuated so reflections ripple crisply with zero far-field aliasing or specular fireflies!)
+vec3 evalWaterNormalLOD(vec2 xz, float t, float strength, float viewDist) {
     vec2 dX = vec2(0.0);
-    float s = strength * 0.20;
+    float s = strength * 0.21;
 
-    float p1 = dot(xz, vec2(0.55, 0.36)) + t * 1.10;
-    dX += vec2(0.55, 0.36) * cos(p1) * 0.34;
+    // Macro harbor/river swell trains
+    float p1 = dot(xz, vec2(0.52, 0.34)) + t * 1.05;
+    dX += vec2(0.52, 0.34) * cos(p1) * 0.32;
 
-    float p2 = dot(xz, vec2(-0.44, 0.78)) + t * 1.38;
-    dX += vec2(-0.44, 0.78) * cos(p2) * 0.28;
+    float p2 = dot(xz, vec2(-0.42, 0.74)) + t * 1.32;
+    dX += vec2(-0.42, 0.74) * cos(p2) * 0.26;
 
-    float p3 = dot(xz, vec2(1.08, -0.66)) - t * 1.75;
-    dX += vec2(1.08, -0.66) * cos(p3) * 0.17;
+    float p3 = dot(xz, vec2(1.04, -0.64)) - t * 1.68;
+    dX += vec2(1.04, -0.64) * cos(p3) * 0.16;
 
-    float p4 = dot(xz, vec2(-1.48, -0.94)) + t * 2.15;
-    dX += vec2(-1.48, -0.94) * cos(p4) * 0.12;
+    float p4 = dot(xz, vec2(-1.46, -0.92)) + t * 2.08;
+    dX += vec2(-1.46, -0.92) * cos(p4) * 0.11;
 
-    float p5 = dot(xz, vec2(2.45, 1.68)) - t * 2.65;
-    dX += vec2(2.45, 1.68) * cos(p5) * 0.07;
+    float p5 = dot(xz, vec2(2.38, 1.62)) - t * 2.55;
+    dX += vec2(2.38, 1.62) * cos(p5) * 0.068;
 
-    float p6 = dot(xz, vec2(-1.95, 2.95)) + t * 3.05;
-    dX += vec2(-1.95, 2.95) * cos(p6) * 0.05;
+    // Capillary Octave 1: animated cross-wind wavelets (ripples live Kirov/Prism/Tesla/sky reflections!)
+    float capFade1 = 1.0 / (1.0 + max(viewDist - 12.0, 0.0) * 0.022);
+    vec2 drift1 = xz + vec2(t * 0.42, -t * 0.28);
+    float c1a = dot(drift1, vec2(4.65, -2.90)) + t * 3.25;
+    float c1b = dot(drift1, vec2(-3.20, 5.15)) - t * 3.70;
+    float c1c = dot(drift1, vec2(5.90,  3.85)) + t * 4.10;
+    dX += (vec2(4.65, -2.90) * cos(c1a) * 0.024
+         + vec2(-3.20, 5.15) * cos(c1b) * 0.021
+         + vec2(5.90,  3.85) * cos(c1c) * 0.015) * capFade1;
 
-    float p7 = dot(xz, vec2(4.10, -2.85)) + t * 3.80;
-    dX += vec2(4.10, -2.85) * cos(p7) * 0.025;
+    // Capillary Octave 2: fine micro-ripples (foreground/midground liquid shimmer, cleanly filtered at distance!)
+    float capFade2 = 1.0 / (1.0 + max(viewDist - 8.0, 0.0) * 0.055);
+    vec2 drift2 = xz + vec2(-t * 0.34, t * 0.46);
+    float c2a = dot(drift2, vec2(9.60,  6.10)) - t * 5.20;
+    float c2b = dot(drift2, vec2(-7.80, 10.40)) + t * 5.85;
+    float c2c = dot(drift2, vec2(12.20, -8.30)) + t * 6.40;
+    dX += (vec2(9.60,  6.10) * cos(c2a) * 0.0085
+         + vec2(-7.80, 10.40) * cos(c2b) * 0.0072
+         + vec2(12.20, -8.30) * cos(c2c) * 0.0052) * capFade2;
 
     return normalize(vec3(-dX.x * s, 1.0, -dX.y * s));
+}
+
+vec3 evalWaterNormal(vec2 xz, float t, float strength) {
+    return evalWaterNormalLOD(xz, t, strength, 24.0);
 }
 
 // Bold, hue-safe integrated team color (Allied Cobalt #1D63D8 / Soviet Crimson #C81E1E)

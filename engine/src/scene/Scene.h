@@ -126,6 +126,7 @@ private:
     bool forceResetHistory_ = false;
     bool battlefieldMode_ = false;
     BiomePreset biome_ = BiomePreset::Temperate;
+    MapId activeMap_ = MapId::RiverCrossing;
 
     std::vector<GpuMaterial> materials_;
     AssetRegistry registry_;

@@ -490,7 +490,7 @@ void Simulation::UpdateBattleReelDirector(float prevT, float curT) {
     }
 }
 
-void Simulation::InitSkirmish(Faction playerFaction) {
+void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     entities_.clear();
     projectiles_.clear();
     beams_.clear();
@@ -507,7 +507,7 @@ void Simulation::InitSkirmish(Faction playerFaction) {
     std::memset(fogGrid_, 0, sizeof(fogGrid_));
     fogUpdateTimer_ = 0.0f;
     superweaponsEnabled_ = true;
-    map_.Init();
+    map_.Init(mapId);
     nextEntityId_ = 1;
     simTime_ = 0.0f;
     showcaseMode_ = false;
@@ -516,11 +516,69 @@ void Simulation::InitSkirmish(Faction playerFaction) {
     playerFaction_ = playerFaction;
     winner_ = -1;
 
+    bool isHarbor = (mapId == MapId::CoastalHarbor);
+
     for (int f = 0; f < 2; ++f) {
         players_[f] = {};
         players_[f].faction = (f == 0) ? Faction::Allies : Faction::Soviet;
         players_[f].credits = 10000;
-        players_[f].rallyPoint = (f == 0) ? glm::vec2(-20.0f, 0.0f) : glm::vec2(20.0f, 0.0f);
+        players_[f].rallyPoint = isHarbor
+            ? ((f == 0) ? glm::vec2(-28.0f, -24.0f) : glm::vec2(28.0f, 24.0f))
+            : ((f == 0) ? glm::vec2(-20.0f, 0.0f)   : glm::vec2(20.0f, 0.0f));
+    }
+
+    if (isHarbor) {
+        // ---- COASTAL HARBOR BASIN: Allied West Peninsula (x <= -26m, clear of 48m broad sea channel!) ----
+        SpawnEntity("all_conyard",         Faction::Allies, {-48.5f, -12.0f}, 0.0f);
+        SpawnEntity("all_war_factory",     Faction::Allies, {-34.5f, -11.0f}, 0.0f);
+        SpawnEntity("all_weather_control", Faction::Allies, {-54.0f, -29.0f}, 0.0f);
+        SpawnEntity("all_chronosphere",    Faction::Allies, {-41.5f, -31.5f}, 0.0f);
+        SpawnEntity("all_air_command",     Faction::Allies, {-31.5f, -34.5f}, 0.0f);
+        SpawnEntity("all_power_plant",     Faction::Allies, {-56.5f,  10.5f}, 0.0f);
+        SpawnEntity("all_power_plant",     Faction::Allies, {-56.5f,  23.5f}, 0.0f);
+        SpawnEntity("all_barracks",        Faction::Allies, {-40.0f,  24.0f}, 0.0f);
+        SpawnEntity("all_refinery",        Faction::Allies, {-37.5f,  11.0f}, 0.0f);
+        // Coastal headland defenses flanking North (z=-24) & South (z=+24) causeway bridges + bay!
+        SpawnEntity("all_prism_tower",     Faction::Allies, {-26.5f, -17.5f}, 0.0f);
+        SpawnEntity("all_prism_tower",     Faction::Allies, {-26.5f,  17.5f}, 0.0f);
+        SpawnEntity("all_grand_cannon",    Faction::Allies, {-27.5f,  -8.0f}, kPi * 0.5f);
+        SpawnEntity("all_patriot",         Faction::Allies, {-27.0f,   8.0f}, 0.0f);
+        SpawnEntity("all_pillbox",         Faction::Allies, {-26.0f, -29.5f}, kPi * 0.5f);
+        SpawnEntity("all_mcv",             Faction::Allies, {-46.5f,   0.0f}, kPi * 0.5f);
+        SpawnEntity("all_chrono_miner",    Faction::Allies, {-40.5f,  35.5f}, 0.4f);
+        SpawnEntity("all_grizzly",         Faction::Allies, {-28.5f, -24.0f}, kPi * 0.5f);
+        SpawnEntity("all_prism_tank",      Faction::Allies, {-28.5f,  24.0f}, kPi * 0.5f);
+        SpawnEntity("all_mirage",          Faction::Allies, {-31.0f,   0.0f}, kPi * 0.5f);
+        uint32_t skGiId = SpawnEntity("all_gi", Faction::Allies, {-26.5f, 29.0f}, kPi * 0.5f);
+        if (Entity* gi = FindEntity(skGiId)) gi->deployed = true;
+        SpawnEntity("all_gi",              Faction::Allies, {-28.0f,  29.8f}, kPi * 0.5f);
+
+        // ---- COASTAL HARBOR BASIN: Soviet East Peninsula (x >= +26m) ----
+        SpawnEntity("sov_conyard",         Faction::Soviet, { 48.5f,  12.0f}, kPi);
+        SpawnEntity("sov_war_factory",     Faction::Soviet, { 34.5f,  11.0f}, kPi);
+        SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 54.0f,  29.0f}, kPi);
+        SpawnEntity("sov_iron_curtain",    Faction::Soviet, { 41.5f,  31.5f}, kPi);
+        SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 56.5f, -10.5f}, kPi);
+        SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 56.5f, -23.5f}, kPi);
+        SpawnEntity("sov_barracks",        Faction::Soviet, { 40.0f, -24.0f}, kPi);
+        SpawnEntity("sov_refinery",        Faction::Soviet, { 37.5f, -11.0f}, kPi);
+        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f,  17.5f}, kPi);
+        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 26.5f, -17.5f}, kPi);
+        SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 27.0f,   8.0f}, kPi);
+        SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 27.0f,  -8.0f}, kPi);
+        SpawnEntity("sov_war_miner",       Faction::Soviet, { 40.5f, -35.5f}, -0.8f);
+        SpawnEntity("sov_terror_drone",    Faction::Soviet, { 28.5f, -29.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_terror_drone",    Faction::Soviet, { 28.5f,  29.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_rhino",           Faction::Soviet, { 28.5f, -24.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 28.5f,  24.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_apocalypse",      Faction::Soviet, { 34.0f,   0.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_kirov",           Faction::Soviet, { 28.0f,  -8.5f}, -kPi * 0.5f);
+        SpawnEntity("sov_conscript",       Faction::Soviet, { 27.5f, -20.5f}, -kPi * 0.5f);
+        SpawnEntity("sov_conscript",       Faction::Soviet, { 27.5f,  20.5f}, -kPi * 0.5f);
+
+        RA2R_INFO("Simulation: Coastal Harbor Basin Skirmish initialized (Player=%s, $10,000 credits)",
+                  playerFaction == Faction::Allies ? "Allies" : "Soviet");
+        return;
     }
 
     // Allied West Base (33/33 Gold Wave 0-2 + Air Force Command HQ v2.7 #33 — GREEN POWER!)
@@ -575,7 +633,7 @@ void Simulation::InitSkirmish(Faction playerFaction) {
 }
 
 void Simulation::InitSkirmish(const SkirmishSettings& settings) {
-    InitSkirmish(settings.playerFaction);
+    InitSkirmish(settings.playerFaction, settings.mapId);
     superweaponsEnabled_ = settings.superweaponsEnabled;
     for (int f = 0; f < 2; ++f) {
         players_[f].credits = settings.startingCredits;
@@ -584,7 +642,8 @@ void Simulation::InitSkirmish(const SkirmishSettings& settings) {
             players_[f].superweaponCharge = 0.0f;
         }
     }
-    RA2R_INFO("Simulation: Skirmish Lobby applied (Credits=$%d, Biome=%d, AI=%d, Superweapons=%s)",
+    RA2R_INFO("Simulation: Skirmish Lobby applied (Map=%s, Credits=$%d, Biome=%d, AI=%d, Superweapons=%s)",
+              settings.mapId == MapId::CoastalHarbor ? "CoastalHarbor" : "RiverCrossing",
               settings.startingCredits, static_cast<int>(settings.biome),
               static_cast<int>(settings.difficulty), superweaponsEnabled_ ? "ON" : "OFF");
 }
@@ -1061,10 +1120,11 @@ bool Simulation::SaveQuickSave(const std::string& path, BiomePreset biome) const
         if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
 
         nlohmann::json j;
-        j["version"] = 1;
+        j["version"] = 2;
         j["simTime"] = simTime_;
         j["playerFaction"] = static_cast<int>(playerFaction_);
         j["biome"] = static_cast<int>(biome);
+        j["mapId"] = static_cast<int>(map_.ActiveMap());
         j["winner"] = winner_;
         j["superweaponsEnabled"] = superweaponsEnabled_;
         j["bridgeHp"] = bridgeHp_;
@@ -1158,7 +1218,8 @@ bool Simulation::LoadQuickSave(const std::string& path, BiomePreset& outBiome) {
         popups_.clear();
         alerts_.clear();
         radarPings_.clear();
-        map_.Init();
+        MapId savedMap = static_cast<MapId>(std::clamp(j.value("mapId", 0), 0, 1));
+        map_.Init(savedMap);
 
         simTime_ = j.value("simTime", 0.0f);
         playerFaction_ = static_cast<Faction>(j.value("playerFaction", 0));
@@ -1518,7 +1579,8 @@ void Simulation::TriggerSuperweapon(SuperweaponKind kind, glm::vec2 targetXZ) {
             float rad = (toWarp.size() == 1) ? 0.0f : 3.4f;
             float nx = std::clamp(targetXZ.x + std::cos(ang) * rad, -66.0f, 66.0f);
             float nz = std::clamp(targetXZ.y + std::sin(ang) * rad, -66.0f, 66.0f);
-            if (BattlefieldMap::IsInRiver(nx, nz)) nx = (nx >= 0.0f) ? 14.0f : -14.0f;
+            float bankSafe = (BattlefieldMap::ActiveMap() == MapId::CoastalHarbor) ? 27.5f : 14.0f;
+            if (BattlefieldMap::IsInRiver(nx, nz)) nx = (nx >= 0.0f) ? bankSafe : -bankSafe;
             e->pos = {nx, BattlefieldMap::HeightAt(nx, nz), nz};
             e->path.clear();
             beams_.push_back({oldP + glm::vec3(0, 1.8f, 0), e->pos + glm::vec3(0, 1.8f, 0),
@@ -2589,6 +2651,46 @@ void Simulation::InitBridgeDestructionShowcase() {
     RA2R_INFO("Simulation: Bridge Destruction Showcase initialized (Blasted River Gap + Kirov Bypass + Repair Bridge UI)");
 }
 
+void Simulation::InitCoastalHarborShowcase() {
+    InitSkirmish(Faction::Allies, MapId::CoastalHarbor);
+    showcaseMode_ = true;
+
+    // 1. Central Rich Gem Island (0, 0): Allied Chrono Miner harvesting Violet Gems + Armored Escort!
+    uint32_t islMiner = SpawnEntity("all_chrono_miner", Faction::Allies, {-2.5f, 1.2f}, 0.65f);
+    if (Entity* e = FindEntity(islMiner)) e->selected = true;
+    uint32_t islEscort = SpawnEntity("all_grizzly", Faction::Allies, {3.8f, -2.5f}, kPi * 0.45f);
+    if (Entity* e = FindEntity(islEscort)) { e->kills = 3; e->veterancy = 2; e->selected = true; }
+    popups_.push_back({{-2.5f, 5.2f, 1.2f}, "+$1400 GEM ISLAND", {0.92f, 0.52f, 1.0f}, 0.0f, 3.5f});
+
+    // 2. North Causeway Bridge (z = -24m): Armored Clash Crossing the Broad Harbor Channel!
+    SpawnEntity("all_grizzly",    Faction::Allies, {-12.5f, -24.2f},  kPi * 0.5f);
+    SpawnEntity("all_prism_tank", Faction::Allies, {-17.5f, -23.4f},  kPi * 0.5f);
+    SpawnEntity("sov_apocalypse", Faction::Soviet, { 11.5f, -23.8f}, -kPi * 0.5f);
+    SpawnEntity("sov_rhino",      Faction::Soviet, { 17.5f, -24.4f}, -kPi * 0.5f);
+
+    // 3. South Causeway Bridge (z = +24m): Flanking Armored Push!
+    SpawnEntity("all_prism_tank",   Faction::Allies, {-13.5f,  23.6f},  kPi * 0.5f);
+    SpawnEntity("all_mirage",       Faction::Allies, {-18.5f,  24.4f},  kPi * 0.5f);
+    SpawnEntity("sov_tesla_tank",   Faction::Soviet, { 12.0f,  24.2f}, -kPi * 0.5f);
+    SpawnEntity("sov_terror_drone", Faction::Soviet, {  7.5f,  22.8f}, -kPi * 0.5f);
+
+    // 4. Majestic Kirov Airship Gliding Over Open Harbor Water + Prism & Tesla Beams Reflecting in Animated Capillary Ripples!
+    for (auto& e : entities_) {
+        if (e.defId == "sov_kirov") {
+            e.pos = {10.5f, 11.2f, -9.0f};
+            e.headingRad = -kPi * 0.55f;
+        }
+    }
+    glm::vec3 ptN(-26.5f, BattlefieldMap::HeightAt(-26.5f, -17.5f) + 7.2f, -17.5f);
+    glm::vec3 tcS( 26.5f, BattlefieldMap::HeightAt( 26.5f,  17.5f) + 8.4f,  17.5f);
+    beams_.push_back({ptN, {11.5f, 2.5f, -23.8f}, {1.0f, 0.90f, 0.48f}, 0.22f, 10.5f, 0.0f, 3.0f, false});
+    beams_.push_back({tcS, {-13.5f, 2.5f, 23.6f}, {0.22f, 0.80f, 1.0f}, 0.24f, 11.0f, 0.0f, 3.0f, true});
+
+    for (auto& e : entities_) e.fireTimer = 10.0f;
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Coastal Harbor Basin Showcase initialized (Broad Sea Bay + Dual Causeways + Central Gem Island + Rippling RT Water)");
+}
+
 bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     InitSkirmish(Faction::Allies);
     bool allOk = true;
@@ -3172,6 +3274,51 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && ready4k;
     log += ready4k ? "[PASS] Clean Zero-Error 4K Frame State & 37-Element Roster Verified\n"
                    : "[FAIL] 4K Frame State Readiness\n";
+
+    // 35. Test Multi-Map Lobby Switch (River Crossing <-> Coastal Harbor Basin) + QuickSave Map Parity!
+    SkirmishSettings harborCfg{};
+    harborCfg.playerFaction = Faction::Allies;
+    harborCfg.biome = BiomePreset::Temperate;
+    harborCfg.mapId = MapId::CoastalHarbor;
+    harborCfg.startingCredits = 12345;
+    InitSkirmish(harborCfg);
+    bool isHarborNow = (map_.ActiveMap() == MapId::CoastalHarbor) &&
+                       BattlefieldMap::IsInRiver(-14.0f, -42.0f) &&
+                       BattlefieldMap::IsInRiver( 14.0f,  42.0f) &&
+                       !BattlefieldMap::IsInRiver(0.0f, 0.0f); // Gem Island dry!
+    std::string harborQsPath = "D:/RA2-Graphics/saves/selftest_harbor_quicksave.json";
+    bool hSaved = SaveQuickSave(harborQsPath, BiomePreset::Temperate);
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    bool switchedBack = (map_.ActiveMap() == MapId::RiverCrossing);
+    BiomePreset hLoadedB = BiomePreset::ArcticSnow;
+    bool hLoaded = LoadQuickSave(harborQsPath, hLoadedB);
+    bool mapParityOk = isHarborNow && hSaved && switchedBack && hLoaded &&
+                       (map_.ActiveMap() == MapId::CoastalHarbor) &&
+                       (players_[0].credits == 12345);
+    allOk = allOk && mapParityOk;
+    log += mapParityOk ? "[PASS] Multi-Map Lobby Switch (River Crossing <-> Coastal Harbor Basin) + QuickSave Map Parity\n"
+                       : "[FAIL] Multi-Map Lobby Switch / QuickSave Map Parity\n";
+
+    // 36. Test Coastal Harbor Dual-Bridge Pathing (North & South Causeways) & Central Gem Island Economy!
+    InitSkirmish(Faction::Allies, MapId::CoastalHarbor);
+    auto northPath = map_.FindPath({-30.0f, -24.0f}, {30.0f, -24.0f});
+    auto southPath = map_.FindPath({-30.0f,  24.0f}, {30.0f,  24.0f});
+    auto islandPath = map_.FindPath({-30.0f, -24.0f}, {0.0f, 0.0f});
+    bool northCrossed = false, southCrossed = false, islandReached = false;
+    for (const auto& wp : northPath) if (std::fabs(wp.x) < 6.0f && std::fabs(wp.y + 24.0f) < 6.5f) northCrossed = true;
+    for (const auto& wp : southPath) if (std::fabs(wp.x) < 6.0f && std::fabs(wp.y - 24.0f) < 6.5f) southCrossed = true;
+    if (!islandPath.empty() && glm::length(islandPath.back() - glm::vec2(0.0f, 0.0f)) < 3.5f) islandReached = true;
+    int hCred0 = players_[0].credits;
+    SpawnEntity("all_chrono_miner", Faction::Allies, {0.0f, 0.0f}, 0.0f); // right on Central Rich Gem Island!
+    for (int step = 0; step < 380; ++step) {
+        Tick(0.05f);
+        if (players_[0].totalCreditsHarvested >= 1350) break;
+    }
+    bool gemIslandEcon = (players_[0].credits >= hCred0 + 1350) && (players_[0].totalCreditsHarvested >= 1350);
+    bool harborPathEconOk = northCrossed && southCrossed && islandReached && gemIslandEcon;
+    allOk = allOk && harborPathEconOk;
+    log += harborPathEconOk ? "[PASS] Coastal Harbor Dual-Bridge Pathing & Gem Island Economy\n"
+                            : "[FAIL] Coastal Harbor Dual-Bridge Pathing / Gem Island Economy\n";
 
     outReport = log;
     return allOk;

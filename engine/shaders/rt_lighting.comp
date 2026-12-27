@@ -238,34 +238,40 @@ void main() {
         float shoreDepthFade = smoothstep(0.0, 1.4, waterDepth);
         float edgeFeather = smoothstep(0.0, 0.16, waterDepth);
 
-        // Underwater Beer-Lambert refraction + subtle solar caustics
+        // Underwater Beer-Lambert refraction + subtle solar caustics + coastal shallow-to-deep tint
         vec3 bedAlbedo = (depth < 0.99999) ? texelFetch(gAlbedo, px, 0).rgb : vec3(0.04, 0.08, 0.11);
         float caustic = pow(noise2D(waterPos.xz * 2.4 + vec2(ubo.cameraPosTime.w * 0.7, -ubo.cameraPosTime.w * 0.5)), 3.0) * 0.55 * shoreDepthFade;
         vec3 transmittance = exp(-vec3(0.55, 0.24, 0.16) * waterDepth * (1.2 / max(ubo.waterParams.w, 0.2)));
-        vec3 deepWaterCol = vec3(0.015, 0.065, 0.105) * (0.45 + 0.55 * max(sunDir.y, 0.15));
+        float deepMix = smoothstep(0.35, 2.55, waterDepth);
+        vec3 shallowTint = vec3(0.026, 0.118, 0.150);
+        vec3 abyssTint   = vec3(0.011, 0.052, 0.096);
+        vec3 deepWaterCol = mix(shallowTint, abyssTint, deepMix) * (0.45 + 0.55 * max(sunDir.y, 0.15));
         vec3 bedLit = bedAlbedo * (0.35 + 0.85 * max(sunDir.y, 0.1) + caustic);
         vec3 refracted = mix(deepWaterCol, bedLit, transmittance);
 
-        // Organic feathered shoreline foam with world-space multi-frequency FBM noise (zero sharp bands!)
-        float tFlow = ubo.cameraPosTime.w * 0.28;
-        float foamMacro = fbm2D(waterPos.xz * 0.55 + vec2(tFlow * 0.4, -tFlow * 0.25));
-        float foamMicro = fbm2D(waterPos.xz * 2.15 + vec2(-tFlow * 0.65, tFlow * 0.45));
-        float noisyDepth = waterDepth + (foamMacro - 0.5) * 0.24;
-        float foamEnvelope = smoothstep(0.01, 0.14, noisyDepth) * (1.0 - smoothstep(0.16, 0.68, noisyDepth));
-        float foamLace = smoothstep(0.46, 0.82, foamMicro * 0.65 + foamMacro * 0.35);
-        float shorelineFoam = foamEnvelope * foamLace * 0.48 * smoothstep(0.0, 0.06, waterDepth);
-        vec3 foamCol = vec3(0.80, 0.87, 0.92) * (0.32 + 0.48 * max(sunDir.y, 0.15) * ubo.sunColorIntensity.w * 0.35);
+        // Subtle depth-based shoreline & bridge-pier foam with animated wave lap (zero hard rings, zero fireflies!)
+        float tFlow = ubo.cameraPosTime.w * 0.30;
+        float foamMacro = fbm2D(waterPos.xz * 0.52 + vec2(tFlow * 0.38, -tFlow * 0.24));
+        float foamMicro = fbm2D(waterPos.xz * 2.35 + vec2(-tFlow * 0.68, tFlow * 0.48));
+        float noisyDepth = waterDepth + (foamMacro - 0.5) * 0.22;
+        float waterlineRim = smoothstep(0.01, 0.10, noisyDepth) * (1.0 - smoothstep(0.11, 0.34, noisyDepth));
+        float lapWave = 0.5 + 0.5 * sin(waterDepth * 13.5 - tFlow * 3.8 + foamMacro * 4.5);
+        float recedingLace = smoothstep(0.12, 0.28, noisyDepth) * (1.0 - smoothstep(0.30, 0.74, noisyDepth)) * (0.45 + 0.55 * lapWave);
+        float foamPattern = smoothstep(0.42, 0.80, foamMicro * 0.62 + foamMacro * 0.38);
+        float shorelineFoam = clamp((waterlineRim * 0.55 + recedingLace * 0.36) * foamPattern, 0.0, 0.58)
+                            * smoothstep(0.0, 0.045, waterDepth);
+        vec3 foamCol = vec3(0.82, 0.89, 0.94) * (0.34 + 0.46 * max(sunDir.y, 0.15) * ubo.sunColorIntensity.w * 0.35);
 
-        // Water sun specular sparkle (feathered smoothly at the wet waterline)
+        // Water sun specular sparkle (firefly-clamped & feathered smoothly at the wet waterline)
         vec3 H = normalize(V + sunDir);
-        float spec = pow(max(dot(wN, H), 0.0), 420.0) * 2.4 * edgeFeather;
+        float spec = min(pow(max(dot(wN, H), 0.0), 340.0) * 2.1, 3.8) * edgeFeather;
 
-        // Water shadow & Fresnel hardware RT mirror reflection
+        // Water shadow & Fresnel hardware RT mirror reflection (dual-octave capillary ripples shimmer live reflections!)
         float waterSunVis = 1.0;
         vec3 reflCol = evalSky(reflect(-V, wN), false);
         if (useRtx) {
             waterSunVis = traceShadowRay(waterPos + vec3(0.0, 0.08, 0.0), sunDir, 0.05, 400.0) ? 1.0 : 0.20;
-            vec3 reflDir = reflect(-V, normalize(mix(vec3(0.0, 1.0, 0.0), wN, 0.45)));
+            vec3 reflDir = reflect(-V, normalize(mix(vec3(0.0, 1.0, 0.0), wN, 0.52)));
             if (reflDir.y < 0.01) reflDir.y = 0.01;
             reflDir = normalize(reflDir);
             float hitD = 0.0;
@@ -278,7 +284,7 @@ void main() {
             fresnel *= 0.35;
         }
 
-        // Dynamic light reflections on water
+        // Dynamic light reflections on water (clamped to prevent single-pixel fireflies)
         vec3 lightSparkle = vec3(0.0);
         uint numLights = min(ubo.counts.x, 32u);
         for (uint li = 0u; li < numLights; ++li) {
@@ -291,13 +297,14 @@ void main() {
                 vec3 lDir = toL / d;
                 float atten = pow(clamp(1.0 - d / maxR, 0.0, 1.0), 2.0) / (1.0 + d2 * 0.08);
                 vec3 hl = normalize(V + lDir);
-                lightSparkle += L.colorIntensity.rgb * L.colorIntensity.w * atten * pow(max(dot(wN, hl), 0.0), 96.0) * 1.5 * edgeFeather;
+                lightSparkle += L.colorIntensity.rgb * L.colorIntensity.w * atten * pow(max(dot(wN, hl), 0.0), 96.0) * 1.45 * edgeFeather;
             }
         }
+        lightSparkle = min(lightSparkle, vec3(5.5));
 
         float effFresnel = fresnel * mix(0.18, 1.0, shoreDepthFade);
         vec3 waterDirect = refracted * (1.0 - effFresnel * 0.85) + sunRad * spec * waterSunVis + lightSparkle;
-        waterDirect = mix(waterDirect, foamCol, clamp(shorelineFoam, 0.0, 0.65));
+        waterDirect = mix(waterDirect, foamCol, clamp(shorelineFoam, 0.0, 0.58));
 
         imageStore(outDirect, px, vec4(waterDirect, 1.0));
         imageStore(outIndirectDiff, px, vec4(0.0, 0.0, 0.0, 1.0));

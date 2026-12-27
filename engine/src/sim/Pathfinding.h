@@ -1,13 +1,15 @@
 #pragma once
 
+#include "core/Types.h"
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <vector>
 
 namespace ra2r {
 
-// 160m x 160m Temperate River Valley Battlefield with Allied West Bank, Soviet East Bank,
-// Central River Channel, Reinforced Concrete Highway Bridge, and Ore/Gem Deposits!
+// 160m x 160m Multi-Map Battlefield:
+//   MapId::RiverCrossing  - Temperate River Valley w/ Central Steel Truss Bridge
+//   MapId::CoastalHarbor  - Broad Navigable Sea Basin w/ Dual Causeway Bridges & Central Rich Gem Island
 class BattlefieldMap {
 public:
     static constexpr int   GRID_W = 128;
@@ -16,12 +18,19 @@ public:
     static constexpr float WORLD_SIZE = 160.0f;
     static constexpr float WATER_LEVEL = -0.35f;
 
-    void Init();
+    void Init(MapId mapId = MapId::RiverCrossing);
 
-    // Exact terrain surface height (continuous river channel flowing under bridge)
+    static void  SetActiveMap(MapId mapId) { activeMap_ = mapId; }
+    static MapId ActiveMap() { return activeMap_; }
+
+    // Exact terrain surface height (continuous river/sea channel flowing under bridges)
+    static float TerrainHeightAtFor(MapId mapId, float x, float z);
     static float TerrainHeightAt(float x, float z);
-    // Exact navigable height for units/buildings (returns bridge deck y=1.25 on bridge, else TerrainHeightAt)
+    // Exact navigable height for units/buildings (returns bridge deck y=1.25 on bridges, else TerrainHeightAt)
     static float HeightAt(float x, float z);
+    static bool  IsOnBridgeFor(MapId mapId, float x, float z);
+    static bool  IsInRiverFor(MapId mapId, float x, float z);
+    static bool  IsRoadOrPadFor(MapId mapId, float x, float z);
     static bool  IsOnBridge(float x, float z);
     static bool  IsInRiver(float x, float z);
     static bool  IsRoadOrPad(float x, float z);
@@ -62,6 +71,7 @@ private:
     std::vector<uint8_t> splatRGBA_; // R=asphalt/pad, G=ore/gem, B=track ruts, A=scorch craters
     bool splatDirty_ = true;
     bool bridgeDestroyed_ = false;
+    inline static MapId activeMap_ = MapId::RiverCrossing;
 };
 
 } // namespace ra2r

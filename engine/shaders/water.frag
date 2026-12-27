@@ -10,6 +10,6 @@ layout(location = 1) in float inViewDist;
 layout(location = 0) out vec4 outWaterNormalDepth;
 
 void main() {
-    vec3 wN = evalWaterNormal(inWorldPos.xz, ubo.cameraPosTime.w, 0.38 * ubo.waterParams.y);
+    vec3 wN = evalWaterNormalLOD(inWorldPos.xz, ubo.cameraPosTime.w, 0.44 * ubo.waterParams.y, inViewDist);
     outWaterNormalDepth = vec4(wN, inViewDist);
 }

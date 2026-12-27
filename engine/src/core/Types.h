@@ -122,6 +122,11 @@ enum class BiomePreset {
     UrbanTwilight = 3
 };
 
+enum class MapId {
+    RiverCrossing = 0,
+    CoastalHarbor = 1
+};
+
 enum class AiDifficulty {
     Easy   = 0,
     Normal = 1,
@@ -131,6 +136,7 @@ enum class AiDifficulty {
 struct SkirmishSettings {
     Faction playerFaction = Faction::Allies;
     BiomePreset biome = BiomePreset::Temperate;
+    MapId mapId = MapId::RiverCrossing;
     int startingCredits = 10000;
     AiDifficulty difficulty = AiDifficulty::Normal;
     bool superweaponsEnabled = true;
@@ -152,6 +158,7 @@ struct AppConfig {
     std::string mode = "menu";    // menu | showcase | skirmish | scene
     std::string faction = "allies"; // allies | soviet
     std::string biome = "temperate"; // temperate | snow | desert | urban
+    std::string mapName = "river";   // river | harbor
     bool headless = false;
     bool turntable = false;
     bool splitWipe = false;
@@ -171,6 +178,7 @@ struct AppConfig {
     bool proofDemo = false;       // --proof-demo: automated gameplay/deploy/damage/superweapon self-test + 4K proof still
     bool sigProof = false;        // --sig-proof: 4K proof showcase of Prism chaining, Prism split beams & Mirage tree ambush!
     bool bridgeProof = false;     // --bridge-proof: 4K proof showcase of destructible bridge collapse + Force-Fire + QuickSave!
+    bool harborProof = false;     // --harbor-proof: 4K proof showcase of Coastal Harbor Basin (dual bridges, Gem island, RT water!)
 };
 
 struct PassTimingsMs {

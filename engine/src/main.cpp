@@ -34,6 +34,8 @@ void PrintUsage() {
         "Modes:\n"
         "  --mode menu|showcase|skirmish|scene   Startup mode (default: menu in GUI, showcase in headless)\n"
         "  --faction allies|soviet               Player faction for skirmish mode (default: allies)\n"
+        "  --biome temperate|snow|desert|urban   4K PBR biome preset (default: temperate)\n"
+        "  --map river|harbor                    Skirmish map: River Crossing or Coastal Harbor Basin\n"
         "  --scene <file.json>                   Asset Lab JSON (loads arbitrary .glb assets & turntables)\n\n"
         "Render & Capture Options:\n"
         "  --width <px>            Render width  (default: 1920, 4K = 3840)\n"
@@ -72,6 +74,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--mode")       { cfg.mode = nextVal(); explicitMode = true; }
         else if (a == "--faction")    { cfg.faction = nextVal(); }
         else if (a == "--biome")      { cfg.biome = nextVal(); }
+        else if (a == "--map")        { cfg.mapName = nextVal(); }
         else if (a == "--scene")      { cfg.scenePath = nextVal(); if (!explicitMode) cfg.mode = "scene"; }
         else if (a == "--width")      { cfg.width = static_cast<uint32_t>(std::stoul(nextVal())); }
         else if (a == "--height")     { cfg.height = static_cast<uint32_t>(std::stoul(nextVal())); }
@@ -91,6 +94,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--proof-demo")   { cfg.proofDemo = true; cfg.captureClean = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--sig-proof")    { cfg.sigProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--bridge-proof") { cfg.bridgeProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--harbor-proof") { cfg.harborProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.mapName = "harbor"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -333,6 +337,8 @@ int main(int argc, char** argv) {
         return ra2r::BiomePreset::Temperate;
     };
     ra2r::BiomePreset startBiome = parseBiome(cfg.biome);
+    ra2r::MapId startMap = (cfg.mapName == "harbor" || cfg.mapName == "coastal")
+                         ? ra2r::MapId::CoastalHarbor : ra2r::MapId::RiverCrossing;
 
     ra2r::Scene scene;
     if (startMode == ra2r::GameMode::AssetLab) {
@@ -349,7 +355,15 @@ int main(int argc, char** argv) {
                 RA2R_ERROR("Gameplay self-test FAILED!");
                 return 3;
             }
-            if (cfg.bridgeProof) {
+            if (cfg.harborProof) {
+                sim.InitCoastalHarborShowcase();
+                // Dramatic 4K aerial framing showcasing broad RT harbor bay, dual causeway bridges,
+                // Central Rich Gem Island, sandy beaches, Kirov + Prism/Tesla water reflections!
+                scene.Camera().target   = {0.0f, 1.5f, 1.5f};
+                scene.Camera().distance = 68.0f;
+                scene.Camera().pitchDeg = 37.5f;
+                scene.Camera().yawDeg   = -6.0f;
+            } else if (cfg.bridgeProof) {
                 sim.InitBridgeDestructionShowcase();
                 scene.Camera().target   = {0.0f, 1.8f, -1.5f};
                 scene.Camera().distance = 44.0f;
@@ -388,9 +402,11 @@ int main(int argc, char** argv) {
             bool sw = false, sh = false; float sx = 0.5f;
             EvalTrailer32Camera(0.0f, scene.Camera(), sw, sx, sh);
         } else if (startMode == ra2r::GameMode::Skirmish) {
-            sim.InitSkirmish(startFaction);
+            sim.InitSkirmish(startFaction, startMap);
             ai.Reset(startFaction == ra2r::Faction::Allies ? ra2r::Faction::Soviet : ra2r::Faction::Allies);
-            float baseCenterX = (startFaction == ra2r::Faction::Allies) ? -36.5f : 36.5f;
+            float baseCenterX = (startFaction == ra2r::Faction::Allies)
+                ? (startMap == ra2r::MapId::CoastalHarbor ? -41.5f : -36.5f)
+                : (startMap == ra2r::MapId::CoastalHarbor ?  41.5f :  36.5f);
             scene.Camera().target = {baseCenterX, 1.5f, 0.0f};
             scene.Camera().distance = 66.0f;
             scene.Camera().pitchDeg = 44.0f;
@@ -904,7 +920,8 @@ int main(int argc, char** argv) {
         hudState.todPreset = activeTod;
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud);
+        hudState.lobbySettings.mapId = startMap;
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof);
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
             if (startBiome == ra2r::BiomePreset::ArcticSnow) {
                 // Showcase live 3D snapped 5.0m building placement grid on Arctic Snow proof capture!
@@ -994,7 +1011,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.bridgeProof) {
+                if (cfg.harborProof) {
+                    proofName = "/proof_coastal_harbor_4k.png";
+                } else if (cfg.bridgeProof) {
                     proofName = "/proof_bridge_destruction_4k.png";
                 } else if (cfg.sigProof) {
                     proofName = "/proof_signature_mechanics_4k.png";
@@ -1103,6 +1122,7 @@ int main(int argc, char** argv) {
     hudState.biome = startBiome;
     hudState.lobbySettings.playerFaction = startFaction;
     hudState.lobbySettings.biome = startBiome;
+    hudState.lobbySettings.mapId = startMap;
 
     InteractiveContext ic{};
     ic.hudState = &hudState;
@@ -1499,6 +1519,7 @@ int main(int argc, char** argv) {
             if (sim.LoadQuickSave("D:/RA2-Graphics/saves/quicksave.json", loadedBiome)) {
                 hudState.biome = loadedBiome;
                 hudState.lobbySettings.biome = loadedBiome;
+                hudState.lobbySettings.mapId = sim.Map().ActiveMap();
                 scene.SetBiome(loadedBiome);
                 sim.PushAlert("QUICKLOAD RESTORED", {0.42f, 0.88f, 1.0f}, ra2r::SfxType::EvaReady);
             }

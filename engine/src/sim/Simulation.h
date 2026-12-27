@@ -182,11 +182,12 @@ public:
     void InitShowcaseBattle();
     void InitBattleReel();
     void InitTrailer32Gold();
-    void InitSkirmish(Faction playerFaction);
+    void InitSkirmish(Faction playerFaction, MapId mapId = MapId::RiverCrossing);
     void InitSkirmish(const SkirmishSettings& settings);
     void InitProofDemoShowcase();
     void InitSignatureMechanicsShowcase();
     void InitBridgeDestructionShowcase();
+    void InitCoastalHarborShowcase();
     bool RunGameplaySelfTest(std::string& outReport);
 
     void SetEventLog(std::vector<BattleAudioEvent>* log) { eventLog_ = log; }

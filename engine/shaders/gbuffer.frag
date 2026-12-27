@@ -194,9 +194,10 @@ void main() {
                 sampleTerrainLayer(4u, inWorldPos.xz * 0.15, aAlb, aNrm, aOrm);
                 // Weathered tarmac (~0.18-0.24 linear) so shadows & tanks pop cleanly
                 vec3 roadCol = clamp(aAlb * 1.45 + vec3(0.08), vec3(0.16), vec3(0.28));
-                // Dashed yellow tactical centerline & faded white edge stripes
-                float centerDash = smoothstep(0.24, 0.07, abs(inWorldPos.z)) * step(0.42, fract(inWorldPos.x * 0.22));
-                float edgeLine = smoothstep(0.22, 0.06, abs(abs(inWorldPos.z) - 3.95));
+                // Dashed yellow tactical centerline & faded white edge stripes (RiverCrossing z=0 | CoastalHarbor z=+/-24)
+                float roadZ = (ubo.terrainTexIds.y == 1u) ? (abs(inWorldPos.z) - 24.0) : inWorldPos.z;
+                float centerDash = smoothstep(0.24, 0.07, abs(roadZ)) * step(0.42, fract(inWorldPos.x * 0.22));
+                float edgeLine = smoothstep(0.22, 0.06, abs(abs(roadZ) - 3.95));
                 roadCol = mix(roadCol, vec3(0.76, 0.58, 0.14), centerDash * 0.72);
                 roadCol = mix(roadCol, vec3(0.55, 0.56, 0.54), edgeLine * 0.45);
 
