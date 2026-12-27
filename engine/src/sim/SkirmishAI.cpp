@@ -36,7 +36,19 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
         }
     }
 
-    // 2. Build base progression
+    // 2. Active Base Repair on damaged friendly buildings/defenses
+    if (econ.credits >= 800) {
+        for (const auto& e : sim.Entities()) {
+            if (!e.isHulk && e.faction == faction_ &&
+                (e.category == UnitCategory::Building || e.category == UnitCategory::Defense) &&
+                e.buildProgress >= 0.99f && !e.repairing && e.hp < e.maxHp * 0.72f) {
+                sim.ToggleRepair(e.id);
+                break; // repair one structure per think tick to avoid draining credits
+            }
+        }
+    }
+
+    // 3. Build base progression & replace lost economy/production structures
     auto countDef = [&](const std::string& id) {
         int c = 0;
         for (const auto& e : sim.Entities()) {
@@ -47,6 +59,8 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
 
     if (econ.lowPower) {
         sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_power_plant" : "sov_tesla_reactor");
+    } else if (countDef(faction_ == Faction::Allies ? "all_refinery" : "sov_refinery") == 0) {
+        sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_refinery" : "sov_refinery");
     } else if (countDef(faction_ == Faction::Allies ? "all_barracks" : "sov_barracks") == 0) {
         sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_barracks" : "sov_barracks");
     } else if (countDef(faction_ == Faction::Allies ? "all_war_factory" : "sov_war_factory") == 0) {
@@ -57,39 +71,65 @@ void SkirmishAI::Update(Simulation& sim, float dt) {
         sim.StartBuild(faction_, faction_ == Faction::Allies ? "all_weather_control" : "sov_nuke_silo");
     }
 
-    // 3. Continuously train armored & air forces
-    if (!econ.queueActive[3] && econ.credits >= 1000) {
+    // 4. Continuously train infantry (tab 2) AND armored/harvester/air forces (tab 3)
+    const char* infId = (faction_ == Faction::Allies) ? "all_gi" : "sov_conscript";
+    if (!econ.queueActive[2] && econ.credits >= 600 && countDef(infId) < 6) {
+        sim.StartBuild(faction_, infId);
+    }
+
+    const char* minerId = (faction_ == Faction::Allies) ? "all_chrono_miner" : "sov_war_miner";
+    if (!econ.queueActive[3] && econ.credits >= 1400 && countDef(minerId) < 2) {
+        sim.StartBuild(faction_, minerId);
+    } else if (!econ.queueActive[3] && econ.credits >= 1000) {
         const char* unitPick = nullptr;
         if (faction_ == Faction::Soviet) {
-            const char* roster[4] = {"sov_rhino", "sov_apocalypse", "sov_v3", "sov_kirov"};
-            unitPick = roster[buildStep_ % 4];
+            const char* roster[5] = {"sov_rhino", "sov_tesla_tank", "sov_apocalypse", "sov_v3", "sov_kirov"};
+            unitPick = roster[buildStep_ % 5];
         } else {
-            const char* roster[4] = {"all_grizzly", "all_prism_tank", "all_mirage_tank", "all_harrier"};
+            const char* roster[4] = {"all_grizzly", "all_prism_tank", "all_mirage", "all_harrier"};
             unitPick = roster[buildStep_ % 4];
         }
         if (sim.StartBuild(faction_, unitPick)) buildStep_++;
     }
 
-    // 4. Launch coordinated attack waves across the central bridge!
+    // 5. Base Defense Intercept: rally idle combat forces if enemy intrudes near home base!
+    Faction enemy = (faction_ == Faction::Allies) ? Faction::Soviet : Faction::Allies;
+    uint32_t intruderId = 0;
+    for (const auto& e : sim.Entities()) {
+        if (e.isHulk || e.faction != enemy) continue;
+        if (glm::length(glm::vec2(e.pos.x, e.pos.z) - base) < 28.0f) {
+            intruderId = e.id;
+            break;
+        }
+    }
+    if (intruderId != 0) {
+        std::vector<uint32_t> defenders;
+        for (const auto& e : sim.Entities()) {
+            if (e.isHulk || e.faction != faction_) continue;
+            const UnitDef* d = sim.Rules().Find(e.defId);
+            if (d && !d->isHarvester && d->speed > 0.1f && e.path.empty()) defenders.push_back(e.id);
+        }
+        if (!defenders.empty()) sim.OrderAttack(defenders, intruderId);
+    }
+
+    // 6. Launch coordinated combined-arms (Infantry + Armor + Air) attack waves across the central bridge!
     if (attackTimer_ <= 0.0f) {
-        attackTimer_ = 22.0f;
+        attackTimer_ = 20.0f;
         std::vector<uint32_t> strikeTeam;
         for (const auto& e : sim.Entities()) {
             if (e.isHulk || e.faction != faction_) continue;
             const UnitDef* d = sim.Rules().Find(e.defId);
-            if (d && (d->category == UnitCategory::Vehicle || d->category == UnitCategory::Aircraft) && !d->isHarvester) {
+            if (d && (d->category == UnitCategory::Vehicle || d->category == UnitCategory::Aircraft || d->category == UnitCategory::Infantry) && !d->isHarvester) {
                 strikeTeam.push_back(e.id);
             }
         }
         if (strikeTeam.size() >= 3) {
-            Faction enemy = (faction_ == Faction::Allies) ? Faction::Soviet : Faction::Allies;
-            sim.OrderMove(strikeTeam, sim.HomeBasePos(enemy));
+            sim.OrderAttackMove(strikeTeam, sim.HomeBasePos(enemy));
         }
     }
 
-    // 5. Fire Superweapon at enemy base when charged!
+    // 7. Fire Superweapon at enemy base when charged!
     if (econ.hasSuperweapon && econ.superweaponCharge >= 0.99f) {
-        Faction enemy = (faction_ == Faction::Allies) ? Faction::Soviet : Faction::Allies;
         sim.FireSuperweapon(faction_, sim.HomeBasePos(enemy));
     }
 }

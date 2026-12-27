@@ -44,9 +44,16 @@ struct Entity {
     float fireTimer = 0.0f;
     float rutTimer = 0.0f;
 
-    // Harvester state
+    // Veterancy (0=Rookie, 1=Veteran ^, 2=Elite ***)
+    int kills = 0;
+    int veterancy = 0;
+
+    // Harvester state (Ore=$700 / Gem=$1400 + smooth refinery DOCK_0 credit dump!)
     float cargoCredits = 0.0f;
+    bool  cargoHasGems = false;
     bool  returningToRefinery = false;
+    bool  dumpingCargo = false;
+    float dumpRemainder = 0.0f;
 };
 
 struct ActiveProjectile {
@@ -59,6 +66,15 @@ struct ActiveProjectile {
     float splashRadius;
     float life;
     bool  isNuke = false;
+    uint32_t attackerId = 0;
+};
+
+struct FloatingPopup {
+    glm::vec3 pos;
+    std::string text;
+    glm::vec3 color;
+    float age = 0.0f;
+    float duration = 1.8f;
 };
 
 struct ActiveBeam {
@@ -104,6 +120,11 @@ struct PlayerEconomy {
     bool  hasSuperweapon = false;
     float superweaponCharge = 0.0f;
     float superweaponCooldown = 90.0f;
+
+    // Match statistics
+    int totalCreditsHarvested = 0;
+    int unitsDestroyed = 0;
+    int unitsLost = 0;
 };
 
 enum class SuperweaponKind {
@@ -158,8 +179,14 @@ public:
     const std::vector<ActiveProjectile>& Projectiles() const { return projectiles_; }
     const std::vector<ActiveBeam>& Beams() const { return beams_; }
     const std::vector<ActiveExplosion>& Explosions() const { return explosions_; }
+    const std::vector<FloatingPopup>& Popups() const { return popups_; }
     const PlayerEconomy& Economy(Faction f) const { return players_[static_cast<int>(f) % 2]; }
     PlayerEconomy& EconomyMut(Faction f) { return players_[static_cast<int>(f) % 2]; }
+
+    // Tactical Fog-of-War / Shroud (24x24 grid: 0=Shroud, 1=Explored, 2=Visible)
+    static constexpr int FOG_RES = 24;
+    uint8_t FogCell(Faction f, int gx, int gz) const;
+    bool IsVisibleTo(Faction f, glm::vec2 worldXZ) const;
 
     bool IsShowcaseMode() const { return showcaseMode_; }
     float SimTime() const { return simTime_; }
@@ -170,10 +197,11 @@ private:
     void UpdateEntities(float dt);
     void UpdateProjectiles(float dt);
     void UpdateEffects(float dt);
+    void UpdateFogOfWar();
     void UpdateBattleReelDirector(float prevTime, float curTime);
     void UpdateTrailer32GoldDirector(float prevTime, float curTime);
     void LogEvent(const std::string& type, const glm::vec3& pos, float intensity = 1.0f);
-    void ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos);
+    void ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos, uint32_t attackerId = 0);
     Entity* FindEntity(uint32_t id);
 
     RulesLoader rules_;
@@ -185,7 +213,10 @@ private:
     std::vector<ActiveProjectile> projectiles_;
     std::vector<ActiveBeam> beams_;
     std::vector<ActiveExplosion> explosions_;
+    std::vector<FloatingPopup> popups_;
     PlayerEconomy players_[2]{};
+    uint8_t fogGrid_[2][FOG_RES * FOG_RES]{};
+    float fogUpdateTimer_ = 0.0f;
 
     uint32_t nextEntityId_ = 1;
     float simTime_ = 0.0f;

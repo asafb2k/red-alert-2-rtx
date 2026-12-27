@@ -174,7 +174,73 @@ void HudOverlay::DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         }
         ImGui::Spacing();
         ImGui::SetWindowFontScale(scale * 0.80f);
-        ImGui::TextDisabled("Controls: WASD Pan | Scroll Zoom | MMB Orbit | R Toggle RTX | V Split Wipe | 1-4 TOD");
+        ImGui::TextDisabled("Controls: WASD Pan | Scroll Zoom | MMB Orbit | R RTX | V Wipe | F6 Shroud | D Deploy | ESC Pause");
+    }
+    ImGui::End();
+}
+
+void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio) {
+    float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
+    ImVec2 panelSize(500.0f * scale, 470.0f * scale);
+    ImGui::SetNextWindowPos(ImVec2(float(w) * 0.5f - panelSize.x * 0.5f, float(h) * 0.5f - panelSize.y * 0.5f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(panelSize, ImGuiCond_Always);
+
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar;
+    if (ImGui::Begin("##TacticalPauseMenu", nullptr, flags)) {
+        ImGui::SetWindowFontScale(scale * 1.40f);
+        ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "TACTICAL PAUSE");
+        ImGui::SetWindowFontScale(scale * 0.88f);
+        ImGui::TextDisabled("Simulation paused - live 4K Hardware RTX preview active");
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        ImGui::SetWindowFontScale(scale * 1.05f);
+        if (ImGui::Button("RESUME BATTLE  [ESC]", ImVec2(-1.0f, 44.0f * scale))) {
+            state.paused = false;
+        }
+        ImGui::Spacing();
+
+        ImGui::SetWindowFontScale(scale * 0.92f);
+        ImGui::Checkbox("Hardware Ray Tracing (RTX)  [R]", &state.rtxEnabled);
+        ImGui::Checkbox("RTX OFF | RTX ON Split-Screen Wipe  [V]", &state.splitEnabled);
+        ImGui::Checkbox("Tactical Fog-of-War / Shroud  [F6]", &state.shroudEnabled);
+
+        ImGui::Spacing();
+        ImGui::Text("Lighting Preset:");
+        const char* todLabels[4] = {"1 Midday", "2 Golden", "3 Night", "4 Storm"};
+        float btnW = (panelSize.x - 42.0f * scale) * 0.25f;
+        for (uint32_t t = 1; t <= 4; ++t) {
+            if (t > 1) ImGui::SameLine();
+            bool active = (state.todPreset == t);
+            if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.54f, 0.92f, 1.0f));
+            if (ImGui::Button(todLabels[t - 1], ImVec2(btnW, 28.0f * scale))) state.todPreset = t;
+            if (active) ImGui::PopStyleColor();
+        }
+
+        ImGui::Spacing();
+        float vol = audio.MasterVolume();
+        if (ImGui::SliderFloat("Master Audio", &vol, 0.0f, 1.0f, "%.0f%%")) {
+            audio.SetMasterVolume(vol);
+        }
+        bool muted = audio.IsMuted();
+        if (ImGui::Checkbox("Mute Spatial SFX  [M]", &muted)) {
+            audio.SetMuted(muted);
+        }
+
+        ImGui::Separator();
+        ImGui::Spacing();
+        if (ImGui::Button("RESTART SKIRMISH (REMATCH)", ImVec2(-1.0f, 36.0f * scale))) {
+            state.paused = false;
+            state.requestStartSkirmish = true;
+            state.requestSkirmishFaction = state.playerFaction;
+        }
+        if (ImGui::Button("MAIN MENU", ImVec2(-1.0f, 34.0f * scale))) {
+            state.paused = false;
+            state.mode = GameMode::Menu;
+        }
+        if (ImGui::Button("QUIT", ImVec2(-1.0f, 32.0f * scale))) {
+            state.requestQuit = true;
+        }
     }
     ImGui::End();
 }
@@ -206,9 +272,11 @@ void HudOverlay::DrawTopRtxBar(uint32_t /*w*/, uint32_t h, HudInputState& state,
         ImGui::SameLine();
         if (ImGui::SmallButton("IRON [F10]")) state.requestDemoIron = true;
         ImGui::SameLine();
+        if (ImGui::SmallButton(state.shroudEnabled ? "SHROUD: ON [F6]" : "SHROUD: OFF [F6]")) state.shroudEnabled = !state.shroudEnabled;
+        ImGui::SameLine();
         if (ImGui::SmallButton(audio.IsMuted() ? "SFX: MUTE" : "SFX: ON")) audio.ToggleMute();
         ImGui::SameLine();
-        if (ImGui::SmallButton("MENU")) state.mode = GameMode::Menu;
+        if (ImGui::SmallButton("PAUSE [ESC]")) state.paused = !state.paused;
     }
     ImGui::End();
 }
@@ -300,6 +368,15 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
                 }
                 ImVec2 p0(mapOrigin.x + gx * cellPx, mapOrigin.y + gz * cellPx);
                 dl->AddRectFilled(p0, ImVec2(p0.x + cellPx + 0.5f, p0.y + cellPx + 0.5f), c);
+                // Tactical Shroud / Fog-of-War overlay on minimap when enabled (F6)
+                if (state.shroudEnabled) {
+                    uint8_t fog = sim.FogCell(state.playerFaction, gx, gz);
+                    if (fog == 0) {
+                        dl->AddRectFilled(p0, ImVec2(p0.x + cellPx + 0.5f, p0.y + cellPx + 0.5f), IM_COL32(5, 7, 10, 238));
+                    } else if (fog == 1) {
+                        dl->AddRectFilled(p0, ImVec2(p0.x + cellPx + 0.5f, p0.y + cellPx + 0.5f), IM_COL32(6, 10, 14, 130));
+                    }
+                }
             }
         }
         // Ore & Gem resource blips on radar
@@ -322,9 +399,13 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
                            radCenter.y + std::sin(radarSweepAngle_) * mapSz * 0.48f),
                     IM_COL32(110, 235, 165, 65), 1.5f * scale);
 
-        // Live Allied & Soviet units/buildings on radar
+        // Live Allied & Soviet units/buildings on radar (respecting Shroud / Fog-of-War!)
         for (const auto& e : sim.Entities()) {
             if (e.isHulk) continue;
+            if (state.shroudEnabled && e.faction != state.playerFaction &&
+                !sim.IsVisibleTo(state.playerFaction, {e.pos.x, e.pos.z})) {
+                continue;
+            }
             float nx = (e.pos.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
             float nz = (e.pos.z + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
             ImVec2 p(mapOrigin.x + nx * mapSz, mapOrigin.y + nz * mapSz);
@@ -352,21 +433,25 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
 
         ImGui::Spacing();
 
-        // ---- 3. REPAIR / SELL / HOME + SUPERWEAPON ----
-        ImGui::SetWindowFontScale(scale * 0.88f);
-        float thirdW = (sideW - 34.0f * scale) / 3.0f;
-        if (ImGui::Button(state.repairMode ? "[REPAIR]" : "REPAIR", ImVec2(thirdW, 28.0f * scale))) {
+        // ---- 3. REPAIR / SELL / HOME / SHROUD + DEPLOY + SUPERWEAPON ----
+        ImGui::SetWindowFontScale(scale * 0.84f);
+        float qW = (sideW - 40.0f * scale) * 0.25f;
+        if (ImGui::Button(state.repairMode ? "[REP]" : "REPAIR", ImVec2(qW, 26.0f * scale))) {
             state.repairMode = !state.repairMode; state.sellMode = false; state.placingDefId.clear();
         }
         ImGui::SameLine();
-        if (ImGui::Button(state.sellMode ? "[SELL]" : "SELL", ImVec2(thirdW, 28.0f * scale))) {
+        if (ImGui::Button(state.sellMode ? "[SELL]" : "SELL", ImVec2(qW, 26.0f * scale))) {
             state.sellMode = !state.sellMode; state.repairMode = false; state.placingDefId.clear();
         }
         ImGui::SameLine();
-        if (ImGui::Button("HOME", ImVec2(thirdW, 28.0f * scale))) {
+        if (ImGui::Button("HOME", ImVec2(qW, 26.0f * scale))) {
             glm::vec2 hb = sim.HomeBasePos(state.playerFaction);
             scene.Camera().target.x = hb.x;
             scene.Camera().target.z = hb.y;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(state.shroudEnabled ? "[FOG]" : "SHROUD", ImVec2(qW, 26.0f * scale))) {
+            state.shroudEnabled = !state.shroudEnabled;
         }
 
         // True RA2 Deploy Button whenever G.I.s or MCV are selected!
@@ -551,22 +636,28 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
     }
     ImGui::End();
 
-    // Centered Victory / Defeat Tactical Debrief Banner with Instant Restart!
+    // Centered Victory / Defeat Tactical Debrief Banner with Battle Stats & Instant Rematch!
     if (sim.Winner() >= 0) {
         bool won = (sim.Winner() == static_cast<int>(state.playerFaction));
-        ImVec2 bSz(440.0f * scale, 220.0f * scale);
+        ImVec2 bSz(460.0f * scale, 290.0f * scale);
         ImGui::SetNextWindowPos(ImVec2((float(w) - sideW) * 0.5f - bSz.x * 0.5f, float(h) * 0.5f - bSz.y * 0.5f), ImGuiCond_Always);
         ImGui::SetNextWindowSize(bSz, ImGuiCond_Always);
         ImGuiWindowFlags bFlags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar;
         if (ImGui::Begin("##VictoryDebrief", nullptr, bFlags)) {
             ImGui::SetWindowFontScale(scale * 1.65f);
             ImGui::TextColored(won ? ImVec4(0.22f, 1.0f, 0.42f, 1.0f) : ImVec4(1.0f, 0.24f, 0.20f, 1.0f),
-                               won ? "VICTORY!" : "DEFEAT!");
-            ImGui::SetWindowFontScale(scale * 0.95f);
+                               won ? "MISSION ACCOMPLISHED" : "MISSION FAILED");
+            ImGui::SetWindowFontScale(scale * 0.92f);
             ImGui::Text("%s", won ? "Enemy command network neutralized." : "All command structures lost.");
             ImGui::Separator();
+            int mins = static_cast<int>(sim.SimTime()) / 60;
+            int secs = static_cast<int>(sim.SimTime()) % 60;
+            ImGui::TextColored(ImVec4(1.0f, 0.87f, 0.30f, 1.0f), "Credits Harvested: $%d   |   Match Time: %02d:%02d",
+                               econ.totalCreditsHarvested, mins, secs);
+            ImGui::Text("Enemy Units Destroyed: %d   |   Units Lost: %d", econ.unitsDestroyed, econ.unitsLost);
+            ImGui::Separator();
             ImGui::Spacing();
-            if (ImGui::Button("PLAY AGAIN", ImVec2(-1.0f, 40.0f * scale))) {
+            if (ImGui::Button("REMATCH  (PLAY AGAIN)", ImVec2(-1.0f, 40.0f * scale))) {
                 state.requestStartSkirmish = true;
                 state.requestSkirmishFaction = state.playerFaction;
             }
@@ -588,10 +679,15 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
     float aspect = float(w) / float(std::max(h, 1u));
     glm::mat4 vp = scene.Camera().ProjMatrix(aspect) * scene.Camera().ViewMatrix();
 
-    // 1. Unit / Building health bars for selected or damaged entities
+    // 1. Unit / Building health bars & RA2 Gold Veterancy Chevrons (^ / ***)
+    float uiScale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
     for (const auto& e : sim.Entities()) {
         if (e.isHulk) continue;
-        if (!e.selected && e.hp >= e.maxHp * 0.98f && e.buildProgress >= 0.99f) continue;
+        if (state.shroudEnabled && e.faction != state.playerFaction &&
+            !sim.IsVisibleTo(state.playerFaction, {e.pos.x, e.pos.z})) {
+            continue;
+        }
+        if (!e.selected && e.veterancy == 0 && e.hp >= e.maxHp * 0.98f && e.buildProgress >= 0.99f) continue;
 
         const UnitDef* d = sim.Rules().Find(e.defId);
         float topY = (d ? d->height : 2.5f) + 0.9f;
@@ -602,15 +698,44 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
         float sy = (ndc.y * 0.5f + 0.5f) * float(h);
         if (sx < 0 || sx > float(w) || sy < 0 || sy > float(h)) continue;
 
-        float barW = (e.category == UnitCategory::Building) ? 46.0f : 30.0f;
-        float barH = 5.0f;
+        float barW = ((e.category == UnitCategory::Building) ? 48.0f : 32.0f) * uiScale;
+        float barH = 5.0f * uiScale;
         float frac = std::clamp(e.hp / std::max(e.maxHp, 1.0f), 0.0f, 1.0f);
         ImU32 fillCol = (frac > 0.55f) ? IM_COL32(60, 235, 90, 240)
                       : (frac > 0.25f) ? IM_COL32(245, 200, 40, 240)
                                        : IM_COL32(245, 55, 45, 240);
-        dl->AddRectFilled(ImVec2(sx - barW * 0.5f, sy), ImVec2(sx + barW * 0.5f, sy + barH), IM_COL32(10, 12, 16, 210));
+        dl->AddRectFilled(ImVec2(sx - barW * 0.5f, sy), ImVec2(sx + barW * 0.5f, sy + barH), IM_COL32(10, 12, 16, 215));
         dl->AddRectFilled(ImVec2(sx - barW * 0.5f + 1, sy + 1),
                           ImVec2(sx - barW * 0.5f + 1 + (barW - 2) * frac, sy + barH - 1), fillCol);
+
+        // Draw crisp RA2 Veterancy Chevron badge right beside health bar!
+        if (e.veterancy >= 1) {
+            ImVec2 vPos(sx + barW * 0.5f + 4.0f * uiScale, sy - 4.0f * uiScale);
+            if (e.veterancy >= 2) {
+                // Elite: blazing gold triple-star chevron badge
+                dl->AddText(ImGui::GetFont(), 13.0f * uiScale, ImVec2(vPos.x + 1, vPos.y + 1), IM_COL32(0, 0, 0, 230), "***");
+                dl->AddText(ImGui::GetFont(), 13.0f * uiScale, vPos, IM_COL32(255, 224, 48, 255), "***");
+            } else {
+                // Veteran: crisp cyan-silver single chevron
+                dl->AddText(ImGui::GetFont(), 13.0f * uiScale, ImVec2(vPos.x + 1, vPos.y + 1), IM_COL32(0, 0, 0, 230), "^");
+                dl->AddText(ImGui::GetFont(), 13.0f * uiScale, vPos, IM_COL32(120, 238, 255, 255), "^");
+            }
+        }
+    }
+
+    // 1b. Floating Economy (+$700 ORE / +$1400 GEM) & Promotion Popups!
+    for (const auto& pop : sim.Popups()) {
+        glm::vec4 clip = vp * glm::vec4(pop.pos, 1.0f);
+        if (clip.w <= 0.1f) continue;
+        glm::vec2 ndc = glm::vec2(clip.x, clip.y) / clip.w;
+        float sx = (ndc.x * 0.5f + 0.5f) * float(w);
+        float sy = (ndc.y * 0.5f + 0.5f) * float(h);
+        if (sx < 0 || sx > float(w) || sy < 0 || sy > float(h)) continue;
+        float alpha = std::clamp(1.0f - (pop.age / std::max(pop.duration, 0.1f)), 0.0f, 1.0f);
+        ImU32 col = IM_COL32(int(pop.color.r * 255.0f), int(pop.color.g * 255.0f), int(pop.color.b * 255.0f), int(alpha * 255.0f));
+        ImU32 shd = IM_COL32(0, 0, 0, int(alpha * 220.0f));
+        dl->AddText(ImGui::GetFont(), 15.0f * uiScale, ImVec2(sx - 24.0f * uiScale + 1.5f, sy + 1.5f), shd, pop.text.c_str());
+        dl->AddText(ImGui::GetFont(), 15.0f * uiScale, ImVec2(sx - 24.0f * uiScale, sy), col, pop.text.c_str());
     }
 
     // 2. Building Placement Footprint Preview Grid (Green = Valid, Red = Blocked)
@@ -677,6 +802,9 @@ void HudOverlay::Render(VkCommandBuffer cmd,
         }
         if (state.mode == GameMode::Skirmish) {
             DrawTacticalSidebar(width, height, state, sim, scene);
+        }
+        if (state.paused) {
+            DrawPauseOverlay(width, height, state, audio);
         }
     }
 

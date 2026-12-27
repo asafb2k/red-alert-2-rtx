@@ -24,6 +24,8 @@ struct HudInputState {
     float splitX = 0.50f;
     uint32_t todPreset = 1;
     bool showTopBar = true;
+    bool shroudEnabled = false;
+    bool paused = false;
 
     // Interactive RTS placement / command states
     std::string placingDefId;
@@ -73,6 +75,7 @@ public:
 private:
     void ApplyRa2Style(Faction faction);
     void DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state);
+    void DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio);
     void DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& state, Simulation& sim, Scene& scene);
     void DrawTopRtxBar(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio,
                        const PassTimingsMs& timings, uint64_t tlasTriangles);

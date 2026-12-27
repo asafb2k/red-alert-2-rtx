@@ -32,6 +32,8 @@ public:
     void SetMuted(bool m) { muted_.store(m); }
     bool IsMuted() const { return muted_.load(); }
     void ToggleMute() { muted_.store(!muted_.load()); }
+    void SetMasterVolume(float v) { masterVolume_.store(v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v)); }
+    float MasterVolume() const { return masterVolume_.load(); }
 
     void MixFrames(float* outStereo, uint32_t frameCount);
 
@@ -49,6 +51,7 @@ private:
     bool headless_ = true;
     bool deviceReady_ = false;
     std::atomic<bool> muted_{false};
+    std::atomic<float> masterVolume_{0.80f};
     void* maDevice_ = nullptr;
 
     std::mutex mutex_;

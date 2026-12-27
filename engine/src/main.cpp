@@ -852,11 +852,12 @@ int main(int argc, char** argv) {
         uint32_t timedCount = 0;
 
         ra2r::HudInputState hudState{};
-        hudState.mode = startMode;
+        hudState.mode = (cfg.proofDemo && cfg.forceHud) ? ra2r::GameMode::Skirmish : startMode;
         hudState.playerFaction = startFaction;
         hudState.rtxEnabled = cfg.rtxEnabled;
         hudState.splitEnabled = cfg.splitWipe;
         hudState.todPreset = activeTod;
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud);
 
         auto wallStart = std::chrono::steady_clock::now();
         const float fixedDt = 1.0f / float(std::max(cfg.videoFps, 15u));
@@ -937,7 +938,7 @@ int main(int argc, char** argv) {
         if (!cfg.outDir.empty() && !cfg.saveAllFrames) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
-                renderer.SaveScreenshotPNG(cfg.outDir + "/proof_damage_deploy_4k.png");
+                renderer.SaveScreenshotPNG(cfg.outDir + (cfg.forceHud ? "/proof_economy_skirmish_4k.png" : "/proof_damage_deploy_4k.png"));
             } else {
                 std::string tag = cfg.mode;
                 if (cfg.splitWipe) tag += "_split_wipe";
@@ -1051,9 +1052,10 @@ int main(int argc, char** argv) {
             } else if (c->hudState->mode == ra2r::GameMode::Menu) {
                 glfwSetWindowShouldClose(w, GLFW_TRUE);
             } else {
-                c->hudState->mode = ra2r::GameMode::Menu;
+                c->hudState->paused = !c->hudState->paused;
             }
         }
+        else if (key == GLFW_KEY_F6) { c->hudState->shroudEnabled = !c->hudState->shroudEnabled; }
         else if (key == GLFW_KEY_R) { c->hudState->rtxEnabled = !c->hudState->rtxEnabled; }
         else if (key == GLFW_KEY_V) { c->hudState->splitEnabled = !c->hudState->splitEnabled; }
         else if (key == GLFW_KEY_1) { c->hudState->todPreset = 1; }
@@ -1244,8 +1246,8 @@ int main(int argc, char** argv) {
         float yawRad = scene.Camera().yawDeg * 0.0174532925f;
         audio.SetListener(scene.Camera().EyePosition(), {std::cos(yawRad), 0.0f, -std::sin(yawRad)});
 
-        // Tick RTS Simulation
-        if (scene.IsBattlefieldMode()) {
+        // Tick RTS Simulation (frozen cleanly while Tactical Pause Menu is open!)
+        if (scene.IsBattlefieldMode() && !hudState.paused) {
             sim.Tick(dt);
             if (hudState.mode == ra2r::GameMode::Skirmish) ai.Update(sim, dt);
         }

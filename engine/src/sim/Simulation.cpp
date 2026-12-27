@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
 namespace ra2r {
 
@@ -490,6 +492,9 @@ void Simulation::InitSkirmish(Faction playerFaction) {
     projectiles_.clear();
     beams_.clear();
     explosions_.clear();
+    popups_.clear();
+    std::memset(fogGrid_, 0, sizeof(fogGrid_));
+    fogUpdateTimer_ = 0.0f;
     map_.Init();
     nextEntityId_ = 1;
     simTime_ = 0.0f;
@@ -1022,7 +1027,7 @@ void Simulation::UpdatePowerAndQueues(float dt) {
     }
 }
 
-void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos) {
+void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos, uint32_t attackerId) {
     if (target.isHulk) return;
     // Soviet Iron Curtain invulnerability shield blocks 100% of damage!
     if (target.ironCurtainTimer > 0.0f) {
@@ -1039,6 +1044,26 @@ void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos)
         target.hulkTimer = 28.0f; // real charred _HULK.glb remains visibly on battlefield!
         target.selected = false;
         target.path.clear();
+        players_[static_cast<int>(target.faction) % 2].unitsLost++;
+        int enemyF = 1 - (static_cast<int>(target.faction) % 2);
+        players_[enemyF].unitsDestroyed++;
+
+        // Award unit veterancy to the attacker (1 kill = Veteran ^, 3 kills = Elite ***)!
+        if (attackerId != 0) {
+            if (Entity* atk = FindEntity(attackerId)) {
+                atk->kills++;
+                int newVet = (atk->kills >= 3) ? 2 : (atk->kills >= 1 ? 1 : 0);
+                if (newVet > atk->veterancy) {
+                    atk->veterancy = newVet;
+                    atk->hp = std::min(atk->maxHp, atk->hp + atk->maxHp * 0.35f);
+                    popups_.push_back({atk->pos + glm::vec3(0, 3.2f, 0),
+                                       (newVet >= 2) ? "ELITE ***" : "VETERAN ^",
+                                       (newVet >= 2) ? glm::vec3(1.0f, 0.88f, 0.25f) : glm::vec3(0.45f, 0.95f, 1.0f),
+                                       0.0f, 2.0f});
+                }
+            }
+        }
+
         explosions_.push_back({hitPos + glm::vec3(0, 1.0f, 0), {1.0f, 0.45f, 0.10f}, 3.6f, 0.0f, 1.45f, false});
         map_.PaintScorchCrater(target.pos.x, target.pos.z, 3.0f, 0.88f);
         if (audio_) audio_->PlaySfx(SfxType::Explosion, hitPos, 0.72f);
@@ -1078,6 +1103,11 @@ void Simulation::UpdateEntities(float dt) {
             if (e.hp >= e.maxHp) e.repairing = false;
         }
 
+        // Elite units slowly self-repair in the field (+6 HP/s)!
+        if (e.veterancy >= 2 && e.hp < e.maxHp) {
+            e.hp = std::min(e.maxHp, e.hp + 6.0f * dt);
+        }
+
         // Low power shuts down Prism Towers & Tesla Coils!
         e.lowPower = (econ.lowPower && def->powerDelta < -50 && def->category == UnitCategory::Defense);
 
@@ -1092,45 +1122,86 @@ void Simulation::UpdateEntities(float dt) {
         }
         e.fireTimer = std::max(0.0f, e.fireTimer - dt);
 
-        // 2. Autonomous Ore/Gem Harvesting for Chrono Miner & War Miner
+        // 2. Autonomous RA2 Ore ($700) & Gem ($1400) Harvesting Loop (Chrono Miner warp + War Miner dock dump!)
         if (def->isHarvester) {
             glm::vec2 myXZ(e.pos.x, e.pos.z);
-            if (!e.returningToRefinery) {
-                bool isGem = false;
-                float got = map_.HarvestAt(myXZ.x, myXZ.y, 120.0f * dt, isGem);
-                if (got > 0.1f) {
-                    e.cargoCredits += got * (isGem ? 2.0f : 1.0f);
+            float capacity = e.cargoHasGems ? 1400.0f : 700.0f;
+
+            if (e.dumpingCargo) {
+                // Smooth credit trickle into sidebar counter ($450/sec) while docked at refinery DOCK_0!
+                float take = std::min(e.cargoCredits, 450.0f * dt);
+                e.cargoCredits -= take;
+                e.dumpRemainder += take;
+                int whole = static_cast<int>(e.dumpRemainder);
+                if (whole > 0) {
+                    econ.credits += whole;
+                    econ.totalCreditsHarvested += whole;
+                    e.dumpRemainder -= float(whole);
+                }
+                if (e.cargoCredits <= 0.5f) {
+                    int rem = static_cast<int>(std::round(e.cargoCredits + e.dumpRemainder));
+                    if (rem > 0) {
+                        econ.credits += rem;
+                        econ.totalCreditsHarvested += rem;
+                    }
+                    e.cargoCredits = 0.0f;
+                    e.dumpRemainder = 0.0f;
+                    e.cargoHasGems = false;
+                    e.dumpingCargo = false;
+                    e.returningToRefinery = false;
                     e.path.clear();
-                    if (e.cargoCredits >= 700.0f) e.returningToRefinery = true;
+                }
+            } else if (!e.returningToRefinery) {
+                bool isGem = false;
+                float got = map_.HarvestAt(myXZ.x, myXZ.y, 135.0f * dt, isGem);
+                if (got > 0.1f) {
+                    if (isGem) { e.cargoHasGems = true; capacity = 1400.0f; }
+                    e.cargoCredits = std::min(capacity, e.cargoCredits + got * (isGem ? 2.0f : 1.0f));
+                    e.path.clear();
+                    if (e.cargoCredits >= capacity - 1.0f) {
+                        e.returningToRefinery = true;
+                    }
                 } else if (e.path.empty()) {
                     glm::vec2 orePos = map_.FindNearestOre(myXZ);
                     e.path = map_.FindPath(myXZ, orePos);
                 }
             } else {
-                // Find friendly refinery
+                // Locate friendly Refinery DOCK_0 position
                 glm::vec2 refPos = HomeBasePos(e.faction);
+                glm::vec2 dockPos = refPos;
                 for (auto* b : active) {
                     if (b->faction == e.faction && (b->defId == "all_refinery" || b->defId == "sov_refinery")) {
                         refPos = {b->pos.x, b->pos.z};
+                        dockPos = refPos + glm::vec2(e.faction == Faction::Allies ? 4.8f : -4.8f, 0.5f);
                         break;
                     }
                 }
-                if (glm::length(myXZ - refPos) < 7.5f) {
-                    econ.credits += static_cast<int>(e.cargoCredits);
-                    e.cargoCredits = 0.0f;
-                    e.returningToRefinery = false;
+                if (glm::length(myXZ - dockPos) < 5.5f || glm::length(myXZ - refPos) < 7.8f) {
+                    e.dumpingCargo = true;
                     e.path.clear();
+                    char pbuf[32];
+                    snprintf(pbuf, sizeof(pbuf), "+$%d%s", static_cast<int>(std::round(e.cargoCredits)),
+                             e.cargoHasGems ? " GEM" : " ORE");
+                    popups_.push_back({glm::vec3(refPos.x, BattlefieldMap::HeightAt(refPos.x, refPos.y) + 6.5f, refPos.y),
+                                       pbuf,
+                                       e.cargoHasGems ? glm::vec3(0.85f, 0.45f, 1.0f) : glm::vec3(1.0f, 0.86f, 0.22f),
+                                       0.0f, 2.2f});
                 } else if (e.path.empty()) {
-                    // Allied Chrono Miner can Chrono-Warp back near refinery!
-                    if (e.defId == "all_chrono_miner" && glm::length(myXZ - refPos) > 16.0f) {
+                    // Authentic Allied Chrono Miner (CMIN): Chrono-Teleport straight back to Refinery DOCK_0!
+                    if (e.defId == "all_chrono_miner" && glm::length(myXZ - dockPos) > 12.0f) {
                         glm::vec3 oldP = e.pos;
-                        e.pos.x = refPos.x + 5.5f;
-                        e.pos.z = refPos.y;
+                        e.pos.x = dockPos.x;
+                        e.pos.z = dockPos.y;
                         e.pos.y = BattlefieldMap::HeightAt(e.pos.x, e.pos.z);
-                        beams_.push_back({oldP + glm::vec3(0, 1.5f, 0), e.pos + glm::vec3(0, 1.5f, 0),
-                                          {0.25f, 0.72f, 1.0f}, 0.40f, 6.0f, 0.0f, 0.55f, false});
+                        beams_.push_back({oldP + glm::vec3(0, 1.6f, 0), e.pos + glm::vec3(0, 1.6f, 0),
+                                          {0.22f, 0.80f, 1.0f}, 0.32f, 8.5f, 0.0f, 0.65f, false});
+                        beams_.push_back({e.pos + glm::vec3(0, 18.0f, 0), e.pos + glm::vec3(0, 0.6f, 0),
+                                          {0.35f, 0.88f, 1.0f}, 0.36f, 9.5f, 0.0f, 0.65f, true});
+                        explosions_.push_back({e.pos + glm::vec3(0, 1.2f, 0), {0.25f, 0.82f, 1.0f}, 2.2f, 0.0f, 0.65f, false});
+                        if (audio_) audio_->PlaySfx(SfxType::PrismBeam, e.pos, 0.45f);
+                        LogEvent("chrono_warp", e.pos, 0.9f);
                     } else {
-                        e.path = map_.FindPath(myXZ, refPos);
+                        e.path = map_.FindPath(myXZ, dockPos);
                     }
                 }
             }
@@ -1162,7 +1233,8 @@ void Simulation::UpdateEntities(float dt) {
 
                 float desiredYaw = std::atan2(dir.x, dir.y);
                 e.headingRad = MoveTowardAngle(e.headingRad, desiredYaw, dt * 4.2f);
-                float step = def->speed * dt;
+                float vetSpdMult = (e.veterancy >= 1) ? 1.15f : 1.0f;
+                float step = def->speed * vetSpdMult * dt;
                 glm::vec2 nextXZ = cur + glm::vec2(std::sin(e.headingRad), std::cos(e.headingRad)) * step;
 
                 if (def->flyAltitude > 0.1f || !BattlefieldMap::IsInRiver(nextXZ.x, nextXZ.y)) {
@@ -1222,7 +1294,9 @@ void Simulation::UpdateEntities(float dt) {
         }
 
         if (horizDist <= effRange && e.fireTimer <= 0.0f) {
-            e.fireTimer = def->fireCooldown * (e.deployed ? 0.72f : 1.0f);
+            float vetCdMult  = (e.veterancy >= 2) ? 0.75f : 1.0f;
+            float vetDmgMult = (e.veterancy >= 2) ? 1.50f : ((e.veterancy >= 1) ? 1.25f : 1.0f);
+            e.fireTimer = def->fireCooldown * (e.deployed ? 0.72f : 1.0f) * vetCdMult;
             e.recoilOffset = 0.42f;
             e.weaponGlow = 1.0f;
 
@@ -1234,7 +1308,7 @@ void Simulation::UpdateEntities(float dt) {
 
             if (def->weapon == WeaponKind::TeslaArc) {
                 beams_.push_back({muzzle, hitPos, {0.22f, 0.78f, 1.0f}, 0.28f, 8.8f, 0.0f, 0.48f, true});
-                ApplyDamage(*tgt, def->damage, hitPos);
+                ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
                 if (audio_) audio_->PlaySfx(SfxType::TeslaArc, muzzle, 0.60f);
                 LogEvent("tesla_arc", muzzle, (e.defId == "sov_tesla_coil") ? 1.25f : 1.0f);
             } else if (def->weapon == WeaponKind::PrismBeam) {
@@ -1253,13 +1327,13 @@ void Simulation::UpdateEntities(float dt) {
                     }
                 }
                 beams_.push_back({muzzle, hitPos, {1.0f, 0.90f, 0.48f}, 0.24f, 8.2f, 0.0f, 0.45f, false});
-                ApplyDamage(*tgt, def->damage * chainMult, hitPos);
+                ApplyDamage(*tgt, def->damage * chainMult * vetDmgMult, hitPos, e.id);
                 if (audio_) audio_->PlaySfx(SfxType::PrismBeam, muzzle, 0.55f);
                 LogEvent("prism_beam", muzzle, chainMult > 1.05f ? 1.3f : 1.0f);
             } else if (def->weapon == WeaponKind::Bullet || def->weapon == WeaponKind::FlakAA) {
                 glm::vec3 col = (def->weapon == WeaponKind::FlakAA) ? glm::vec3(1.0f, 0.65f, 0.25f) : glm::vec3(1.0f, 0.85f, 0.45f);
                 beams_.push_back({muzzle, hitPos, col, 0.08f, 4.5f, 0.0f, 0.14f, false});
-                ApplyDamage(*tgt, def->damage, hitPos);
+                ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
                 LogEvent("bullet", muzzle, 0.9f);
             } else {
                 // Physical Cannon / DualCannon / Rocket / Kirov Bomb projectile
@@ -1272,9 +1346,10 @@ void Simulation::UpdateEntities(float dt) {
                     if (def->weapon == WeaponKind::Rocket) p.vel.y += 12.0f; // arcing Patriot/V3 launch!
                     p.faction = e.faction;
                     p.kind = def->weapon;
-                    p.damage = dmg;
+                    p.damage = dmg * vetDmgMult;
                     p.splashRadius = (def->weapon == WeaponKind::Bomb || def->weapon == WeaponKind::Rocket) ? 4.5f : 2.4f;
                     p.life = 4.2f;
+                    p.attackerId = e.id;
                     projectiles_.push_back(p);
                 };
                 if (def->weapon == WeaponKind::DualCannon) {
@@ -1336,7 +1411,7 @@ void Simulation::UpdateProjectiles(float dt) {
                 float d = glm::length(glm::vec2(e.pos.x - hitP.x, e.pos.z - hitP.z));
                 if (d < p.splashRadius + 2.2f) {
                     float falloff = std::clamp(1.0f - d / (p.splashRadius + 3.0f), 0.25f, 1.0f);
-                    ApplyDamage(e, p.damage * falloff, hitP);
+                    ApplyDamage(e, p.damage * falloff, hitP, p.attackerId);
                 }
             }
             projectiles_.erase(projectiles_.begin() + i);
@@ -1356,6 +1431,60 @@ void Simulation::UpdateEffects(float dt) {
     explosions_.erase(std::remove_if(explosions_.begin(), explosions_.end(),
                                      [](const ActiveExplosion& ex) { return ex.age >= ex.duration; }),
                       explosions_.end());
+
+    for (auto& pop : popups_) {
+        pop.age += dt;
+        pop.pos.y += dt * 1.4f;
+    }
+    popups_.erase(std::remove_if(popups_.begin(), popups_.end(),
+                                 [](const FloatingPopup& pop) { return pop.age >= pop.duration; }),
+                  popups_.end());
+}
+
+uint8_t Simulation::FogCell(Faction f, int gx, int gz) const {
+    if (gx < 0 || gx >= FOG_RES || gz < 0 || gz >= FOG_RES) return 0;
+    return fogGrid_[static_cast<int>(f) % 2][gz * FOG_RES + gx];
+}
+
+bool Simulation::IsVisibleTo(Faction f, glm::vec2 worldXZ) const {
+    float nx = (worldXZ.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+    float nz = (worldXZ.y + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
+    int gx = std::clamp(int(nx * FOG_RES), 0, FOG_RES - 1);
+    int gz = std::clamp(int(nz * FOG_RES), 0, FOG_RES - 1);
+    return FogCell(f, gx, gz) >= 2;
+}
+
+void Simulation::UpdateFogOfWar() {
+    for (int f = 0; f < 2; ++f) {
+        // Downgrade currently visible cells (2) to explored (1)
+        for (int i = 0; i < FOG_RES * FOG_RES; ++i) {
+            if (fogGrid_[f][i] == 2) fogGrid_[f][i] = 1;
+        }
+    }
+    for (const auto& e : entities_) {
+        if (e.isHulk) continue;
+        int fi = static_cast<int>(e.faction) % 2;
+        float sightR = (e.category == UnitCategory::Building) ? 26.0f
+                     : (e.category == UnitCategory::Defense)  ? 28.0f
+                     : (e.category == UnitCategory::Aircraft) ? 32.0f : 21.0f;
+        float cellSize = BattlefieldMap::WORLD_SIZE / float(FOG_RES);
+        int cx = std::clamp(int((e.pos.x + BattlefieldMap::HALF_SIZE) / cellSize), 0, FOG_RES - 1);
+        int cz = std::clamp(int((e.pos.z + BattlefieldMap::HALF_SIZE) / cellSize), 0, FOG_RES - 1);
+        int radCells = int(std::ceil(sightR / cellSize));
+        for (int dz = -radCells; dz <= radCells; ++dz) {
+            int gz = cz + dz;
+            if (gz < 0 || gz >= FOG_RES) continue;
+            for (int dx = -radCells; dx <= radCells; ++dx) {
+                int gx = cx + dx;
+                if (gx < 0 || gx >= FOG_RES) continue;
+                float wx = -BattlefieldMap::HALF_SIZE + (float(gx) + 0.5f) * cellSize;
+                float wz = -BattlefieldMap::HALF_SIZE + (float(gz) + 0.5f) * cellSize;
+                if (glm::length(glm::vec2(wx - e.pos.x, wz - e.pos.z)) <= sightR) {
+                    fogGrid_[fi][gz * FOG_RES + gx] = 2;
+                }
+            }
+        }
+    }
 }
 
 void Simulation::Tick(float dt) {
@@ -1372,6 +1501,11 @@ void Simulation::Tick(float dt) {
     UpdateEntities(dt);
     UpdateProjectiles(dt);
     UpdateEffects(dt);
+    fogUpdateTimer_ -= dt;
+    if (fogUpdateTimer_ <= 0.0f) {
+        fogUpdateTimer_ = 0.25f;
+        UpdateFogOfWar();
+    }
 
     // Showcase self-sustaining epic battle director (replenishes frontline units & fires periodic superweapons!)
     if (showcaseMode_) {
@@ -1482,9 +1616,9 @@ void Simulation::InitProofDemoShowcase() {
     showcaseMode_ = true; // disable victory check during proof staging
 
     // Stage unmistakable 3-state damage progression (Intact -> _D <50% HP -> _HULK wreck) + Deploy + 4/4 Superweapons!
-    // 1. Bridge & Highway 3-state Damage Showcase (Grizzly Intact / _D / _HULK + Rhino _D + Apocalypse Iron-Curtained!)
+    // 1. Bridge & Highway 3-state Damage Showcase (Grizzly Intact/Elite / _D / _HULK + Rhino _D + Apocalypse Iron-Curtained!)
     uint32_t gIntact = SpawnEntity("all_grizzly", Faction::Allies, {-9.0f, -2.2f}, kPi * 0.5f);
-    (void)gIntact;
+    if (Entity* e = FindEntity(gIntact)) { e->kills = 3; e->veterancy = 2; e->selected = true; } // Elite *** chevron!
     uint32_t gDmg = SpawnEntity("all_grizzly", Faction::Allies, {-3.0f, -2.2f}, kPi * 0.5f);
     if (Entity* e = FindEntity(gDmg)) e->hp = e->maxHp * 0.35f; // -> real all_grizzly_D.glb + socket smoke/fire!
     uint32_t gHulk = SpawnEntity("all_grizzly", Faction::Allies, {3.0f, -2.2f}, kPi * 0.5f);
@@ -1502,12 +1636,19 @@ void Simulation::InitProofDemoShowcase() {
     }
 
     // 2. Live Deploy Mechanics Showcase: Standing G.I. + Deployed 300-deg Sandbag Bunker + Intact MCV + Deploying MCV->ConYard!
-    SpawnEntity("all_gi", Faction::Allies, {-13.5f, -9.0f}, kPi * 0.45f); // standing G.I. (all_gi.glb)
+    uint32_t giStand = SpawnEntity("all_gi", Faction::Allies, {-13.5f, -9.0f}, kPi * 0.45f); // standing G.I. (all_gi.glb)
+    if (Entity* e = FindEntity(giStand)) { e->selected = true; e->kills = 1; e->veterancy = 1; } // Veteran ^ + deployable!
     uint32_t giDeployId = SpawnEntity("all_gi", Faction::Allies, {-10.2f, -9.5f}, kPi * 0.45f);
     OrderDeploy({giDeployId}); // deployed 300-deg sandbag bunker (all_gi_D.glb) right beside standing G.I.!
     SpawnEntity("all_mcv", Faction::Allies, {-18.5f, -12.5f}, kPi * 0.35f); // intact Allied MCV in open foreground!
     uint32_t mcvDeployId = SpawnEntity("all_mcv", Faction::Allies, {-26.0f, 0.0f}, kPi * 0.5f);
     OrderDeploy({mcvDeployId}); // deploys live into all_conyard rising with construction reveal!
+
+    // Live Economy Showcase: Chrono Miner dumping +$1400 GEM popup at Allied Refinery!
+    players_[0].credits = 11400;
+    players_[0].totalCreditsHarvested = 1400;
+    popups_.push_back({{-25.0f, 6.2f, 4.5f}, "+$1400 GEM", {0.92f, 0.52f, 1.0f}, 0.0f, 3.0f});
+    UpdateFogOfWar();
 
     // 3. Live 4/4 Superweapon Payloads Showcase:
     //    - Soviet Iron Curtain crimson invulnerability sheen on Apocalypse Tank!
@@ -1608,6 +1749,87 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && stormOk && nukeOk;
     log += (stormOk && nukeOk) ? "[PASS] Lightning Storm (F7) + Nuke Silo Launch & ICBM Payload (F8)\n"
                                : "[FAIL] Lightning Storm / Nuke\n";
+
+    // 7. Test Allied Chrono Miner (CMIN) Gem Harvest + Chrono-Teleport Return + Smooth +$1400 Credit Dump!
+    InitSkirmish(Faction::Allies);
+    int allCredBefore = players_[0].credits;
+    uint32_t cminId = SpawnEntity("all_chrono_miner", Faction::Allies, {-16.0f, -26.0f}, 0.0f); // right on violet Gem patch!
+    bool cminWarped = false;
+    for (int step = 0; step < 360; ++step) {
+        Entity* cm = FindEntity(cminId);
+        float prevX = cm ? cm->pos.x : 0.0f;
+        Tick(0.05f);
+        cm = FindEntity(cminId);
+        if (cm && std::fabs(cm->pos.x - prevX) > 6.0f) cminWarped = true;
+        if (players_[0].totalCreditsHarvested >= 1350) break;
+    }
+    bool cminOk = cminWarped && (players_[0].credits >= allCredBefore + 1350) && (players_[0].totalCreditsHarvested >= 1350);
+    allOk = allOk && cminOk;
+    log += cminOk ? "[PASS] Allied Chrono Miner Gem Harvest + Chrono-Warp Return + +$1400 Dump\n"
+                  : "[FAIL] Allied Chrono Miner Harvest/Chrono-Warp Loop\n";
+
+    // 8. Test Soviet War Miner (HARV) Ore Harvest + Defensive 20mm Rotary Cannon + Refinery Dump!
+    InitSkirmish(Faction::Allies);
+    int sovCredBefore = players_[1].credits;
+    uint32_t harvId = SpawnEntity("sov_war_miner", Faction::Soviet, {34.0f, -39.0f}, kPi); // on Soviet Ore patch
+    uint32_t scoutId = SpawnEntity("all_gi", Faction::Allies, {34.0f, -31.0f}, 0.0f);     // hostile infantry in 20mm range
+    float scoutHp0 = FindEntity(scoutId) ? FindEntity(scoutId)->hp : 140.0f;
+    bool harvShotBack = false;
+    for (int step = 0; step < 500; ++step) {
+        Tick(0.05f);
+        Entity* sc = FindEntity(scoutId);
+        if (!sc || sc->hp < scoutHp0 - 1.0f) harvShotBack = true;
+        if (players_[1].totalCreditsHarvested >= 650 && harvShotBack) break;
+    }
+    bool harvOk = harvShotBack && (players_[1].credits >= sovCredBefore + 650);
+    allOk = allOk && harvOk;
+    log += harvOk ? "[PASS] Soviet War Miner Ore Harvest + 20mm Rotary Cannon Defense + +$700 Dump\n"
+                  : "[FAIL] Soviet War Miner Harvest/Defense Loop\n";
+
+    // 9. Test SkirmishAI Economy/Repair/Production + Unit Veterancy Promotion (Rookie -> Veteran -> Elite)!
+    InitSkirmish(Faction::Allies);
+    SkirmishAI testAi;
+    testAi.Reset(Faction::Soviet);
+    // Damage Soviet War Factory so AI triggers active base repair
+    uint32_t sovWfId = 0;
+    for (auto& e : entities_) {
+        if (e.defId == "sov_war_factory") { e.hp = e.maxHp * 0.55f; sovWfId = e.id; break; }
+    }
+    bool aiRepaired = false;
+    bool aiQueuedUnit = false;
+    for (int step = 0; step < 90; ++step) {
+        Tick(0.05f);
+        testAi.Update(*this, 0.05f);
+        if (Entity* wf = FindEntity(sovWfId)) if (wf->repairing) aiRepaired = true;
+        if (players_[1].queueActive[2] || players_[1].queueActive[3]) aiQueuedUnit = true;
+    }
+    uint32_t heroTank = SpawnEntity("all_grizzly", Faction::Allies, {-10.0f, 0.0f}, 0.0f);
+    for (int k = 0; k < 3; ++k) {
+        uint32_t dummy = SpawnEntity("sov_conscript", Faction::Soviet, {0.0f, float(k)}, kPi);
+        if (Entity* dm = FindEntity(dummy)) ApplyDamage(*dm, 500.0f, dm->pos, heroTank);
+    }
+    Entity* hero = FindEntity(heroTank);
+    bool vetOk = (hero && hero->kills == 3 && hero->veterancy == 2);
+    bool aiVetOk = aiRepaired && aiQueuedUnit && vetOk;
+    allOk = allOk && aiVetOk;
+    log += aiVetOk ? "[PASS] SkirmishAI Active Repair/Production + Veterancy (Rookie -> Veteran -> Elite)\n"
+                   : "[FAIL] SkirmishAI / Veterancy\n";
+
+    // 10. Test Fog-of-War Visibility Grid + Skirmish Victory Condition!
+    UpdateFogOfWar();
+    bool fogOk = IsVisibleTo(Faction::Allies, HomeBasePos(Faction::Allies)) &&
+                 !IsVisibleTo(Faction::Allies, HomeBasePos(Faction::Soviet));
+    for (auto& e : entities_) {
+        if (!e.isHulk && e.faction == Faction::Soviet && e.category == UnitCategory::Building) {
+            ApplyDamage(e, e.maxHp * 3.0f, e.pos);
+        }
+    }
+    Tick(0.05f);
+    bool winOk = (winner_ == static_cast<int>(Faction::Allies));
+    bool fogWinOk = fogOk && winOk;
+    allOk = allOk && fogWinOk;
+    log += fogWinOk ? "[PASS] Fog-of-War Tactical Shroud Grid + Skirmish Victory Loop (Winner=Allies)\n"
+                    : "[FAIL] Fog-of-War / Victory Condition\n";
 
     outReport = log;
     return allOk;

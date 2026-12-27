@@ -194,9 +194,10 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
             v.age += dt;
         }
 
-        // Soft limiter
-        outStereo[i * 2 + 0] = std::tanh(L);
-        outStereo[i * 2 + 1] = std::tanh(R);
+        // Soft limiter scaled by master volume
+        float mv = masterVolume_.load();
+        outStereo[i * 2 + 0] = std::tanh(L * mv);
+        outStereo[i * 2 + 1] = std::tanh(R * mv);
     }
 
     voices_.erase(std::remove_if(voices_.begin(), voices_.end(),
