@@ -62,6 +62,7 @@ struct HudInputState {
     bool requestQuickSave = false;
     bool requestQuickLoad = false;
     bool showSkirmishSetup = false; // In-game ESC -> New Skirmish Setup modal!
+    bool showScoreboard = false;    // F11 Live Tactical Match Scoreboard overlay!
     bool attackMoveMode = false;
     int  preferredBuildTab = -1; // >=0 forces initial build tab (e.g. 1=DEF for defense proof!)
 };
@@ -92,6 +93,7 @@ private:
     void DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state);
     void DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio);
     void DrawMatchSummaryModal(uint32_t w, uint32_t h, HudInputState& state, const Simulation& sim);
+    void DrawScoreboardOverlay(uint32_t w, uint32_t h, const HudInputState& state, const Simulation& sim);
     void DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state);
     void DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& state, Simulation& sim, Scene& scene);
     void DrawTopRtxBar(uint32_t w, uint32_t h, HudInputState& state, SpatialAudioEngine& audio,

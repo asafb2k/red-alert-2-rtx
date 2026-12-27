@@ -138,6 +138,11 @@ struct Entity {
     bool     depotRepairActive = false;  // true while welding/purging a friendly vehicle on REPAIR_PAD
     float    depotRepairSfxTimer = 0.0f; // periodic welding arc sound timer
     float    gapRotatorRad = 0.0f;       // smooth ROTATOR_0 spin angle while powered (freezes on Low Power!)
+
+    // Urban Building Garrisoning (G.I. / Conscript fortified bunkers, up to 5 occupants!)
+    bool     isGarrisonBunker = false;
+    std::vector<std::string> garrisonOccupants;
+    uint32_t pendingGarrisonId = 0;
 };
 
 struct ActiveSonarRing {
@@ -245,6 +250,7 @@ struct PlayerEconomy {
     int unitsLost = 0;
     int cratesCollected = 0;
     int techPadsOwned = 0;
+    int superweaponsFired = 0;
 };
 
 enum class SuperweaponKind {
@@ -293,6 +299,11 @@ public:
     void InitRepairSellProofShowcase();
     void InitCenturionProofShowcase();
     void InitBaseAttackProofShowcase();
+    void InitGarrisonProofShowcase();
+    static constexpr int MAX_GARRISON_OCCUPANTS = 5;
+    uint32_t SpawnGarrisonBunker(glm::vec2 xz);
+    bool OrderGarrison(const std::vector<uint32_t>& ids, uint32_t bunkerId);
+    int  EjectGarrison(uint32_t bunkerId);
     static constexpr float GAP_SHROUD_RADIUS = 35.0f;
     glm::vec2 ServiceDepotPadPos(const Entity& depot) const;
     bool IsHiddenByGapGenerator(Faction viewerFaction, glm::vec2 worldXZ) const;

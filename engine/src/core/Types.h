@@ -205,6 +205,7 @@ struct AppConfig {
     bool repairSellProof = false;   // --repair-sell-proof: 4K proof of REPAIR Wrench [K], SELL Reverse-Unfold [L], Tooltips & Minimap!
     bool centurionProof = false;    // --centurion-proof: 100/100 Centurion 4K proof (Collapsed Bridge, [Z] Waypoints, Harrier Pip, Elite ***)!
     bool baseAttackProof = false;   // --base-attack-proof: 104/104 4K proof (Base-Under-Attack Red Radar Ping, Force-Fire & Alt+RMB Patrol)!
+    bool garrisonProof = false;     // --garrison-proof: 108/108 4K proof (Urban Garrison [4/5] Fortified Fire + [F11] Live Scoreboard)!
 };
 
 struct PassTimingsMs {

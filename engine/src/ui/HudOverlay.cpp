@@ -476,7 +476,7 @@ void HudOverlay::DrawHelpOverlay(uint32_t w, uint32_t h, HudInputState& state) {
         row("Ctrl+F5..F8 / F5..F8", "Save / Jump to Camera Bookmark (Slots 1-4)");
         row("Ctrl+RMB / Alt+RMB",   "Force-Fire on Ground or Bridge / Continuous Patrol Loop");
         row("Space / H / Home",     "Jump to Last EVA Alert / Jump to Home ConYard");
-        row("F11 / F12",            "Atomic JSON QuickSave / QuickLoad Skirmish");
+        row("F11 / Shift+F11 / F12", "Live Scoreboard / QuickSave / QuickLoad");
         row("F2 / F3 / F4 / - +",   "Cinematic Orbit / Photo Mode / RT Profiler / Speed");
         row("Shift+LMB / RMB Cameo","Queue +5 Units / Right-Click Cancel & Refund");
         row("Tab / K / L",          "Cycle Sidebar Tabs / Repair Wrench / Sell Building");
@@ -1318,6 +1318,10 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
         } else if (def->isHarvester) {
             snprintf(stBuf, sizeof(stBuf), "CARGO: $%d %s", int(lead->cargoCredits), lead->cargoHasGems ? "GEMS" : "ORE");
             stCol = lead->cargoHasGems ? IM_COL32(210, 120, 255, 255) : IM_COL32(255, 210, 68, 255);
+        } else if (lead->isGarrisonBunker) {
+            snprintf(stBuf, sizeof(stBuf), "GARRISON %zu / %d  |  +35%% RNG  |  -50%% DMG",
+                     lead->garrisonOccupants.size(), Simulation::MAX_GARRISON_OCCUPANTS);
+            stCol = lead->garrisonOccupants.empty() ? IM_COL32(180, 196, 212, 235) : IM_COL32(82, 238, 152, 255);
         } else if (lead->defId == "all_service_depot") {
             snprintf(stBuf, sizeof(stBuf), "%s  |  PURGES DRONES",
                      lead->depotRepairActive ? "PAD: WELDING" : "PAD: READY");
@@ -1351,15 +1355,17 @@ void HudOverlay::DrawSelectedUnitCard(uint32_t w, uint32_t h, const HudInputStat
             ImGui::PopStyleColor(2);
             ImGui::SetWindowFontScale(1.0f);
         }
-        const char* hint = (lead->defId == "sov_mcv" || lead->defId == "all_mcv")
-            ? "[D] Deploy -> Construction Yard  |  [X] Scatter"
-            : ((lead->defId == "sov_conyard" || lead->defId == "all_conyard")
-               ? "[D] Pack Up -> MCV  |  REPAIR / SELL"
-               : (def->canDeploy
-                  ? "[A] Atk-Move  [G] Guard  [C] Stance  [D] Deploy"
-                  : ((def->category == UnitCategory::Building)
-                     ? "[RMB] Set Rally Point  |  REPAIR / SELL"
-                     : "[A] Atk-Move  [X] Scatter  [C] Stance  [Ctrl+1..9]")));
+        const char* hint = lead->isGarrisonBunker
+            ? (lead->garrisonOccupants.empty() ? "Right-Click w/ G.I. or Conscript to Garrison" : "[D] Eject Garrison  |  Fortified Fire")
+            : ((lead->defId == "sov_mcv" || lead->defId == "all_mcv")
+               ? "[D] Deploy -> Construction Yard  |  [X] Scatter"
+               : ((lead->defId == "sov_conyard" || lead->defId == "all_conyard")
+                  ? "[D] Pack Up -> MCV  |  REPAIR / SELL"
+                  : (def->canDeploy
+                     ? "[A] Atk-Move  [G] Guard  [C] Stance  [D] Deploy"
+                     : ((def->category == UnitCategory::Building)
+                        ? "[RMB] Set Rally Point  |  REPAIR / SELL"
+                        : "[A] Atk-Move  [X] Scatter  [C] Stance  [Ctrl+1..9]"))));
         dl->AddText(ImGui::GetFont(), 10.6f * scale, ImVec2(tx, barY + barH + 22.0f * scale), IM_COL32(175, 192, 212, 220), hint);
     }
     ImGui::End();
@@ -1426,6 +1432,52 @@ void HudOverlay::DrawControlGroupTabs(uint32_t w, uint32_t h, const HudInputStat
     ImGui::End();
 }
 
+void HudOverlay::DrawScoreboardOverlay(uint32_t w, uint32_t h, const HudInputState& state, const Simulation& sim) {
+    float scale = std::clamp(float(h) / 1080.0f, 0.85f, 2.0f);
+    float sideW = (state.mode == GameMode::Skirmish) ? (340.0f * scale) : 0.0f;
+    ImVec2 sz(430.0f * scale, 228.0f * scale);
+    ImVec2 pos(float(w) - sideW - sz.x - 16.0f * scale, 54.0f * scale);
+    ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
+    ImGui::SetNextWindowSize(sz, ImGuiCond_Always);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar;
+    if (ImGui::Begin("##LiveScoreboard", nullptr, flags)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 wp = ImGui::GetWindowPos();
+        ImVec2 ws = ImGui::GetWindowSize();
+        dl->AddRect(wp, ImVec2(wp.x + ws.x, wp.y + ws.y), IM_COL32(65, 165, 245, 220), 4.0f, 0, 1.6f);
+
+        const auto& aE = sim.Economy(Faction::Allies);
+        const auto& sE = sim.Economy(Faction::Soviet);
+        ImGui::SetWindowFontScale(scale * 1.05f);
+        ImGui::TextColored(ImVec4(0.42f, 0.88f, 1.0f, 1.0f), "LIVE TACTICAL SCOREBOARD  [F11]");
+        ImGui::Separator();
+        ImGui::SetWindowFontScale(scale * 0.90f);
+
+        auto sRow = [&](const char* label, const char* aVal, const char* sVal) {
+            ImGui::TextColored(ImVec4(0.82f, 0.88f, 0.95f, 1.0f), "%-21s", label);
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.32f, 0.78f, 1.0f, 1.0f), "%11s", aVal);
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(1.0f, 0.36f, 0.32f, 1.0f), "%11s", sVal);
+        };
+        sRow("METRIC", "ALLIES", "SOVIET");
+        ImGui::Separator();
+        char a1[24], s1[24], a2[24], s2[24], a3[24], s3[24], a4[24], s4[24], a5[24], s5[24];
+        snprintf(a1, sizeof(a1), "$%d", aE.totalCreditsHarvested); snprintf(s1, sizeof(s1), "$%d", sE.totalCreditsHarvested);
+        snprintf(a2, sizeof(a2), "%d",  aE.unitsBuilt);            snprintf(s2, sizeof(s2), "%d",  sE.unitsBuilt);
+        snprintf(a3, sizeof(a3), "%d",  aE.unitsDestroyed);        snprintf(s3, sizeof(s3), "%d",  sE.unitsDestroyed);
+        snprintf(a4, sizeof(a4), "%d",  aE.structuresDestroyed);   snprintf(s4, sizeof(s4), "%d",  sE.structuresDestroyed);
+        snprintf(a5, sizeof(a5), "%d",  aE.superweaponsFired);     snprintf(s5, sizeof(s5), "%d",  sE.superweaponsFired);
+        sRow("Credits Harvested", a1, s1);
+        sRow("Units Trained",     a2, s2);
+        sRow("Units Destroyed",   a3, s3);
+        sRow("Buildings Razed",   a4, s4);
+        sRow("Superweapons Fired",a5, s5);
+    }
+    ImGui::End();
+}
+
 void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& state,
                                    const Simulation& sim, const Scene& scene) {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
@@ -1444,7 +1496,7 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
             continue;
         }
         if (!e.selected && e.veterancy == 0 && e.sonarRevealedTimer <= 0.0f && !e.lowPower &&
-            e.defId != "all_harrier" &&
+            e.defId != "all_harrier" && !e.isGarrisonBunker &&
             e.hp >= e.maxHp * 0.98f && e.buildProgress >= 0.99f) continue;
 
         const UnitDef* d = sim.Rules().Find(e.defId);
@@ -1543,6 +1595,20 @@ void HudOverlay::DrawWorldOverlays(uint32_t w, uint32_t h, const HudInputState& 
             dl->AddRect(ImVec2(sx - 44.0f * uiScale, sy - 20.0f * uiScale),
                         ImVec2(sx + 44.0f * uiScale, sy - 4.0f * uiScale), ic, 3.0f, 0, 1.5f * uiScale);
             dl->AddText(ImGui::GetFont(), 11.5f * uiScale, ImVec2(sx - 36.0f * uiScale, sy - 18.0f * uiScale), ic, "! INFECTED");
+        }
+        // Urban Garrison Bunker Badge ([GARRISON X/5])!
+        if (e.isGarrisonBunker) {
+            ImU32 gc = e.garrisonOccupants.empty()
+                ? IM_COL32(205, 215, 228, 220)
+                : ((e.faction == Faction::Allies) ? IM_COL32(72, 195, 255, 245) : IM_COL32(255, 86, 72, 245));
+            char gBuf[32];
+            snprintf(gBuf, sizeof(gBuf), "GARRISON %zu/%d", e.garrisonOccupants.size(), Simulation::MAX_GARRISON_OCCUPANTS);
+            dl->AddRectFilled(ImVec2(sx - 46.0f * uiScale, sy - 22.0f * uiScale),
+                              ImVec2(sx + 46.0f * uiScale, sy - 5.0f * uiScale),
+                              IM_COL32(10, 14, 22, 225), 3.0f);
+            dl->AddRect(ImVec2(sx - 46.0f * uiScale, sy - 22.0f * uiScale),
+                        ImVec2(sx + 46.0f * uiScale, sy - 5.0f * uiScale), gc, 3.0f, 0, 1.5f * uiScale);
+            dl->AddText(ImGui::GetFont(), 11.2f * uiScale, ImVec2(sx - 40.0f * uiScale, sy - 20.0f * uiScale), gc, gBuf);
         }
         // Pulsing amber [LOW POWER] offline indicator on powered defenses / radar when powerRatio < 1.0!
         if (e.lowPower && (e.category == UnitCategory::Defense || e.defId == "all_air_command")) {
@@ -1908,6 +1974,9 @@ void HudOverlay::Render(VkCommandBuffer cmd,
         }
         if (state.showProfiler) {
             DrawRtProfilerOverlay(width, height, stats, sim);
+        }
+        if (state.showScoreboard) {
+            DrawScoreboardOverlay(width, height, state, sim);
         }
         if (state.mode == GameMode::Skirmish) {
             DrawTacticalSidebar(width, height, state, sim, scene);

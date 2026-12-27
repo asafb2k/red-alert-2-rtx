@@ -1373,6 +1373,24 @@ void Scene::SyncFromSimulation(const Simulation& sim,
             AppendRadialPuff(vfxVertices_, spOrigin, 0.85f, glm::vec3(2.4f, 0.45f, 0.12f), 0.70f, camPos);
         }
 
+        // Authentic RA2 Urban Garrison Bunker: team-colored 3D roof flag + 4-face firing-port muzzle flashes!
+        if (!e.isHulk && e.isGarrisonBunker && !e.garrisonOccupants.empty()) {
+            glm::vec3 fCol = (e.faction == Faction::Allies) ? glm::vec3(0.22f, 0.72f, 1.0f) : glm::vec3(1.0f, 0.24f, 0.20f);
+            glm::vec3 poleB = e.pos + glm::vec3(0.0f, def->height * 0.95f, 0.0f);
+            glm::vec3 poleT = poleB + glm::vec3(0.0f, 2.4f, 0.0f);
+            AppendBeamShaft(vfxVertices_, poleB, poleT, glm::vec3(0.86f, 0.90f, 0.95f), 2.2f, 0.05f, camPos);
+            float flutter = std::sin(timeSec * 6.5f + float(e.id)) * 0.22f;
+            AppendBeamShaft(vfxVertices_, poleT - glm::vec3(0.0f, 0.30f, 0.0f),
+                            poleT + glm::vec3(1.15f, -0.35f + flutter, 0.15f), fCol, 4.2f, 0.28f, camPos);
+            if (e.weaponGlow > 0.12f) {
+                for (int fk = 0; fk < 4; ++fk) {
+                    float a = float(fk) * 1.5707963f;
+                    glm::vec3 portP = e.pos + glm::vec3(std::cos(a) * 1.65f, 1.35f, std::sin(a) * 1.65f);
+                    AppendRadialPuff(vfxVertices_, portP, 0.42f * e.weaponGlow, glm::vec3(3.4f, 2.4f, 0.72f), 0.85f * e.weaponGlow, camPos);
+                }
+            }
+        }
+
         // Golden repair welding sparks around any actively repairing friendly building!
         if (!e.isHulk && e.repairing) {
             uint32_t rSeed = static_cast<uint32_t>(timeSec * 18.0f) + e.id * 41u;

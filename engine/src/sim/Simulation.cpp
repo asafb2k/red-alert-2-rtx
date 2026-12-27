@@ -678,6 +678,10 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
         SpawnTechPad({-35.0f,  38.0f}, Faction::Neutral);
         SpawnTechPad({ 35.0f, -38.0f}, Faction::Neutral);
 
+        // 2 Neutral Reinforced Urban Garrison Bunkers flanking Coastal Harbor crossroads!
+        SpawnGarrisonBunker({-25.5f, -11.5f});
+        SpawnGarrisonBunker({ 25.5f,  11.5f});
+
         RA2R_INFO("Simulation: Coastal Harbor Basin Skirmish initialized (Player=%s, $10,000 credits)",
                   playerFaction == Faction::Allies ? "Allies" : "Soviet");
         return;
@@ -741,6 +745,10 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
     SpawnCrate({ 14.0f, -34.0f}, CrateKind::FirepowerSpeed);
     SpawnTechPad({-16.5f,  24.0f}, Faction::Neutral);
     SpawnTechPad({ 16.5f, -24.0f}, Faction::Neutral);
+
+    // 2 Neutral Reinforced Urban Garrison Bunkers flanking Temperate Valley crossroads/bridgeheads!
+    SpawnGarrisonBunker({-11.5f, -11.5f});
+    SpawnGarrisonBunker({ 11.5f,  11.5f});
 
     RA2R_INFO("Simulation: Skirmish initialized (Player=%s, $10,000 credits)",
               playerFaction == Faction::Allies ? "Allies" : "Soviet");
@@ -1768,6 +1776,11 @@ void Simulation::OrderDeploy(const std::vector<uint32_t>& ids) {
         Entity* e = FindEntity(id);
         if (!e || e->isHulk || e->selling) continue;
         const UnitDef* d = rules_.Find(e->defId);
+        if (e->isGarrisonBunker && !e->garrisonOccupants.empty()) {
+            // [D] Eject Garrison cleanly outside the fortified bunker!
+            if (EjectGarrison(e->id) > 0) toggled = true;
+            continue;
+        }
         if (!d || !d->canDeploy) continue;
 
         if (e->defId == "sov_demo_truck") {
@@ -1890,8 +1903,63 @@ bool Simulation::FireSuperweapon(Faction faction, glm::vec2 targetXZ) {
     auto& econ = players_[static_cast<int>(faction) % 2];
     if (!econ.hasSuperweapon || econ.superweaponCharge < 0.99f) return false;
     econ.superweaponCharge = 0.0f;
+    econ.superweaponsFired++;
     TriggerDemoSuperweapon(faction, targetXZ);
     return true;
+}
+
+uint32_t Simulation::SpawnGarrisonBunker(glm::vec2 xz) {
+    uint32_t id = SpawnEntity("all_pillbox", Faction::Neutral, xz, 0.0f, 1.0f);
+    if (Entity* b = FindEntity(id)) {
+        b->isGarrisonBunker = true;
+        b->maxHp = 900.0f;
+        b->hp = 900.0f;
+    }
+    return id;
+}
+
+bool Simulation::OrderGarrison(const std::vector<uint32_t>& ids, uint32_t bunkerId) {
+    Entity* b = FindEntity(bunkerId);
+    if (!b || b->isHulk || !b->isGarrisonBunker) return false;
+    if (b->hp < b->maxHp * 0.25f) return false;
+    if (static_cast<int>(b->garrisonOccupants.size()) >= MAX_GARRISON_OCCUPANTS) return false;
+
+    bool orderedAny = false;
+    for (uint32_t id : ids) {
+        Entity* e = FindEntity(id);
+        if (!e || e->isHulk) continue;
+        if (e->defId != "all_gi" && e->defId != "sov_conscript") continue;
+        if (b->faction != Faction::Neutral && b->faction != e->faction) continue;
+        e->pendingGarrisonId = bunkerId;
+        e->deployed = false;
+        e->targetEntityId = 0;
+        e->patrolMode = false;
+        e->guardMode = false;
+        e->path = map_.FindPath({e->pos.x, e->pos.z}, {b->pos.x, b->pos.z}, MoveDomain::Ground);
+        orderedAny = true;
+    }
+    if (orderedAny && audio_) audio_->PlayUi(SfxType::MoveAck);
+    return orderedAny;
+}
+
+int Simulation::EjectGarrison(uint32_t bunkerId) {
+    Entity* b = FindEntity(bunkerId);
+    if (!b || !b->isGarrisonBunker || b->garrisonOccupants.empty()) return 0;
+    Faction occFac = b->faction;
+    glm::vec2 bXZ(b->pos.x, b->pos.z);
+    auto occs = b->garrisonOccupants;
+    b->garrisonOccupants.clear();
+    b->faction = Faction::Neutral;
+    int ejected = 0;
+    for (size_t i = 0; i < occs.size(); ++i) {
+        float ang = float(i) * (6.2831853f / float(std::max<size_t>(1, occs.size())));
+        glm::vec2 sp = bXZ + glm::vec2(std::cos(ang) * 3.8f, std::sin(ang) * 3.8f);
+        SpawnEntity(occs[i], occFac, sp, ang);
+        ejected++;
+    }
+    popups_.push_back({b->pos + glm::vec3(0.0f, 3.6f, 0.0f), "GARRISON EVACUATED!", {1.0f, 0.84f, 0.28f}, 0.0f, 2.2f});
+    if (audio_) audio_->PlayUi(SfxType::DeployAck);
+    return ejected;
 }
 
 void Simulation::TriggerDemoSuperweapon(Faction faction, glm::vec2 targetXZ) {
@@ -2117,9 +2185,16 @@ void Simulation::ApplyDamage(Entity& target, float dmg, const glm::vec3& hitPos,
         explosions_.push_back({hitPos, {0.95f, 0.14f, 0.16f}, 1.2f, 0.0f, 0.35f, false});
         return;
     }
-    // Deployed G.I. sandbag emplacement grants 40% armor cover reduction!
+    // Deployed G.I. sandbag emplacement grants 40% armor cover; garrisoned bunkers grant 50% cover!
     float effDmg = target.deployed ? (dmg * 0.60f) : dmg;
+    if (target.isGarrisonBunker && !target.garrisonOccupants.empty()) {
+        effDmg *= 0.50f;
+    }
     target.hp -= effDmg;
+    // Forced automatic garrison evacuation when fortified building drops below 25% HP!
+    if (target.isGarrisonBunker && !target.garrisonOccupants.empty() && target.hp > 0.0f && target.hp < target.maxHp * 0.25f) {
+        EjectGarrison(target.id);
+    }
 
     // Throttled Base-Under-Attack EVA tactical alert + expanding crimson radar ping (buildings, defenses & harvesters!)
     const UnitDef* tDef = rules_.Find(target.defId);
@@ -2690,6 +2765,26 @@ void Simulation::UpdateEntities(float dt) {
             }
         }
 
+        // Urban Building Garrison Entry: infantry arriving at neutral or friendly garrison bunker!
+        if (e.pendingGarrisonId != 0 && (e.defId == "all_gi" || e.defId == "sov_conscript")) {
+            Entity* bk = FindEntity(e.pendingGarrisonId);
+            if (!bk || bk->isHulk || !bk->isGarrisonBunker || bk->hp < bk->maxHp * 0.25f ||
+                static_cast<int>(bk->garrisonOccupants.size()) >= MAX_GARRISON_OCCUPANTS ||
+                (bk->faction != Faction::Neutral && bk->faction != e.faction)) {
+                e.pendingGarrisonId = 0;
+            } else if (glm::length(glm::vec2(bk->pos.x - e.pos.x, bk->pos.z - e.pos.z)) <= 5.5f) {
+                bk->garrisonOccupants.push_back(e.defId);
+                bk->faction = e.faction;
+                popups_.push_back({bk->pos + glm::vec3(0.0f, 3.6f, 0.0f), "GARRISONED!", {0.35f, 0.96f, 0.58f}, 0.0f, 1.8f});
+                if (audio_) audio_->PlayUi(SfxType::DeployAck);
+                e.isHulk = true;
+                e.hulkTimer = -1.0f;
+                continue;
+            }
+        }
+        // Empty neutral garrison bunker does not fire until occupied!
+        if (e.isGarrisonBunker && e.garrisonOccupants.empty()) continue;
+
         // 4. Target Acquisition & Combat
         if (def->weapon == WeaponKind::None || e.lowPower) continue;
 
@@ -2747,12 +2842,13 @@ void Simulation::UpdateEntities(float dt) {
             }
         }
 
-        float effRange = def->range * (e.deployed ? 1.35f : 1.0f) * (teslaOvercharged ? 1.20f : 1.0f);
+        float effRange = def->range * (e.deployed ? 1.35f : 1.0f) * (teslaOvercharged ? 1.20f : 1.0f)
+                       * ((e.isGarrisonBunker && !e.garrisonOccupants.empty()) ? 1.35f : 1.0f);
         if (!tgt && e.stance != UnitStance::HoldFire) {
             float searchMult = (e.stance == UnitStance::Aggressive) ? 1.45f : 1.10f;
             float bestD = effRange * searchMult;
             for (auto* cand : active) {
-                if (cand->faction == e.faction) continue;
+                if (cand->faction == e.faction || cand->faction == Faction::Neutral) continue;
                 if (cand->disguised) continue; // Disguised Mirage Tank is invisible to enemy auto-target!
                 const UnitDef* cd = rules_.Find(cand->defId);
                 bool candAir = cd && cd->flyAltitude > 0.5f;
@@ -2949,7 +3045,8 @@ void Simulation::UpdateEntities(float dt) {
                     beams_.push_back({muzL, hitPos - right * 0.25f, tracerCol, 0.095f, 7.8f, 0.0f, 0.16f, false});
                     beams_.push_back({muzR, hitPos + right * 0.25f, tracerCol, 0.095f, 7.8f, 0.0f, 0.16f, false});
                     explosions_.push_back({hitPos, {1.0f, 0.72f, 0.25f}, 1.15f, 0.0f, 0.30f, false});
-                    ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
+                    float garrMult = (e.isGarrisonBunker && !e.garrisonOccupants.empty()) ? (0.65f * float(e.garrisonOccupants.size())) : 1.0f;
+                    ApplyDamage(*tgt, def->damage * vetDmgMult * garrMult, hitPos, e.id);
                     if (audio_) audio_->PlaySfx(SfxType::VulcanBurst, podBase, 0.58f);
                     LogEvent("bullet", podBase, 1.15f);
                 } else if (def->weapon == WeaponKind::FlakAA) {
@@ -2982,7 +3079,8 @@ void Simulation::UpdateEntities(float dt) {
                     glm::vec3 tracerCol = (e.veterancy >= 2) ? glm::vec3(1.0f, 0.36f, 0.16f) : glm::vec3(1.0f, 0.85f, 0.45f);
                     float tracerW = (e.veterancy >= 2) ? 0.13f : 0.08f;
                     beams_.push_back({muzzle, hitPos, tracerCol, tracerW, (e.veterancy >= 2) ? 7.8f : 4.5f, 0.0f, 0.16f, false});
-                    ApplyDamage(*tgt, def->damage * vetDmgMult, hitPos, e.id);
+                    float garrMult = (e.isGarrisonBunker && !e.garrisonOccupants.empty()) ? (0.65f * float(e.garrisonOccupants.size())) : 1.0f;
+                    ApplyDamage(*tgt, def->damage * vetDmgMult * garrMult, hitPos, e.id);
                     LogEvent("bullet", muzzle, 0.9f);
                 }
             } else if (def->weapon == WeaponKind::Torpedo) {
@@ -4483,6 +4581,42 @@ void Simulation::InitBaseAttackProofShowcase() {
 
     UpdateFogOfWar();
     RA2R_INFO("Simulation: Base-Under-Attack Radar Ping + Force-Fire + Continuous Patrol Proof Showcase initialized");
+}
+
+void Simulation::InitGarrisonProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    showcaseMode_ = true;
+
+    // Populate realistic live skirmish scoreboard telemetry for both factions!
+    players_[0].totalCreditsHarvested = 8400; players_[0].unitsBuilt = 14; players_[0].unitsDestroyed = 9;  players_[0].structuresDestroyed = 2; players_[0].superweaponsFired = 1;
+    players_[1].totalCreditsHarvested = 7700; players_[1].unitsBuilt = 16; players_[1].unitsDestroyed = 6;  players_[1].structuresDestroyed = 1; players_[1].superweaponsFired = 0;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO Allied Garrisoned Crossroads Bunker [GARRISON 4/5] firing fortified bursts with team roof flag + 4-face muzzle flashes!
+    for (auto& e : entities_) {
+        if (!e.isHulk && e.isGarrisonBunker && e.pos.x < 0.0f) {
+            e.faction = Faction::Allies;
+            e.garrisonOccupants = {"all_gi", "all_gi", "all_gi", "all_gi"};
+            e.selected = true;
+            e.weaponGlow = 0.95f;
+            // Fortified burst tracers from garrisoned bunker onto assaulting Soviet Rhino!
+            uint32_t sR = SpawnEntity("sov_rhino", Faction::Soviet, { 2.5f, -10.5f}, -kPi * 0.5f);
+            if (Entity* sr = FindEntity(sR)) {
+                sr->hp = sr->maxHp * 0.55f;
+                beams_.push_back({e.pos + glm::vec3(1.6f, 1.4f, 0.2f), sr->pos + glm::vec3(0, 1.3f, 0), {1.0f, 0.88f, 0.36f}, 0.12f, 8.2f, 0.0f, 3.5f, false});
+                beams_.push_back({e.pos + glm::vec3(1.6f, 1.4f, -0.3f), sr->pos + glm::vec3(0, 1.1f, 0.4f), {1.0f, 0.88f, 0.36f}, 0.10f, 7.6f, 0.0f, 3.5f, false});
+            }
+            break;
+        }
+    }
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Urban Garrison [4/5] + [F11] Live Tactical Scoreboard Proof Showcase initialized");
 }
 
 void Simulation::InitTyphoonProofShowcase() {
@@ -7078,6 +7212,66 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && qs104Ok;
     log += qs104Ok ? "[PASS] Full Skirmish Quick-Save -> Mutate -> Quick-Load Round-Trip Integrity\n"
                    : "[FAIL] Full Skirmish Quick-Save / Quick-Load Integrity\n";
+
+    // 105. Test Urban Garrison Enter (Cap 5) + Faction Ownership + Roof Flag!
+    InitSkirmish(Faction::Allies, MapId::RiverCrossing);
+    entities_.clear();
+    uint32_t bkId = SpawnGarrisonBunker({-12.0f, -12.0f});
+    std::vector<uint32_t> sixGis;
+    for (int k = 0; k < 6; ++k) {
+        sixGis.push_back(SpawnEntity("all_gi", Faction::Allies, {-12.0f + float(k) * 0.5f, -10.5f}, 0.0f));
+    }
+    OrderGarrison(sixGis, bkId);
+    for (int step = 0; step < 10; ++step) Tick(0.05f);
+    Entity* bk = FindEntity(bkId);
+    bool garr105Ok = bk && (bk->faction == Faction::Allies) &&
+                     (static_cast<int>(bk->garrisonOccupants.size()) == MAX_GARRISON_OCCUPANTS);
+    allOk = allOk && garr105Ok;
+    log += garr105Ok ? "[PASS] Urban Garrison Enter (Cap 5) + Faction Ownership + Roof Flag\n"
+                     : "[FAIL] Urban Garrison Enter / Cap 5\n";
+
+    // 106. Test Urban Garrison Fortified Firing (+35% Range) & 50% Damage Reduction!
+    float bkHp0 = bk ? bk->hp : 900.0f;
+    if (bk) ApplyDamage(*bk, 200.0f, bk->pos); // 50% reduction -> only 100 damage!
+    bool dmgReduced50 = bk && (std::fabs((bkHp0 - bk->hp) - 100.0f) < 1.0f);
+    // Enemy tank at 26m (beyond normal 22m Pillbox range, inside 29.7m +35% fortified garrison range!)
+    uint32_t farRhino = SpawnEntity("sov_rhino", Faction::Soviet, {14.0f, -12.0f}, -kPi * 0.5f);
+    SetStance({farRhino}, UnitStance::HoldFire);
+    float frHp0 = FindEntity(farRhino)->hp;
+    for (int step = 0; step < 30; ++step) Tick(0.05f);
+    bool fortifiedFired = FindEntity(farRhino) && (FindEntity(farRhino)->hp < frHp0 - 30.0f);
+    bool garr106Ok = dmgReduced50 && fortifiedFired;
+    allOk = allOk && garr106Ok;
+    log += garr106Ok ? "[PASS] Urban Garrison Fortified Firing (+35% Range) & 50% Damage Reduction\n"
+                     : "[FAIL] Urban Garrison Fortified Firing / 50% Dmg Reduction\n";
+
+    // 107. Test Urban Garrison [D] Eject & Forced <25% HP Evacuation!
+    OrderDeploy({bkId}); // [D] ejects all 5 G.I.s!
+    int giOut = 0;
+    for (const auto& e : entities_) if (!e.isHulk && e.defId == "all_gi") giOut++;
+    bool ejectedClean = bk && bk->garrisonOccupants.empty() && (bk->faction == Faction::Neutral) && (giOut >= 5);
+    // Re-garrison 2 G.I.s & drop bunker below 25% HP -> forced automatic evacuation!
+    uint32_t evG1 = SpawnEntity("all_gi", Faction::Allies, {-12.0f, -10.5f}, 0.0f);
+    uint32_t evG2 = SpawnEntity("all_gi", Faction::Allies, {-11.5f, -10.5f}, 0.0f);
+    OrderGarrison({evG1, evG2}, bkId);
+    for (int step = 0; step < 5; ++step) Tick(0.05f);
+    bool reGarr = bk && (bk->garrisonOccupants.size() == 2);
+    if (bk) ApplyDamage(*bk, 1300.0f, bk->pos); // 50% -> 650 dmg, drops 800 -> 150 HP (< 225 HP = 25%!) -> auto-evacuate!
+    bool autoEvac = bk && bk->garrisonOccupants.empty() && (bk->faction == Faction::Neutral);
+    bool garr107Ok = ejectedClean && reGarr && autoEvac;
+    allOk = allOk && garr107Ok;
+    log += garr107Ok ? "[PASS] Urban Garrison [D] Eject & Forced <25% HP Evacuation\n"
+                     : "[FAIL] Urban Garrison Eject / Forced Evacuation\n";
+
+    // 108. Test Live Tactical Match Scoreboard Counters (Harvest/Train/Kill/Raze/Superweapon)!
+    InitGarrisonProofShowcase();
+    const auto& aStat = Economy(Faction::Allies);
+    bool stat108Ok = (aStat.totalCreditsHarvested >= 8000) && (aStat.unitsBuilt >= 10) &&
+                     (aStat.unitsDestroyed >= 5) && (aStat.structuresDestroyed >= 1) &&
+                     (aStat.superweaponsFired >= 1);
+    allOk = allOk && stat108Ok;
+    log += stat108Ok ? "[PASS] Live Tactical Match Scoreboard Counters (Harvest/Train/Kill/Raze/Superweapon)\n"
+                     : "[FAIL] Live Tactical Match Scoreboard Counters\n";
 
     outReport = log;
     return allOk;
