@@ -49,6 +49,8 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
         // ---- ALLIED INFANTRY ----
         {"all_gi", "E1", "GI", Faction::Allies, UnitCategory::Infantry,
          200, 2.0f, 140.0f, 4.8f, 0.75f, 1.9f, 0, WeaponKind::Bullet, 18.0f, 16.0f, 0.55f, false, true, false, false, false, true, 0.0f, "all_barracks"},
+        {"all_engineer", "E6", "Engineer", Faction::Allies, UnitCategory::Infantry,
+         500, 2.5f, 100.0f, 4.2f, 0.75f, 1.9f, 0, WeaponKind::None, 0.0f, 0.0f, 1.0f, false, false, false, false, false, false, 0.0f, "all_barracks"},
 
         // ---- ALLIED VEHICLES & AIR ----
         {"all_mcv", "AMCV", "Allied MCV", Faction::Allies, UnitCategory::Vehicle,
@@ -91,6 +93,8 @@ bool RulesLoader::Load(const std::string& catalogJsonPath) {
         // ---- SOVIET INFANTRY ----
         {"sov_conscript", "E2", "Conscript", Faction::Soviet, UnitCategory::Infantry,
          100, 1.6f, 125.0f, 5.0f, 0.75f, 1.9f, 0, WeaponKind::Bullet, 15.0f, 15.0f, 0.50f, false, true, false, false, false, false, 0.0f, "sov_barracks"},
+        {"sov_engineer", "ENGINEER", "Engineer", Faction::Soviet, UnitCategory::Infantry,
+         500, 2.5f, 100.0f, 4.2f, 0.75f, 1.9f, 0, WeaponKind::None, 0.0f, 0.0f, 1.0f, false, false, false, false, false, false, 0.0f, "sov_barracks"},
 
         // ---- SOVIET VEHICLES & AIR ----
         {"sov_mcv", "SMCV", "Soviet MCV", Faction::Soviet, UnitCategory::Vehicle,

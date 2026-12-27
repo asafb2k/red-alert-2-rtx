@@ -115,6 +115,7 @@ ra2r::AppConfig ParseArgs(int argc, char** argv) {
         else if (a == "--centurion-proof") { cfg.centurionProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--base-attack-proof") { cfg.baseAttackProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--garrison-proof") { cfg.garrisonProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "river"; cfg.mode = "showcase"; explicitMode = true; }
+        else if (a == "--desert-engineer-proof") { cfg.desertEngineerProof = true; cfg.proofDemo = true; cfg.forceHud = true; cfg.headless = true; cfg.faction = "allies"; cfg.mapName = "desert"; cfg.biome = "desert"; cfg.mode = "showcase"; explicitMode = true; }
         else if (a == "--benchmark")    { cfg.benchmark = true; }
         else if (a == "--validate")   { cfg.validate = true; }
         else if (a == "--rtx")        { cfg.rtxEnabled = (std::stoi(nextVal()) != 0); }
@@ -371,7 +372,9 @@ int main(int argc, char** argv) {
     ra2r::MapId startMap = (cfg.mapName == "harbor" || cfg.mapName == "coastal")
                          ? ra2r::MapId::CoastalHarbor
                          : ((cfg.mapName == "arctic" || cfg.mapName == "fjord")
-                            ? ra2r::MapId::ArcticFjord : ra2r::MapId::RiverCrossing);
+                            ? ra2r::MapId::ArcticFjord
+                            : ((cfg.mapName == "desert" || cfg.mapName == "oasis")
+                               ? ra2r::MapId::DesertOasis : ra2r::MapId::RiverCrossing));
 
     ra2r::Scene scene;
     if (startMode == ra2r::GameMode::AssetLab) {
@@ -394,7 +397,15 @@ int main(int argc, char** argv) {
                 return 4;
             }
             RA2R_INFO("Canonical Scale Audit: PASS (%s)", scaleAuditMsg.c_str());
-            if (cfg.garrisonProof) {
+            if (cfg.desertEngineerProof) {
+                sim.InitDesertEngineerProofShowcase();
+                // Dramatic 4K Proof of 4th Playable Map Desert Canyon Oasis + Authentic RA2 Engineer Instant-Capture!
+                scene.Camera().target   = { 4.0f, 2.2f, -6.0f};
+                scene.Camera().distance = 52.0f;
+                scene.Camera().pitchDeg = 33.0f;
+                scene.Camera().yawDeg   = -12.0f;
+                scene.Camera().fovDeg   = 38.0f;
+            } else if (cfg.garrisonProof) {
                 sim.InitGarrisonProofShowcase();
                 // Dramatic 4K Proof of Urban Garrison Bunker [4/5] Fortified Warfare + [F11] Live Tactical Scoreboard!
                 scene.Camera().target   = {-10.0f, 2.2f, -9.5f};
@@ -1121,12 +1132,12 @@ int main(int argc, char** argv) {
         hudState.biome = startBiome;
         hudState.lobbySettings.biome = startBiome;
         hudState.lobbySettings.mapId = startMap;
-        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof);
+        hudState.shroudEnabled = (cfg.proofDemo && cfg.forceHud && !cfg.harborProof && !cfg.sentryHarborProof && !cfg.demoTruckProof && !cfg.dreadnoughtProof && !cfg.lineupProof && !cfg.flakProof && !cfg.airwarProof && !cfg.arcticProof && !cfg.techProof && !cfg.wipeProof && !cfg.polishProof && !cfg.typhoonProof && !cfg.sonarProof && !cfg.mcvProof && !cfg.depotGapProof && !cfg.skirmishLoopProof && !cfg.veterancyProof && !cfg.repairSellProof && !cfg.centurionProof && !cfg.baseAttackProof && !cfg.garrisonProof && !cfg.desertEngineerProof);
         hudState.showProfiler = cfg.polishProof;
         hudState.showScoreboard = cfg.garrisonProof;
         if (cfg.depotGapProof || cfg.repairSellProof) hudState.preferredBuildTab = 0; // BLDG tab showing Service Depot $800 & Tech Tree!
         if (cfg.sentryHarborProof || cfg.flakProof) hudState.preferredBuildTab = 1; // DEF tab showing Sentry Gun & Flak Cannon $1000 cameos!
-        if (cfg.garrisonProof) hudState.preferredBuildTab = 2; // INF tab showing Allied G.I. $200 garrison troops!
+        if (cfg.garrisonProof || cfg.desertEngineerProof) hudState.preferredBuildTab = 2; // INF tab showing Allied G.I. $200 & Engineer $500!
         if (cfg.demoTruckProof || cfg.airwarProof || cfg.arcticProof || cfg.techProof || cfg.polishProof || cfg.mcvProof || cfg.skirmishLoopProof || cfg.veterancyProof || cfg.centurionProof || cfg.baseAttackProof) hudState.preferredBuildTab = 3; // VEH tab showing live 3x queue badge!
         if (cfg.dreadnoughtProof || cfg.lineupProof || cfg.wipeProof || cfg.typhoonProof || cfg.sonarProof) hudState.preferredBuildTab = 4; // NAV tab showing Typhoon Sub $1000 + Dreadnought $2000 cameos!
         if (cfg.proofDemo && cfg.forceHud && startBiome != ra2r::BiomePreset::Temperate) {
@@ -1221,7 +1232,9 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(cfg.outDir);
             if (cfg.proofDemo) {
                 std::string proofName = "/proof_damage_deploy_4k.png";
-                if (cfg.garrisonProof) {
+                if (cfg.desertEngineerProof) {
+                    proofName = "/proof_desert_oasis_4k.png";
+                } else if (cfg.garrisonProof) {
                     proofName = "/proof_garrison_urban_4k.png";
                 } else if (cfg.baseAttackProof) {
                     proofName = "/proof_base_attack_4k.png";
@@ -1611,8 +1624,8 @@ int main(int argc, char** argv) {
                 bool altHeld   = (mods & GLFW_MOD_ALT) != 0;
                 bool zHeld = (glfwGetKey(w, GLFW_KEY_Z) == GLFW_PRESS);
                 if (target && !altHeld) {
-                    // Right-clicking a neutral or friendly garrison bunker with infantry selected enters the garrison!
-                    if (!c->sim->OrderGarrison(sel, target)) {
+                    // Authentic RA2 Engineer capture/repair takes priority, then infantry urban garrison, then attack!
+                    if (!c->sim->OrderEngineerAction(sel, target) && !c->sim->OrderGarrison(sel, target)) {
                         c->sim->OrderAttack(sel, target);
                     }
                 }

@@ -608,7 +608,7 @@ void Scene::SyncFromSimulation(const Simulation& sim,
         activeMap_ = curMap;
         ResetTemporalHistory();
     }
-    int mi = std::clamp(static_cast<int>(curMap), 0, 2);
+    int mi = std::clamp(static_cast<int>(curMap), 0, 3);
 
     pushInst(bf.terrainMesh[mi], bf.terrainMat, INST_FLAG_TERRAIN | INST_FLAG_CAST_SHADOW, 0, -1000.0f, glm::vec4(0), glm::mat4(1), false);
     pushInst(bf.waterMesh,       bf.waterMat,   INST_FLAG_WATER,                           1, -1000.0f, glm::vec4(0), glm::mat4(1), true);

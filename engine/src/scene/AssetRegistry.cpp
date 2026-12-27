@@ -410,9 +410,9 @@ void AssetRegistry::BuildBattlefieldGeometry(AccelStructManager& accelMgr,
                 idxs.push_back(b); idxs.push_back(c); idxs.push_back(d);
             }
         }
-        const MapId mapIds[3] = {MapId::RiverCrossing, MapId::CoastalHarbor, MapId::ArcticFjord};
-        const char* mapNames[3] = {"bf_terrain_river_256", "bf_terrain_harbor_256", "bf_terrain_arctic_256"};
-        for (int mi = 0; mi < 3; ++mi) {
+        const MapId mapIds[4] = {MapId::RiverCrossing, MapId::CoastalHarbor, MapId::ArcticFjord, MapId::DesertOasis};
+        const char* mapNames[4] = {"bf_terrain_river_256", "bf_terrain_harbor_256", "bf_terrain_arctic_256", "bf_terrain_desert_256"};
+        for (int mi = 0; mi < 4; ++mi) {
             std::vector<Vertex> verts((G + 1) * (G + 1));
             for (uint32_t iz = 0; iz <= G; ++iz) {
                 float vz = float(iz) / float(G);
@@ -928,8 +928,8 @@ bool AssetRegistry::Init(AccelStructManager& accelMgr,
         }
     }
 
-    RA2R_INFO("AssetRegistry: registered %zu RA2 elements (%u real GLB exports loaded, %zu river / %zu harbor / %zu arctic env props)",
-              entries_.size(), realGlbCount_, bf_.envProps[0].size(), bf_.envProps[1].size(), bf_.envProps[2].size());
+    RA2R_INFO("AssetRegistry: registered %zu RA2 elements (%u real GLB exports loaded, %zu river / %zu harbor / %zu arctic / %zu desert env props)",
+              entries_.size(), realGlbCount_, bf_.envProps[0].size(), bf_.envProps[1].size(), bf_.envProps[2].size(), bf_.envProps[3].size());
     return true;
 }
 
@@ -940,6 +940,7 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
     bf_.envProps[0].clear();
     bf_.envProps[1].clear();
     bf_.envProps[2].clear();
+    bf_.envProps[3].clear();
     bf_.hasRealBridgeProp = false;
     std::string envDir = assetsRoot + "/env_temperate_river_tile/export/";
 
@@ -1035,11 +1036,11 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
     bf_.minOreScale = 99.0f; bf_.maxOreScale = 0.0f;
     bf_.minGemScale = 99.0f; bf_.maxGemScale = 0.0f;
 
-    // Scatter 68 instanced real Pine & Oak trees on ALL 3 maps (canonical ~7-11m height, respecting water/roads/harbor/fjord!)
-    const MapId mapIds[3] = {MapId::RiverCrossing, MapId::CoastalHarbor, MapId::ArcticFjord};
-    for (int mi = 0; mi < 3; ++mi) {
+    // Scatter instanced real Pine & Oak trees on ALL 4 maps (canonical ~7-11m height, respecting water/roads/harbor/fjord/oasis!)
+    const MapId mapIds[4] = {MapId::RiverCrossing, MapId::CoastalHarbor, MapId::ArcticFjord, MapId::DesertOasis};
+    for (int mi = 0; mi < 4; ++mi) {
         MapId mid = mapIds[mi];
-        uint32_t seed = (mi == 0) ? 4201u : ((mi == 1) ? 8843u : 13907u);
+        uint32_t seed = (mi == 0) ? 4201u : ((mi == 1) ? 8843u : ((mi == 2) ? 13907u : 19457u));
         auto nextR = [&]() {
             seed = seed * 1664525u + 1013904223u;
             return float(seed & 0x00FFFFFFu) / 16777216.0f;
@@ -1047,7 +1048,27 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
 
         int treesPlaced = 0;
         if (pineModel >= 0 || oakModel >= 0) {
-            for (int attempt = 0; attempt < 420 && treesPlaced < 68; ++attempt) {
+            if (mid == MapId::DesertOasis) {
+                // Lush desert oasis tree ring hugging the central glistening Oasis Pool shoreline!
+                for (int k = 0; k < 22; ++k) {
+                    float a = (float(k) / 22.0f) * 2.0f * kPi + (nextR() - 0.5f) * 0.16f;
+                    float r = 12.8f + nextR() * 5.2f;
+                    float x = std::cos(a) * r;
+                    float z = std::sin(a) * r;
+                    float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
+                    if (y < BattlefieldMap::WATER_LEVEL + 0.35f) continue;
+                    int mdlIdx = (oakModel >= 0 && nextR() < 0.72f) ? oakModel : (pineModel >= 0 ? pineModel : oakModel);
+                    float sc = 0.62f + nextR() * 0.28f;
+                    float minY = models_[mdlIdx].boundsMin.y;
+                    glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.10f, z});
+                    m = glm::rotate(m, nextR() * 2.0f * kPi, {0, 1, 0});
+                    m = glm::scale(m, {sc, sc, sc});
+                    bf_.envProps[mi].push_back({mdlIdx, m, glm::vec4(0.0f), 0u});
+                    treesPlaced++;
+                }
+            }
+            int maxTrees = (mid == MapId::DesertOasis) ? 40 : 68;
+            for (int attempt = 0; attempt < 420 && treesPlaced < maxTrees; ++attempt) {
                 float x = -66.0f + nextR() * 132.0f;
                 float z = -66.0f + nextR() * 132.0f;
                 if (BattlefieldMap::IsInRiverFor(mid, x, z) ||
@@ -1056,6 +1077,7 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
                 if (mid == MapId::RiverCrossing && std::fabs(z) < 11.5f && std::fabs(x) < 28.0f) continue;
                 if (mid == MapId::CoastalHarbor && std::fabs(x) < 24.0f && std::fabs(z) < 24.0f) continue;
                 if (mid == MapId::ArcticFjord && std::fabs(x) < 24.0f && std::fabs(z) < 22.0f) continue;
+                if (mid == MapId::DesertOasis && (x * x + z * z) < 26.0f * 26.0f) continue;
                 float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
                 if (y < BattlefieldMap::WATER_LEVEL + 0.55f) continue;
 
@@ -1078,7 +1100,10 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
             const glm::vec2 riverOre[4]  = {{-34.0f, -39.0f}, {-32.0f, 39.0f}, {34.0f, -39.0f}, {32.0f, 39.0f}};
             const glm::vec2 harborOre[4] = {{-44.0f, -44.0f}, {-44.0f, 44.0f}, {44.0f, -44.0f}, {44.0f, 44.0f}};
             const glm::vec2 arcticOre[4] = {{-40.0f, -45.0f}, {-40.0f, 45.0f}, {40.0f, -45.0f}, {40.0f, 45.0f}};
-            const glm::vec2* orePtr = (mid == MapId::CoastalHarbor) ? harborOre : ((mid == MapId::ArcticFjord) ? arcticOre : riverOre);
+            const glm::vec2 desertOre[4] = {{-38.0f, -40.0f}, {-38.0f, 40.0f}, {38.0f, -40.0f}, {38.0f, 40.0f}};
+            const glm::vec2* orePtr = (mid == MapId::CoastalHarbor) ? harborOre
+                                    : ((mid == MapId::ArcticFjord) ? arcticOre
+                                       : ((mid == MapId::DesertOasis) ? desertOre : riverOre));
             for (int oi = 0; oi < 4; ++oi) {
                 const auto& oc = orePtr[oi];
                 for (int k = 0; k < 10; ++k) {
@@ -1099,7 +1124,7 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
             }
         }
 
-        // Place realistic waist/hull-height 3D Violet Gem crystal clusters across all 3 maps!
+        // Place realistic waist/hull-height 3D Violet Gem crystal clusters across all 4 maps!
         if (gemModel >= 0) {
             float minY = models_[gemModel].boundsMin.y;
             if (mid == MapId::CoastalHarbor) {
@@ -1110,6 +1135,23 @@ void AssetRegistry::PopulateEnvironmentProps(AccelStructManager& accelMgr,
                     float z = std::sin(a) * r;
                     float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
                     if (y < BattlefieldMap::WATER_LEVEL + 0.35f) continue;
+                    float sc = kGemMinScale + nextR() * (kGemMaxScale - kGemMinScale);
+                    bf_.minGemScale = std::min(bf_.minGemScale, sc);
+                    bf_.maxGemScale = std::max(bf_.maxGemScale, sc);
+                    glm::mat4 m = glm::translate(glm::mat4(1.0f), {x, y - minY * sc - 0.04f, z});
+                    m = glm::rotate(m, nextR() * 2.0f * kPi, {0, 1, 0});
+                    m = glm::scale(m, {sc, sc, sc});
+                    bf_.envProps[mi].push_back({gemModel, m, glm::vec4(0.0f), INST_FLAG_GLASS});
+                }
+            } else if (mid == MapId::DesertOasis) {
+                // Rich Central Desert Gem Basin ringing the shimmering Oasis Pool!
+                for (int k = 0; k < 22; ++k) {
+                    float a = (float(k) / 22.0f) * 2.0f * kPi + nextR() * 0.18f;
+                    float r = 13.5f + nextR() * 3.8f;
+                    float x = std::cos(a) * r;
+                    float z = std::sin(a) * r;
+                    float y = BattlefieldMap::TerrainHeightAtFor(mid, x, z);
+                    if (y < BattlefieldMap::WATER_LEVEL + 0.30f) continue;
                     float sc = kGemMinScale + nextR() * (kGemMaxScale - kGemMinScale);
                     bf_.minGemScale = std::min(bf_.minGemScale, sc);
                     bf_.maxGemScale = std::max(bf_.maxGemScale, sc);

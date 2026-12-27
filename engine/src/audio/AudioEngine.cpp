@@ -404,6 +404,13 @@ void SpatialAudioEngine::MixFrames(float* outStereo, uint32_t frameCount) {
                     s = (std::sin(t * kTwoPi * f) * 0.58f + std::sin(t * kTwoPi * f * 1.5f) * 0.24f + subHum) * env * 0.62f;
                     break;
                 }
+                case SfxType::EngineerCapture: {
+                    // Authentic RA2 Engineer keypad override chirp + celebratory 3-note building capture chord!
+                    float f = (normT < 0.25f) ? 659.25f : ((normT < 0.55f) ? 880.0f : 1174.66f);
+                    float beep = std::sin(t * kTwoPi * f) * 0.58f + std::sin(t * kTwoPi * f * 2.0f) * 0.20f;
+                    s = beep * env * 0.60f;
+                    break;
+                }
                 case SfxType::LowPower: {
                     s = std::sin(t * kTwoPi * (320.0f - 140.0f * normT)) * env * 0.5f;
                     break;
@@ -469,7 +476,7 @@ bool SpatialAudioEngine::VerifyAudioPaletteOffline() {
     const SfxType allTypes[] = {
         SfxType::Cannon, SfxType::DualCannon, SfxType::VulcanBurst, SfxType::FlakCannon, SfxType::TeslaArc, SfxType::PrismBeam,
         SfxType::Explosion, SfxType::NukeBlast, SfxType::DemoDetonate, SfxType::CruiseMissileLaunch, SfxType::TorpedoLaunch, SfxType::SonarPing, SfxType::NavalSplash, SfxType::KirovBomb, SfxType::KirovBombDrop, SfxType::ChronoWarp,
-        SfxType::TerrorDrone, SfxType::TankCrush, SfxType::BridgeCollapse, SfxType::BridgeRepair, SfxType::UiClick, SfxType::BuildComplete, SfxType::BuildUnfold, SfxType::RepairTick, SfxType::SellClick, SfxType::CratePickup, SfxType::TechCapture,
+        SfxType::TerrorDrone, SfxType::TankCrush, SfxType::BridgeCollapse, SfxType::BridgeRepair, SfxType::UiClick, SfxType::BuildComplete, SfxType::BuildUnfold, SfxType::RepairTick, SfxType::SellClick, SfxType::CratePickup, SfxType::TechCapture, SfxType::EngineerCapture,
         SfxType::LowPower, SfxType::EvaReady, SfxType::EvaWarning, SfxType::EvaUnderAttack,
         SfxType::EvaInsufficient, SfxType::EvaPromoted, SfxType::UnitPromoted, SfxType::SelectAck, SfxType::MoveAck,
         SfxType::AttackAck, SfxType::DeployAck

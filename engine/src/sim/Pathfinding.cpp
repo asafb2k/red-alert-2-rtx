@@ -64,6 +64,9 @@ bool BattlefieldMap::IsOnBridgeFor(MapId mapId, float x, float z) {
         bool onSpanZ = (std::fabs(z + 18.0f) < 5.2f) || (std::fabs(z - 18.0f) < 5.2f);
         return onSpanZ && (std::fabs(x) < 21.5f);
     }
+    if (mapId == MapId::DesertOasis) {
+        return false;
+    }
     // Wide reinforced concrete tactical bridge spanning the river at z in [-5.5, +5.5]
     float rx = RiverCenterX(z);
     return (std::fabs(z) < 5.5f && std::fabs(x - rx) < 13.5f);
@@ -71,7 +74,7 @@ bool BattlefieldMap::IsOnBridgeFor(MapId mapId, float x, float z) {
 
 bool BattlefieldMap::IsInRiverFor(MapId mapId, float x, float z) {
     if (IsOnBridgeFor(mapId, x, z)) return false;
-    if (mapId == MapId::CoastalHarbor || mapId == MapId::ArcticFjord) {
+    if (mapId == MapId::CoastalHarbor || mapId == MapId::ArcticFjord || mapId == MapId::DesertOasis) {
         return TerrainHeightAtFor(mapId, x, z) < WATER_LEVEL + 0.05f;
     }
     float rx = RiverCenterX(z);
@@ -95,6 +98,13 @@ bool BattlefieldMap::IsRoadOrPadFor(MapId mapId, float x, float z) {
         if (x >  27.5f && x <  62.0f && std::fabs(z) < 32.0f) return true;
         return false;
     }
+    if (mapId == MapId::DesertOasis) {
+        // Twin desert canyon highways at z = +/-22m + West/East desert base pads
+        if ((std::fabs(z + 22.0f) < 4.5f || std::fabs(z - 22.0f) < 4.5f) && std::fabs(x) < 62.0f) return true;
+        if (x > -62.0f && x < -26.0f && std::fabs(z) < 32.0f) return true;
+        if (x >  26.0f && x <  62.0f && std::fabs(z) < 32.0f) return true;
+        return false;
+    }
     // Central East-West tactical highway + expanded Allied/Soviet concrete base aprons (fits all 4 Superweapons + Wave 0-2!)
     if (std::fabs(z) < 4.5f && std::fabs(x) < 62.0f) return true;
     // Allied west base concrete pad
@@ -109,6 +119,33 @@ bool BattlefieldMap::IsInRiver(float x, float z)  { return IsInRiverFor(activeMa
 bool BattlefieldMap::IsRoadOrPad(float x, float z){ return IsRoadOrPadFor(activeMap_, x, z); }
 
 float BattlefieldMap::TerrainHeightAtFor(MapId mapId, float x, float z) {
+    if (mapId == MapId::DesertOasis) {
+        // 4th Playable Map: Desert Canyon Oasis!
+        // Sun-baked red-gold desert basin with a glistening RT-reflective Central Oasis Pool (r < ~12m),
+        // twin canyon highways at z = +/-22m, flat West/East desert bases, and scenic perimeter canyon mesas!
+        float bankNoise = (Fbm2(x * 0.105f + 4.2f, z * 0.105f - 3.6f) - 0.5f) * 2.1f;
+        float rOasis = std::sqrt(x * x * 0.92f + z * z * 1.12f) + bankNoise;
+
+        float dWest = std::sqrt((x + 44.0f) * (x + 44.0f) + z * z * 0.85f);
+        float dEast = std::sqrt((x - 44.0f) * (x - 44.0f) + z * z * 0.85f);
+        float baseFlat = std::min(Smooth01((dWest - 25.0f) / 12.0f), Smooth01((dEast - 25.0f) / 12.0f));
+        float passClear = std::min(Smooth01((std::fabs(z + 22.0f) - 4.5f) / 4.5f),
+                                   Smooth01((std::fabs(z - 22.0f) - 4.5f) / 4.5f));
+
+        float edgeDist = std::max(std::fabs(x), std::fabs(z));
+        float canyonRim = std::max(0.0f, (edgeDist - 54.0f) * 0.44f) * (0.72f + 0.68f * Fbm2(x * 0.055f, z * 0.055f));
+        float dunes = (Fbm2(x * 0.046f + 9.1f, z * 0.046f + 6.3f) - 0.44f) * 3.4f * baseFlat * passClear;
+
+        // Flanking low sandstone ridges at x ~ 0, |z| in [34..54] framing the twin canyon chokepoints
+        float mesaX = 1.0f - Smooth01((std::fabs(x) - 6.0f) / 10.0f);
+        float mesaZ = Smooth01((std::fabs(z) - 31.0f) / 6.0f) * (1.0f - Smooth01((std::fabs(z) - 52.0f) / 8.0f));
+        float canyonMesa = mesaX * mesaZ * 4.2f;
+
+        float landY = 0.95f + dunes + canyonRim + canyonMesa;
+        // Central Oasis Pool basin (y dips smoothly to -2.45m -> 2.1m crystal-clear RT-reflective desert water!)
+        float oasisBlend = Smooth01((rOasis - 8.2f) / 4.8f);
+        return -2.45f + (landY - (-2.45f)) * oasisBlend;
+    }
     if (mapId == MapId::ArcticFjord) {
         // Dramatic Arctic Snow Fjord: deep navigable glacial sea channel down the center (34-44m wide, 3.5m deep!),
         // pinched by flanking ice-shelf chokepoints near z = +/-18m (spanned by dual steel truss fjord bridges!),

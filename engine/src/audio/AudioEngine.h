@@ -36,6 +36,7 @@ enum class SfxType {
     SellClick,
     CratePickup,
     TechCapture,
+    EngineerCapture,
     LowPower,
     EvaReady,
     EvaWarning,

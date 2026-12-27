@@ -198,21 +198,25 @@ void HudOverlay::DrawMenuOverlay(uint32_t w, uint32_t h, HudInputState& state) {
             if (!isAll) ImGui::PopStyleColor();
 
             ImGui::Spacing();
-            // 1B. Battlefield Map Selector (3 Playable Maps: River Crossing | Coastal Harbor Basin | Arctic Snow Fjord)
-            ImGui::Text("Battlefield Map (3 Playable Arenas):");
-            float thirdW = (panelSize.x - 38.0f * scale) / 3.0f;
-            const char* mNames[3] = {"RIVER CROSSING", "COASTAL HARBOR", "ARCTIC FJORD"};
-            for (int mi = 0; mi < 3; ++mi) {
+            // 1B. Battlefield Map Selector (4 Playable Maps: River Crossing | Coastal Harbor | Arctic Fjord | Desert Oasis)
+            ImGui::Text("Battlefield Map (4 Playable Arenas):");
+            float qMapW = (panelSize.x - 42.0f * scale) * 0.25f;
+            const char* mNames[4] = {"RIVER VALLEY", "COASTAL HARBOR", "ARCTIC FJORD", "DESERT OASIS"};
+            for (int mi = 0; mi < 4; ++mi) {
                 if (mi > 0) ImGui::SameLine();
                 bool act = (static_cast<int>(cfg.mapId) == mi);
                 if (act) ImGui::PushStyleColor(ImGuiCol_Button, (mi == 0) ? ImVec4(0.16f, 0.56f, 0.34f, 1.0f)
                                                                : ((mi == 1) ? ImVec4(0.10f, 0.48f, 0.78f, 1.0f)
-                                                                            : ImVec4(0.28f, 0.62f, 0.88f, 1.0f)));
-                if (ImGui::Button(mNames[mi], ImVec2(thirdW, 32.0f * scale))) {
+                                                                            : ((mi == 2) ? ImVec4(0.28f, 0.62f, 0.88f, 1.0f)
+                                                                                         : ImVec4(0.82f, 0.56f, 0.16f, 1.0f))));
+                if (ImGui::Button(mNames[mi], ImVec2(qMapW, 32.0f * scale))) {
                     cfg.mapId = static_cast<MapId>(mi);
                     if (cfg.mapId == MapId::ArcticFjord) {
                         cfg.biome = BiomePreset::ArcticSnow;
                         state.biome = BiomePreset::ArcticSnow;
+                    } else if (cfg.mapId == MapId::DesertOasis) {
+                        cfg.biome = BiomePreset::DesertBasin;
+                        state.biome = BiomePreset::DesertBasin;
                     }
                 }
                 if (act) ImGui::PopStyleColor();
@@ -338,21 +342,25 @@ void HudOverlay::DrawPauseOverlay(uint32_t w, uint32_t h, HudInputState& state, 
         }
 
         ImGui::Spacing();
-        ImGui::Text("Battlefield Map (Live 3-Way Switch):");
-        float thirdMapW = (panelSize.x - 38.0f * scale) / 3.0f;
-        const char* pMapNames[3] = {"RIVER VALLEY", "COASTAL HARBOR", "ARCTIC FJORD"};
-        for (int mi = 0; mi < 3; ++mi) {
+        ImGui::Text("Battlefield Map (Live 4-Way Switch):");
+        float qMapW = (panelSize.x - 42.0f * scale) * 0.25f;
+        const char* pMapNames[4] = {"RIVER", "HARBOR", "ARCTIC", "DESERT"};
+        for (int mi = 0; mi < 4; ++mi) {
             if (mi > 0) ImGui::SameLine();
             bool act = (static_cast<int>(state.lobbySettings.mapId) == mi);
             if (act) ImGui::PushStyleColor(ImGuiCol_Button, (mi == 0) ? ImVec4(0.16f, 0.56f, 0.34f, 1.0f)
                                                            : ((mi == 1) ? ImVec4(0.10f, 0.48f, 0.78f, 1.0f)
-                                                                        : ImVec4(0.28f, 0.62f, 0.88f, 1.0f)));
-            if (ImGui::Button(pMapNames[mi], ImVec2(thirdMapW, 28.0f * scale))) {
+                                                                        : ((mi == 2) ? ImVec4(0.28f, 0.62f, 0.88f, 1.0f)
+                                                                                     : ImVec4(0.82f, 0.56f, 0.16f, 1.0f))));
+            if (ImGui::Button(pMapNames[mi], ImVec2(qMapW, 28.0f * scale))) {
                 state.lobbySettings.mapId = static_cast<MapId>(mi);
                 state.requestSwitchMapId = static_cast<MapId>(mi);
                 if (state.requestSwitchMapId == MapId::ArcticFjord) {
                     state.biome = BiomePreset::ArcticSnow;
                     state.lobbySettings.biome = BiomePreset::ArcticSnow;
+                } else if (state.requestSwitchMapId == MapId::DesertOasis) {
+                    state.biome = BiomePreset::DesertBasin;
+                    state.lobbySettings.biome = BiomePreset::DesertBasin;
                 }
                 state.requestSwitchMap = true;
                 state.paused = false;
@@ -652,13 +660,15 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
                 }
             }
         }
-        // Ore & Gem resource blips on radar (map-aware across all 3 maps!)
+        // Ore & Gem resource blips on radar (map-aware across all 4 maps!)
         MapId activeM = sim.Map().ActiveMap();
         const glm::vec2 riverOre[4]  = {{-34, -39}, {-32, 39}, {34, -39}, {32, 39}};
         const glm::vec2 harborOre[4] = {{-44, -44}, {-44, 44}, {44, -44}, {44, 44}};
         const glm::vec2 arcticOre[4] = {{-40, -45}, {-40, 45}, {40, -45}, {40, 45}};
+        const glm::vec2 desertOre[4] = {{-38, -40}, {-38, 40}, {38, -40}, {38, 40}};
         const glm::vec2* orePtr = (activeM == MapId::CoastalHarbor) ? harborOre
-                                : ((activeM == MapId::ArcticFjord) ? arcticOre : riverOre);
+                                : ((activeM == MapId::ArcticFjord) ? arcticOre
+                                   : ((activeM == MapId::DesertOasis) ? desertOre : riverOre));
         for (int oi = 0; oi < 4; ++oi) {
             const auto& oc = orePtr[oi];
             float nx = (oc.x + BattlefieldMap::HALF_SIZE) / BattlefieldMap::WORLD_SIZE;
@@ -668,6 +678,9 @@ void HudOverlay::DrawTacticalSidebar(uint32_t w, uint32_t h, HudInputState& stat
         if (activeM == MapId::CoastalHarbor) {
             // Central Rich Gem Island (0, 0)
             dl->AddCircleFilled(ImVec2(mapOrigin.x + 0.5f * mapSz, mapOrigin.y + 0.5f * mapSz), 6.2f * scale, IM_COL32(195, 75, 255, 225));
+        } else if (activeM == MapId::DesertOasis) {
+            // Central Oasis Gem Ring surrounding (0, 0)
+            dl->AddCircle(ImVec2(mapOrigin.x + 0.5f * mapSz, mapOrigin.y + 0.5f * mapSz), 10.5f * scale, IM_COL32(195, 75, 255, 225), 24, 2.2f * scale);
         } else {
             const glm::vec2 riverGems[2]  = {{-16, -26}, {16, 26}};
             const glm::vec2 arcticGems[2] = {{-25.5f, 0}, {25.5f, 0}};

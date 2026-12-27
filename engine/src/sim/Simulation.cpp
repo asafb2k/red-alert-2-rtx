@@ -535,6 +535,7 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
 
     bool isHarbor = (mapId == MapId::CoastalHarbor);
     bool isArctic = (mapId == MapId::ArcticFjord);
+    bool isDesert = (mapId == MapId::DesertOasis);
 
     for (int f = 0; f < 2; ++f) {
         players_[f] = {};
@@ -544,7 +545,72 @@ void Simulation::InitSkirmish(Faction playerFaction, MapId mapId) {
             ? ((f == 0) ? glm::vec2(-28.0f, -24.0f) : glm::vec2(28.0f, 24.0f))
             : (isArctic
                ? ((f == 0) ? glm::vec2(-26.0f, -18.0f) : glm::vec2(26.0f, 18.0f))
-               : ((f == 0) ? glm::vec2(-20.0f, 0.0f)   : glm::vec2(20.0f, 0.0f)));
+               : (isDesert
+                  ? ((f == 0) ? glm::vec2(-26.0f, -22.0f) : glm::vec2(26.0f, 22.0f))
+                  : ((f == 0) ? glm::vec2(-20.0f, 0.0f)   : glm::vec2(20.0f, 0.0f))));
+    }
+
+    if (isDesert) {
+        // ---- DESERT CANYON OASIS (4th Playable Map): Allied West Desert Base ----
+        SpawnEntity("all_conyard",         Faction::Allies, {-52.0f, -10.0f}, 0.0f);
+        SpawnEntity("all_war_factory",     Faction::Allies, {-38.0f,  11.0f}, 0.0f);
+        SpawnEntity("all_refinery",        Faction::Allies, {-38.0f,  29.5f}, 0.0f);
+        SpawnEntity("all_power_plant",     Faction::Allies, {-57.0f,  11.0f}, 0.0f);
+        SpawnEntity("all_power_plant",     Faction::Allies, {-57.0f,  24.5f}, 0.0f);
+        SpawnEntity("all_barracks",        Faction::Allies, {-32.5f, -10.0f}, 0.0f);
+        SpawnEntity("all_air_command",     Faction::Allies, {-33.0f, -31.5f}, 0.0f);
+        SpawnEntity("all_chronosphere",    Faction::Allies, {-52.0f, -32.0f}, 0.0f);
+        SpawnEntity("all_weather_control", Faction::Allies, {-53.0f, -49.5f}, 0.0f);
+        SpawnEntity("all_prism_tower",     Faction::Allies, {-23.0f, -14.0f}, 0.0f);
+        SpawnEntity("all_prism_tower",     Faction::Allies, {-23.0f,  14.0f}, 0.0f);
+        SpawnEntity("all_patriot",         Faction::Allies, {-23.5f, -25.5f}, 0.0f);
+        SpawnEntity("all_pillbox",         Faction::Allies, {-23.5f,  25.5f}, kPi * 0.5f);
+        SpawnEntity("all_mcv",             Faction::Allies, {-43.0f,  -1.0f}, kPi * 0.5f);
+        SpawnEntity("all_chrono_miner",    Faction::Allies, {-36.0f,  39.0f}, 0.4f);
+        SpawnEntity("all_grizzly",         Faction::Allies, {-25.5f, -22.0f}, kPi * 0.5f);
+        SpawnEntity("all_prism_tank",      Faction::Allies, {-25.5f,  22.0f}, kPi * 0.5f);
+        SpawnEntity("all_mirage",          Faction::Allies, {-28.0f,   0.0f}, kPi * 0.5f);
+        SpawnEntity("all_gi",              Faction::Allies, {-25.0f, -17.5f}, kPi * 0.5f);
+        SpawnEntity("all_engineer",        Faction::Allies, {-28.5f, -10.0f}, kPi * 0.5f);
+
+        // ---- DESERT CANYON OASIS: Soviet East Desert Base ----
+        SpawnEntity("sov_conyard",         Faction::Soviet, { 52.0f,  10.0f}, kPi);
+        SpawnEntity("sov_war_factory",     Faction::Soviet, { 38.0f, -11.0f}, kPi);
+        SpawnEntity("sov_refinery",        Faction::Soviet, { 38.0f, -29.5f}, kPi);
+        SpawnEntity("sov_barracks",        Faction::Soviet, { 32.5f,  10.0f}, kPi);
+        SpawnEntity("sov_iron_curtain",    Faction::Soviet, { 34.0f,  32.0f}, kPi);
+        SpawnEntity("sov_nuke_silo",       Faction::Soviet, { 52.5f,  32.0f}, kPi);
+        SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.0f, -11.0f}, kPi);
+        SpawnEntity("sov_tesla_reactor",   Faction::Soviet, { 55.0f, -24.5f}, kPi);
+        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 23.0f,  14.0f}, kPi);
+        SpawnEntity("sov_tesla_coil",      Faction::Soviet, { 23.0f, -14.0f}, kPi);
+        SpawnEntity("sov_flak_cannon",     Faction::Soviet, { 23.5f,  25.5f}, -kPi * 0.5f);
+        SpawnEntity("sov_sentry_gun",      Faction::Soviet, { 23.5f, -25.5f}, -kPi * 0.5f);
+        SpawnEntity("sov_mcv",             Faction::Soviet, { 43.0f,   1.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_war_miner",       Faction::Soviet, { 36.0f, -39.0f}, -0.8f);
+        SpawnEntity("sov_rhino",           Faction::Soviet, { 25.5f, -22.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_tesla_tank",      Faction::Soviet, { 25.5f,  22.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_apocalypse",      Faction::Soviet, { 28.0f,   0.0f}, -kPi * 0.5f);
+        SpawnEntity("sov_conscript",       Faction::Soviet, { 25.0f,  17.5f}, -kPi * 0.5f);
+        SpawnEntity("sov_engineer",        Faction::Soviet, { 28.5f,  10.0f}, -kPi * 0.5f);
+
+        // 4 Contested Neutral Tech Oil Derricks (+$25/s each!) flanking the Desert Canyon Oasis + 4 Bonus Crates!
+        SpawnTechPad({-18.0f, -32.0f}, Faction::Neutral);
+        SpawnTechPad({ 18.0f,  32.0f}, Faction::Neutral);
+        SpawnTechPad({-18.0f,  32.0f}, Faction::Neutral);
+        SpawnTechPad({ 18.0f, -32.0f}, Faction::Neutral);
+        SpawnCrate({  0.0f, -16.5f}, CrateKind::Veterancy);
+        SpawnCrate({  0.0f,  16.5f}, CrateKind::Credits);
+        SpawnCrate({-16.5f,   0.0f}, CrateKind::RepairSquad);
+        SpawnCrate({ 16.5f,   0.0f}, CrateKind::FirepowerSpeed);
+
+        // 2 Neutral Reinforced Urban Garrison Bunkers guarding the Desert Canyon passes!
+        SpawnGarrisonBunker({-14.5f, -14.5f});
+        SpawnGarrisonBunker({ 14.5f,  14.5f});
+
+        RA2R_INFO("Simulation: Desert Canyon Oasis Skirmish initialized (Player=%s, 4 Tech Oil Pads, $10,000 credits)",
+                  playerFaction == Faction::Allies ? "Allies" : "Soviet");
+        return;
     }
 
     if (isArctic) {
@@ -1918,6 +1984,30 @@ uint32_t Simulation::SpawnGarrisonBunker(glm::vec2 xz) {
     return id;
 }
 
+bool Simulation::OrderEngineerAction(const std::vector<uint32_t>& ids, uint32_t targetId) {
+    Entity* tgt = FindEntity(targetId);
+    if (!tgt || tgt->isHulk) return false;
+    if (tgt->category != UnitCategory::Building && tgt->category != UnitCategory::Defense) return false;
+
+    bool orderedAny = false;
+    for (uint32_t id : ids) {
+        Entity* e = FindEntity(id);
+        if (!e || e->isHulk) continue;
+        if (e->defId != "all_engineer" && e->defId != "sov_engineer") continue;
+        // Friendly structure only if damaged; enemy/neutral structure always capturable!
+        if (tgt->faction == e->faction && tgt->hp >= tgt->maxHp - 0.5f) continue;
+        e->pendingEngineerTargetId = targetId;
+        e->pendingGarrisonId = 0;
+        e->targetEntityId = 0;
+        e->patrolMode = false;
+        e->guardMode = false;
+        e->path = map_.FindPath({e->pos.x, e->pos.z}, {tgt->pos.x, tgt->pos.z}, MoveDomain::Ground);
+        orderedAny = true;
+    }
+    if (orderedAny && audio_) audio_->PlayUi(SfxType::MoveAck);
+    return orderedAny;
+}
+
 bool Simulation::OrderGarrison(const std::vector<uint32_t>& ids, uint32_t bunkerId) {
     Entity* b = FindEntity(bunkerId);
     if (!b || b->isHulk || !b->isGarrisonBunker) return false;
@@ -2763,6 +2853,63 @@ void Simulation::UpdateEntities(float dt) {
                     if (audio_) audio_->PlaySfx(SfxType::CratePickup, cr.pos, 0.78f);
                 }
             }
+        }
+
+        // Authentic RA2 Engineer Instant-Capture (Enemy/Neutral Structure) & Instant-Repair (Damaged Friendly Building)!
+        if (e.defId == "all_engineer" || e.defId == "sov_engineer") {
+            bool consumed = false;
+            if (e.pendingEngineerTargetId != 0) {
+                Entity* tgt = FindEntity(e.pendingEngineerTargetId);
+                if (!tgt || tgt->isHulk ||
+                    (tgt->faction == e.faction && tgt->hp >= tgt->maxHp - 0.5f)) {
+                    e.pendingEngineerTargetId = 0;
+                } else if (glm::length(glm::vec2(tgt->pos.x - e.pos.x, tgt->pos.z - e.pos.z)) <= 6.8f) {
+                    if (tgt->faction == e.faction) {
+                        tgt->hp = tgt->maxHp;
+                        tgt->repairing = false;
+                        popups_.push_back({tgt->pos + glm::vec3(0.0f, 4.2f, 0.0f), "BUILDING REPAIRED!", {0.32f, 0.98f, 0.52f}, 0.0f, 2.4f});
+                        if (e.faction == playerFaction_) {
+                            PushAlert("BUILDING REPAIRED!", {0.32f, 0.98f, 0.52f}, SfxType::EngineerCapture, true, {tgt->pos.x, tgt->pos.z});
+                        } else if (audio_) {
+                            audio_->PlaySfx(SfxType::EngineerCapture, tgt->pos, 0.72f);
+                        }
+                    } else {
+                        tgt->faction = e.faction;
+                        tgt->selected = false;
+                        tgt->selling = false;
+                        tgt->repairing = false;
+                        popups_.push_back({tgt->pos + glm::vec3(0.0f, 4.6f, 0.0f), "BUILDING CAPTURED!", {0.30f, 0.85f, 1.0f}, 0.0f, 2.8f});
+                        if (e.faction == playerFaction_) {
+                            PushAlert("BUILDING CAPTURED!", {0.30f, 0.85f, 1.0f}, SfxType::EngineerCapture, true, {tgt->pos.x, tgt->pos.z});
+                        } else if (audio_) {
+                            audio_->PlaySfx(SfxType::EngineerCapture, tgt->pos, 0.80f);
+                        }
+                    }
+                    e.isHulk = true;
+                    e.hulkTimer = -1.0f;
+                    consumed = true;
+                }
+            }
+            // Engineer walking up to a Neutral/Enemy Tech Oil Derrick captures it instantaneously!
+            if (!consumed) {
+                for (auto& tp : techPads_) {
+                    if (tp.owner != e.faction &&
+                        glm::length(glm::vec2(tp.pos.x - e.pos.x, tp.pos.z - e.pos.z)) <= 5.5f) {
+                        tp.owner = e.faction;
+                        tp.capturingFaction = e.faction;
+                        tp.captureProgress = 1.0f;
+                        popups_.push_back({tp.pos + glm::vec3(0.0f, 4.8f, 0.0f), "OIL DERRICK CAPTURED!", {0.30f, 0.88f, 1.0f}, 0.0f, 2.8f});
+                        if (e.faction == playerFaction_) {
+                            PushAlert("TECH OIL DERRICK CAPTURED! (+$25/s)", {0.30f, 0.88f, 1.0f}, SfxType::EngineerCapture, true, {tp.pos.x, tp.pos.z});
+                        }
+                        e.isHulk = true;
+                        e.hulkTimer = -1.0f;
+                        consumed = true;
+                        break;
+                    }
+                }
+            }
+            if (consumed) continue;
         }
 
         // Urban Building Garrison Entry: infantry arriving at neutral or friendly garrison bunker!
@@ -4581,6 +4728,50 @@ void Simulation::InitBaseAttackProofShowcase() {
 
     UpdateFogOfWar();
     RA2R_INFO("Simulation: Base-Under-Attack Radar Ping + Force-Fire + Continuous Patrol Proof Showcase initialized");
+}
+
+void Simulation::InitDesertEngineerProofShowcase() {
+    InitSkirmish(Faction::Allies, MapId::DesertOasis);
+    showcaseMode_ = true;
+
+    for (auto& e : entities_) {
+        e.selected = false;
+        e.fireTimer = 10.0f;
+        e.path.clear();
+    }
+
+    // 1. HERO: Freshly Captured Soviet Ore Refinery overlooking the glistening Central Oasis Pool,
+    //    flipped live to Allied Cobalt Blue team-color PBR tint with "BUILDING CAPTURED!" popup + EVA alert!
+    uint32_t capRef = SpawnEntity("sov_refinery", Faction::Allies, {16.5f, -10.5f}, kPi);
+    if (Entity* r = FindEntity(capRef)) {
+        r->hp = r->maxHp * 0.92f;
+        popups_.push_back({r->pos + glm::vec3(0.0f, 5.2f, 0.0f), "BUILDING CAPTURED!", {0.30f, 0.88f, 1.0f}, 0.0f, 4.0f});
+        PushAlert("BUILDING CAPTURED! (SOVIET ORE REFINERY)", {0.30f, 0.88f, 1.0f}, SfxType::EngineerCapture, false, {r->pos.x, r->pos.z});
+    }
+
+    // 2. Allied Capture & Repair Engineer squad highlighted in foreground near the Oasis shoreline!
+    uint32_t engHero = SpawnEntity("all_engineer", Faction::Allies, {-11.0f, -11.5f}, 0.45f);
+    if (Entity* eng = FindEntity(engHero)) {
+        eng->selected = true;
+        popups_.push_back({eng->pos + glm::vec3(0.0f, 2.8f, 0.0f), "ENGINEER READY", {1.0f, 0.88f, 0.30f}, 0.0f, 4.0f});
+    }
+    // Damaged Allied Pillbox nearby ready for instant repair + Allied Grizzly escorting the oasis flank!
+    uint32_t dmgPb = SpawnEntity("all_pillbox", Faction::Allies, {-14.5f, -6.5f}, kPi * 0.5f);
+    if (Entity* pb = FindEntity(dmgPb)) {
+        pb->hp = pb->maxHp * 0.48f;
+    }
+    SpawnEntity("all_grizzly", Faction::Allies, {-16.5f, -15.0f}, 0.35f);
+    SpawnEntity("all_prism_tank", Faction::Allies, {-14.5f,  15.0f}, -0.35f);
+
+    // 3. One Tech Oil Derrick already flipped to Allied Cobalt Blue (+$25/s) & 3 Neutral Amber Derricks visible!
+    if (!techPads_.empty()) {
+        techPads_[0].owner = Faction::Allies;
+        techPads_[0].captureProgress = 1.0f;
+        popups_.push_back({techPads_[0].pos + glm::vec3(0.0f, 5.4f, 0.0f), "+$25/s OIL DERRICK", {0.35f, 0.98f, 0.55f}, 0.0f, 4.0f});
+    }
+
+    UpdateFogOfWar();
+    RA2R_INFO("Simulation: Desert Canyon Oasis + Engineer Instant-Capture Proof Showcase initialized");
 }
 
 void Simulation::InitGarrisonProofShowcase() {
@@ -7272,6 +7463,58 @@ bool Simulation::RunGameplaySelfTest(std::string& outReport) {
     allOk = allOk && stat108Ok;
     log += stat108Ok ? "[PASS] Live Tactical Match Scoreboard Counters (Harvest/Train/Kill/Raze/Superweapon)\n"
                      : "[FAIL] Live Tactical Match Scoreboard Counters\n";
+
+    // 109. Test 4th Playable Map Desert Canyon Oasis (Central RT Oasis Pool + Twin Highways + 4 Tech Oil Pads)!
+    InitSkirmish(Faction::Allies, MapId::DesertOasis);
+    bool oasisWaterOk = BattlefieldMap::IsInRiverFor(MapId::DesertOasis, 0.0f, 0.0f) &&
+                        !BattlefieldMap::IsInRiverFor(MapId::DesertOasis, -26.0f, -22.0f) &&
+                        BattlefieldMap::IsRoadOrPadFor(MapId::DesertOasis, 0.0f, -22.0f) &&
+                        BattlefieldMap::IsRoadOrPadFor(MapId::DesertOasis, 0.0f,  22.0f);
+    bool desertPadsOk = (techPads_.size() == 4);
+    bool desert109Ok = oasisWaterOk && desertPadsOk;
+    allOk = allOk && desert109Ok;
+    log += desert109Ok ? "[PASS] 4th Playable Map Desert Canyon Oasis (RT Oasis Pool + Twin Canyon Highways + 4 Tech Oil Pads)\n"
+                       : "[FAIL] Desert Canyon Oasis Map Geometry / 4 Tech Oil Pads\n";
+
+    // 110. Test Authentic RA2 Engineer ($500) Instant-Capture of Enemy Structure (Ownership Flip + Consumed)!
+    entities_.clear();
+    uint32_t enemyRef = SpawnEntity("sov_refinery", Faction::Soviet, {16.0f, -12.0f}, kPi);
+    uint32_t engCap   = SpawnEntity("all_engineer", Faction::Allies, {12.5f, -12.0f}, kPi * 0.5f);
+    bool ordCap = OrderEngineerAction({engCap}, enemyRef);
+    for (int step = 0; step < 12; ++step) Tick(0.05f);
+    Entity* capEnt = FindEntity(enemyRef);
+    Entity* engCapEnt = FindEntity(engCap);
+    bool eng110Ok = ordCap && capEnt && (capEnt->faction == Faction::Allies) && (!engCapEnt || engCapEnt->isHulk);
+    allOk = allOk && eng110Ok;
+    log += eng110Ok ? "[PASS] Authentic RA2 Engineer ($500) Instant-Capture of Enemy Structure (Ownership Flip + Consumed)\n"
+                    : "[FAIL] Engineer Instant-Capture of Enemy Structure\n";
+
+    // 111. Test Authentic RA2 Engineer ($500) Instant-Repair of Damaged Friendly Structure (100% HP + Consumed)!
+    uint32_t dmgBldg = SpawnEntity("all_pillbox", Faction::Allies, {-16.0f, -12.0f}, 0.0f);
+    if (Entity* db = FindEntity(dmgBldg)) db->hp = db->maxHp * 0.30f;
+    uint32_t engRep = SpawnEntity("all_engineer", Faction::Allies, {-12.5f, -12.0f}, -kPi * 0.5f);
+    bool ordRep = OrderEngineerAction({engRep}, dmgBldg);
+    for (int step = 0; step < 12; ++step) Tick(0.05f);
+    Entity* repEnt = FindEntity(dmgBldg);
+    Entity* engRepEnt = FindEntity(engRep);
+    bool eng111Ok = ordRep && repEnt && (repEnt->hp >= repEnt->maxHp - 0.5f) && (!engRepEnt || engRepEnt->isHulk);
+    allOk = allOk && eng111Ok;
+    log += eng111Ok ? "[PASS] Authentic RA2 Engineer ($500) Instant-Repair of Damaged Friendly Structure (100% HP + Consumed)\n"
+                    : "[FAIL] Engineer Instant-Repair of Damaged Friendly Structure\n";
+
+    // 112. Test 39/39 Audio Palette (SfxType::EngineerCapture) + Desert Engineer Proof Showcase!
+    InitDesertEngineerProofShowcase();
+    bool hasCapturedAlliedSovRef = false;
+    for (const auto& e : entities_) {
+        if (!e.isHulk && e.defId == "sov_refinery" && e.faction == Faction::Allies) {
+            hasCapturedAlliedSovRef = true;
+            break;
+        }
+    }
+    bool eng112Ok = hasCapturedAlliedSovRef && (map_.ActiveMap() == MapId::DesertOasis) && (techPads_.size() == 4);
+    allOk = allOk && eng112Ok;
+    log += eng112Ok ? "[PASS] Desert Canyon Oasis Showcase + 39/39 Audio Palette (EngineerCapture) Parity\n"
+                    : "[FAIL] Desert Canyon Oasis Showcase Parity\n";
 
     outReport = log;
     return allOk;

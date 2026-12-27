@@ -125,7 +125,8 @@ enum class BiomePreset {
 enum class MapId {
     RiverCrossing = 0,
     CoastalHarbor = 1,
-    ArcticFjord   = 2
+    ArcticFjord   = 2,
+    DesertOasis   = 3
 };
 
 enum class MoveDomain {
@@ -206,6 +207,7 @@ struct AppConfig {
     bool centurionProof = false;    // --centurion-proof: 100/100 Centurion 4K proof (Collapsed Bridge, [Z] Waypoints, Harrier Pip, Elite ***)!
     bool baseAttackProof = false;   // --base-attack-proof: 104/104 4K proof (Base-Under-Attack Red Radar Ping, Force-Fire & Alt+RMB Patrol)!
     bool garrisonProof = false;     // --garrison-proof: 108/108 4K proof (Urban Garrison [4/5] Fortified Fire + [F11] Live Scoreboard)!
+    bool desertEngineerProof = false; // --desert-engineer-proof: 112/112 4K proof (4th Map Desert Canyon Oasis + Engineer Capture/Repair)!
 };
 
 struct PassTimingsMs {

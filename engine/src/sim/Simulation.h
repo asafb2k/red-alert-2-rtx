@@ -143,6 +143,7 @@ struct Entity {
     bool     isGarrisonBunker = false;
     std::vector<std::string> garrisonOccupants;
     uint32_t pendingGarrisonId = 0;
+    uint32_t pendingEngineerTargetId = 0;
 };
 
 struct ActiveSonarRing {
@@ -300,9 +301,11 @@ public:
     void InitCenturionProofShowcase();
     void InitBaseAttackProofShowcase();
     void InitGarrisonProofShowcase();
+    void InitDesertEngineerProofShowcase();
     static constexpr int MAX_GARRISON_OCCUPANTS = 5;
     uint32_t SpawnGarrisonBunker(glm::vec2 xz);
     bool OrderGarrison(const std::vector<uint32_t>& ids, uint32_t bunkerId);
+    bool OrderEngineerAction(const std::vector<uint32_t>& ids, uint32_t targetId);
     int  EjectGarrison(uint32_t bunkerId);
     static constexpr float GAP_SHROUD_RADIUS = 35.0f;
     glm::vec2 ServiceDepotPadPos(const Entity& depot) const;
